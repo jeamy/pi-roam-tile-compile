@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+- The evaluation of a run, there by itself once the run ended and read from its files alone: a summary with the result
+  picture, key figures beside those of a comparison run, and checks with their limits; the measures of every frame under
+  one pointer, with why a frame was left out; and each phase with its duration and result.
+- The statistics tile shows the key figures, how many checks ask for a look, and that an evaluation is there.
+- An HTML report the backend once made can be opened. The plugin doesn't have one made.
+
 ## [0.2.0]
 
 - The tiles Lights, Calibration and Parameters: one config draft for everyone at the table, saved only as changes to the

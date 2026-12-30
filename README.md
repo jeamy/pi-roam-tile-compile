@@ -35,10 +35,44 @@ Then make a table with **+ New** › Tile Compile. It asks the backend at `http:
   one, the table shows the run in progress, else the newest.
 - **Run monitor**: every phase with its duration, the progress of a run that goes on, its log and its result picture. A
   phase the plugin doesn't know is shown too, where the run had it.
-- **Statistics**: FWHM, weight and correlation over the frames, the choice between Raw, Uniform and Multiband with its
-  reason, how long each phase took, and two runs side by side with the differences of their configs.
+- **Statistics**: the run's key figures and how many checks ask for a look. Large, the evaluation in three parts and two
+  runs side by side with the differences of their configs.
 
 What a run has not measured is said in words, never shown as 0.
+
+## The evaluation of a run
+
+It is there by itself once a run ended, made from the files the run left. Nothing is written into the run's folder, and
+nothing opens unasked: the statistics tile says "Evaluation available". While a run goes on, the values there already show;
+a run that broke off or failed shows what it left and is never called evaluated.
+
+- **Summary**: the result picture, the key figures beside those of a comparison run, the checks, and the candidates the
+  result was chosen from. The comparison run is the last one ticked in the Runs tile, else the last completed run before
+  this one with the same input folder. The page says which rule applied, or that there is none.
+- **Frame metrics**: FWHM, background, stars detected, correlation and global weight of every frame, under one pointer:
+  mouse, finger, arrow keys (with Shift ten frames, Page Up and Down 25, Home and End) or the frame's number. Frames left
+  out are marked, with the reason. Frames count from 1.
+- **Pipeline phases**: each phase with its duration and what it logged as it ended, and the frames left out by reason.
+
+A frame counts as used when the run's sampling plan (`registration_sampling.json`) calls it valid. The registration may
+reject a frame that is used all the same: the runner predicts its position and leaves it out only when the stars don't
+confirm that.
+
+The checks are fixed rules. Each shows its value, its limit, where the limit is from, and the file. They name no causes.
+
+| Check | Limit | From |
+| --- | --- | --- |
+| Frames left out | at most 5 % | plugin |
+| Median of the frames left out over that of those used, FWHM and background | at most 1.5 each | plugin |
+| PCC stars used | at least 10 | plugin |
+| PCC residual | at most `pcc.max_residual_rms` | the run's config |
+| PCC residual over the comparison run's | at most 1.5 | plugin |
+| Choice of the candidate | follows the runner's threshold `fwhm_ratio_max` for Multiband over Raw; Uniform always asks for a look | the run's config |
+| Share of the global weight held by used frames with an FWHM above 8 px | at most 1 % | plugin |
+| Phases with an error | none | plugin |
+
+If the backend once made an HTML report of the run, a button opens it, on a page of its own without access to your Pi. The
+plugin doesn't have one made: that writes into the run's folder.
 
 ## The canvas
 
