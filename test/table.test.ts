@@ -40,7 +40,7 @@ describe("the canvas", () => {
 
 describe("a course over the frames", () => {
 	it("keeps a gap where nothing was measured, and is none when nothing was at all", () => {
-		assert.deepEqual(seriesOf([1, null, 3]), { frames: 3, points: [1, null, 3] });
+		assert.deepEqual(seriesOf([1, null, 3]), { frames: 3, points: [1, null, 3], lost: [] });
 		assert.equal(seriesOf([null, null]), null);
 		assert.equal(seriesOf([]), null);
 	});

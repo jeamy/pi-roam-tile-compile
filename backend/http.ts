@@ -18,11 +18,10 @@ const FILES: Limits = { ms: 20_000, bytes: 16 * MIB };
 // The backend sends a JSON file twice, parsed and as text.
 const FILE: Limits = { ms: 30_000, bytes: 48 * MIB };
 const CONFIG: Limits = { ms: 20_000, bytes: 2 * MIB };
+// The report is one HTML file with its curves in it.
+const REPORT: Limits = { ms: 60_000, bytes: 32 * MIB };
 // It renders the picture from a FITS file of up to some hundred MiB.
 const PICTURE: Limits = { ms: 90_000, bytes: 32 * MIB };
-
-/** The log's last lines read: enough for a whole run with its progress lines. */
-const LOG_LINES = 2000;
 
 export type RunFile = { readonly path: string; readonly size: number };
 
@@ -47,9 +46,11 @@ export async function readLines(address: string, run: RunRef, most: number, sign
 	return answer.lines.map(String);
 }
 
-/** The last lines of the run's event log, each a JSON object. */
-export async function readLog(address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> {
-	return (await readLines(address, run, LOG_LINES, signal)).flatMap((line) => {
+/** The first events of the run's log, with its start. */
+export async function readLogHead(address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> {
+	const answer = await json(address, runPath(run, "logs", { head: "20" }), LOG, signal);
+	if (!isFields(answer) || !Array.isArray(answer.lines)) throw bad("the log");
+	return answer.lines.map(String).flatMap((line) => {
 		try {
 			return [JSON.parse(line) as unknown];
 		} catch {
@@ -96,6 +97,10 @@ export async function readPicture(
 	if (!PNG.every((byte, at) => bytes[at] === byte)) throw bad("the picture");
 	return bytes;
 }
+
+/** A file of the run as it is. `path` is one the backend listed, never a page's. */
+export const readReport = (address: string, run: RunRef, path: string, signal: AbortSignal): Promise<Uint8Array> =>
+	body(address, runPath(run, `artifacts/raw/${path.split("/").map(encodeURIComponent).join("/")}`), REPORT, signal);
 
 /** A run's id in an address, in the backend's own encoding: an id may hold slashes. */
 export const idSegment = (id: string): string => `b64_${Buffer.from(id, "utf8").toString("base64url")}`;

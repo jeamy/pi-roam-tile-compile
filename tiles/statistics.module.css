@@ -1,0 +1,397 @@
+.tabs {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+
+.tabList {
+	overflow-x: auto;
+}
+
+.tabList [role="tab"] {
+	flex: none;
+}
+
+@media (width < 48rem) {
+	.tabList {
+		gap: 10px;
+	}
+
+	.tabList [role="tab"] {
+		font: var(--semantic-typography-ui-tertiary);
+	}
+
+	.figures :is(th, td) {
+		padding-inline: 3px;
+	}
+}
+
+.tabList [aria-selected="true"] {
+	box-shadow: inset 0 -2px 0 var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.part {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+
+.part[hidden] {
+	display: none;
+}
+
+.ready {
+	margin: 0 0 8px;
+	color: var(--semantic-color-text-positive);
+}
+
+.top {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+
+@container (inline-size >= 52rem) {
+	.top {
+		grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+	}
+}
+
+.report {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-block-start: 12px;
+}
+
+/* The checks */
+.checks,
+.pipeline {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.checks li {
+	display: grid;
+	grid-template-columns: 14px minmax(0, 1fr);
+	gap: 4px 12px;
+	padding: 14px 0;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.checks li:first-child {
+	border: 0;
+}
+
+.checks li > i {
+	box-sizing: border-box;
+	inline-size: 11px;
+	block-size: 11px;
+	margin-block-start: 5px;
+	border: 2px solid var(--semantic-color-text-secondary);
+	border-radius: 50%;
+}
+
+.checks li[data-level="ok"] > i {
+	border-color: var(--semantic-color-text-positive);
+	background: var(--semantic-color-text-positive);
+}
+
+.checks li[data-level="check"] > i {
+	border-width: 3px;
+	border-color: var(--semantic-color-text-warning);
+}
+
+.checks h4 {
+	margin: 0;
+	font: inherit;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.checks p {
+	margin: 2px 0 6px;
+	overflow-wrap: anywhere;
+}
+
+.level {
+	color: var(--semantic-color-text-secondary);
+	font-weight: 400;
+}
+
+.level::before {
+	content: "· ";
+}
+
+.checks li[data-level="check"] .level {
+	color: var(--semantic-color-text-warning);
+}
+
+.held {
+	grid-column: 2;
+	font-variant-numeric: tabular-nums;
+}
+
+.held b,
+.held p > span {
+	display: block;
+}
+
+.held b {
+	font-weight: 500;
+}
+
+.held p[data-beyond] b {
+	color: var(--semantic-color-text-warning);
+}
+
+@container (inline-size >= 52rem) {
+	.checks li {
+		grid-template-columns: 14px minmax(0, 1fr) minmax(200px, 34%);
+	}
+
+	.held {
+		grid-column: 3;
+	}
+}
+
+/* The frames */
+.readout {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+	gap: 8px 16px;
+	margin-block: 10px 14px;
+	font-variant-numeric: tabular-nums;
+}
+
+.readout > * > span:first-child,
+.readout b {
+	display: block;
+}
+
+.readout b {
+	font-weight: 600;
+}
+
+.stepper {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+}
+
+.stepper input {
+	box-sizing: border-box;
+	inline-size: 4.2rem;
+	min-block-size: 28px;
+	padding: 2px 6px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: inherit;
+	font: inherit;
+	text-align: center;
+}
+
+.state {
+	grid-column: 1 / -1;
+	/* Room for the reason and the note on the FWHM: the curves below must not jump as the pointer moves over them. */
+	min-block-size: 3lh;
+	color: var(--semantic-color-text-positive);
+}
+
+.state[data-frame-state="lost"] {
+	color: var(--semantic-color-text-negative);
+}
+
+.timeline {
+	position: relative;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.timeline input {
+	position: absolute;
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: crosshair;
+	touch-action: pan-y;
+}
+
+.timeline:has(input:focus-visible),
+.stepper input:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 3px;
+}
+
+.cursor {
+	position: absolute;
+	inset-block: 0;
+	inline-size: 1px;
+	background: var(--semantic-color-text-primary);
+	pointer-events: none;
+}
+
+.curve {
+	margin-block-end: 13px;
+}
+
+.curve > div {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0 12px;
+	margin-block-end: 3px;
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.curve svg {
+	display: block;
+	inline-size: 100%;
+	block-size: 74px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.curve rect {
+	fill: var(--semantic-color-text-negative);
+	opacity: 0.24;
+}
+
+.curve path {
+	fill: none;
+	stroke: var(--semantic-color-text-positive);
+	stroke-width: 1.4;
+	stroke-linecap: round;
+	vector-effect: non-scaling-stroke;
+}
+
+.curve path[data-look="config"] {
+	stroke: var(--semantic-color-text-warning);
+}
+
+.curve path[data-look="frames"] {
+	stroke: var(--semantic-color-text-information);
+}
+
+.curve path[data-look="plain"] {
+	stroke: var(--semantic-color-text-primary);
+}
+
+.curve path[data-look="ceiling"] {
+	stroke: var(--semantic-color-text-secondary);
+	stroke-width: 1;
+	stroke-dasharray: 5 4;
+}
+
+.ceiling {
+	display: block;
+	color: var(--semantic-color-text-warning);
+}
+
+.ends {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0 12px;
+	color: var(--semantic-color-text-secondary);
+}
+
+.key {
+	display: inline-block;
+	inline-size: 11px;
+	block-size: 11px;
+	border-radius: 3px;
+	background: var(--semantic-color-text-negative);
+	opacity: 0.55;
+	vertical-align: -1px;
+}
+
+/* The phases */
+.share {
+	block-size: 26px;
+	margin-block-end: 8px;
+	overflow: hidden;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-text-negative);
+}
+
+.share i {
+	display: block;
+	block-size: 100%;
+	background: var(--semantic-color-text-positive);
+}
+
+.pipeline li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 3px 14px;
+	align-items: center;
+	padding: 9px 0;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.pipeline li:first-child {
+	border: 0;
+}
+
+.pipeline code {
+	font: var(--semantic-typography-code-secondary);
+	overflow-wrap: anywhere;
+}
+
+.bar {
+	display: none;
+	block-size: 9px;
+}
+
+.bar i {
+	display: block;
+	min-inline-size: 2px;
+	block-size: 100%;
+	border-radius: 2px;
+	background: var(--semantic-color-text-positive);
+}
+
+.duration {
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+}
+
+.outcome {
+	display: flex;
+	flex-wrap: wrap;
+	grid-column: 1 / -1;
+	gap: 0 10px;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.outcome > * {
+	min-inline-size: 0;
+}
+
+.outcome [data-bad] {
+	color: var(--semantic-color-text-negative);
+	font-weight: 600;
+}
+
+@container (inline-size >= 52rem) {
+	.pipeline li {
+		grid-template-columns: 200px minmax(60px, 1fr) 84px minmax(0, 1.6fr);
+	}
+
+	.bar {
+		display: block;
+	}
+
+	.outcome {
+		grid-column: auto;
+	}
+}

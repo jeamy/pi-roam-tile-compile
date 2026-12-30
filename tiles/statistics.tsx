@@ -1,109 +1,285 @@
-// The statistics: what the shown run measured, frame by frame and per result, and two runs side by side.
-import { Button } from "@earendil-works/elanor-react";
-import { useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useContext } from "react";
-import type { Candidate, Compared, Comparison, Measures, Monitor, Phase } from "../contract.ts";
-import { candidateName, dayTime, useWords } from "../words.ts";
-import { Chart } from "./chart.tsx";
-import { AskAgainButton, Facts, Measure, NotYet, Panel, RunIsOver } from "./parts.tsx";
-import styles from "./tiles.module.css";
+// The statistics: what the shown run measured. Small, its key figures and how many checks ask for a look; large, the
+// summary, the measures of every frame, and the phases. All of it is read from the run's files; nothing is written.
+import { Button, Tabs } from "@earendil-works/elanor-react";
+import { useAction } from "@earendil-works/pi-roam/v1/web";
+import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
+import { beyondLimit, checksOf, LIMIT_PARAMS } from "../checks.ts";
+import type { Against, Comparison, Measures, Monitor } from "../contract.ts";
+import { useDesk } from "../desk.tsx";
+import { secondsOf } from "../durations.ts";
+import type { Reading } from "../table-view.tsx";
+import { dayTime, statusWord, useWords } from "../words.ts";
+import { CheckList } from "./check-list.tsx";
+import { Candidates, ComparisonTables } from "./comparison.tsx";
+import { FrameMetrics } from "./frame-metrics.tsx";
+import { AskAgainButton, Facts, FramesUsed, Measure, NotYet, Panel, RunIsOver, StarWidth } from "./parts.tsx";
+import { ResultPicture } from "./picture.tsx";
+import { Pipeline } from "./pipeline.tsx";
+import styles from "./statistics.module.css";
+import shared from "./tiles.module.css";
 
-export function StatisticsTile({ measures, onOpen }: { readonly measures: Measures; readonly onOpen: () => void }) {
+type Shown = { readonly measures: Measures; readonly monitor: Monitor; readonly against: Against };
+
+/** Whether the run ended well and its files were read since: only then is its evaluation complete. */
+export const isEvaluated = (monitor: Monitor | null, measures: Measures | null): boolean =>
+	measures?.afterEnd === true && monitor?.state === "ended" && monitor.status === "completed";
+
+function useChecks({ measures, monitor: { phases } }: Pick<Shown, "measures" | "monitor">) {
+	const { byPath } = useDesk();
+	return useMemo(() => {
+		const defaultOf = (path: string) => {
+			const value: unknown = JSON.parse(byPath.get(path)?.fallback ?? "null");
+			return typeof value === "number" ? value : null;
+		};
+		const { pccStars, pccResidual } = LIMIT_PARAMS;
+		const defaults = { pccStars: defaultOf(pccStars), pccResidual: defaultOf(pccResidual) };
+		return checksOf({ measures, phases, defaults });
+	}, [measures, phases, byPath]);
+}
+
+export function StatisticsTile(props: Shown & { readonly onOpen: () => void }) {
+	const { measures, monitor, onOpen } = props;
 	const t = useWords();
-	const { selected, fwhm } = measures;
+	const checks = useChecks(props);
 	return (
 		<>
+			<p className={shared.runName}>{monitor.run.name}</p>
+			{!isEvaluated(monitor, measures) && <RunState {...props} />}
 			<Facts
 				rows={[
 					[t("starWidth"), <StarWidth key="width" measures={measures} />],
-					[t("framesUsed"), <Frames key="frames" measures={measures} />],
-					[t("selected"), selected === null ? <NotYet key="selected" /> : candidateName(t, selected)],
+					[t("framesUsed"), <FramesUsed key="frames" measures={measures} />],
+					[t("pccResidual"), <Residual key="residual" measures={measures} />],
+					[t("took"), <Duration key="took" seconds={measures.took} />],
+					[t("checks"), <span key="checks">{t("checksToLook", beyondLimit(checks), checks.length)}</span>],
 				]}
 			/>
-			{fwhm !== null && (
-				<>
-					<h3 className={styles.small}>{t("fwhmPerFrame")}</h3>
-					<Chart height={90} look="run" name={t("fwhmPerFrame")} px series={fwhm} width={340} />
-				</>
-			)}
 			<FileNotes measures={measures} />
-			<div className={styles.actions}>
+			<div className={shared.actions}>
 				<Button hierarchy="secondary" onClick={onOpen}>
-					{t("comparisonOpen")}
+					{t("statisticsOpen")}
 				</Button>
 			</div>
 		</>
 	);
 }
 
+/** Says how complete the values are: never that a run is done which broke off. */
+function RunState({ measures, monitor }: { readonly measures: Measures; readonly monitor: Monitor }) {
+	const t = useWords();
+	if (isEvaluated(monitor, measures)) {
+		return (
+			<p className={styles.ready} data-evaluated="">
+				{t("evaluated")}
+			</p>
+		);
+	}
+	const over = measures.afterEnd && monitor.state === "ended";
+	return (
+		<p className={shared.quiet} data-partial="">
+			{t(over ? "partialOver" : "partialGoing", statusWord(t, monitor.status))}
+		</p>
+	);
+}
+
+export const PARTS = ["summary", "frames", "phases"] as const;
+/** What the large view shows. `comparison`: the summary, at the two ticked runs. */
+export type Part = (typeof PARTS)[number] | "comparison";
+const TITLES = { summary: "summary", frames: "frameMetrics", phases: "pipeline" } as const;
+
 export function StatisticsLarge(props: {
 	readonly measures: Measures | null;
 	readonly monitor: Monitor | null;
+	readonly against: Against;
 	readonly comparison: Comparison;
+	readonly online: boolean;
+	readonly read: Reading | undefined;
+	readonly part: Part;
+	readonly onPart: (part: Part) => void;
 }) {
-	const { measures, monitor, comparison } = props;
+	const { measures, monitor, comparison, part, onPart, read } = props;
 	const t = useWords();
-	const { fwhm = null, weight = null, correlation = null } = measures ?? {};
-	const width = useNarrowViewport() ? 340 : 640;
+	const compared = useRef<HTMLElement>(null);
+	useEffect(() => {
+		if (part === "comparison") compared.current?.scrollIntoView({ block: "start" });
+	}, [part]);
+	const shown = part === "comparison" ? "summary" : part;
+	const drawn = (of: (typeof PARTS)[number]): ReactNode => {
+		if (measures === null || monitor === null) return <NoMeasures />;
+		if (of === "frames") {
+			return (
+				<section className={shared.panel}>
+					<FrameMetrics measures={measures} read={read} />
+				</section>
+			);
+		}
+		if (of === "phases") return <Pipeline measures={measures} phases={monitor.phases} />;
+		return <Summary {...props} measures={measures} monitor={monitor} />;
+	};
 	return (
-		<div className={styles.statisticsColumns}>
-			<Panel title={t("fwhmPerFrame")}>
-				{measures === null || (fwhm === null && weight === null && correlation === null) ? (
-					<NoMeasures />
-				) : (
-					<>
-						{fwhm === null ? (
-							<NotYet />
-						) : (
-							<Chart height={120} look="run" name={t("fwhmPerFrame")} px series={fwhm} width={width} />
-						)}
-						<h3>{t("weightPerFrame")}</h3>
-						{weight === null ? (
-							<NotYet />
-						) : (
-							<Chart height={90} look="config" name={t("weightPerFrame")} series={weight} width={width} />
-						)}
-						<h3>{t("correlation")}</h3>
-						{correlation === null ? (
-							<NotYet />
-						) : (
-							<Chart height={90} look="frames" name={t("correlation")} series={correlation} width={width} />
-						)}
-						<p className={styles.quiet}>{t("coursePoints")}</p>
-					</>
-				)}
-				{measures !== null && <FileNotes measures={measures} />}
+		<Tabs.Root
+			className={styles.tabs}
+			onValueChange={(next) => onPart(PARTS.find((one) => one === next) ?? "summary")}
+			value={shown}
+		>
+			<Tabs.List aria-label={t("statistics")} className={styles.tabList}>
+				{PARTS.map((one) => (
+					<Tabs.Tab data-part={one} key={one} value={one}>
+						{t(TITLES[one])}
+					</Tabs.Tab>
+				))}
+			</Tabs.List>
+			{PARTS.map((one) => (
+				<Tabs.Panel className={styles.part} data-shows={one} key={one} value={one}>
+					{drawn(one)}
+					{one === "summary" && (
+						<section className={shared.panel} ref={compared}>
+							<h3>{t("comparison")}</h3>
+							<ComparisonTables comparison={comparison} />
+						</section>
+					)}
+				</Tabs.Panel>
+			))}
+		</Tabs.Root>
+	);
+}
+
+function Summary(
+	props: Shown & {
+		readonly online: boolean;
+		readonly read: Reading | undefined;
+		readonly onPart: (part: Part) => void;
+	},
+) {
+	const { measures, monitor, against, online, read, onPart } = props;
+	const t = useWords();
+	const checks = useChecks(props);
+	return (
+		<>
+			<div className={styles.top}>
+				<section className={shared.panel}>
+					<h3>{t("keyFigures")}</h3>
+					<RunState measures={measures} monitor={monitor} />
+					<KeyFigures against={against} measures={measures} monitor={monitor} />
+					<p className={shared.quiet} data-rule={against.rule}>
+						{ruleWords(t, against)}
+					</p>
+					<FileNotes measures={measures} />
+					{monitor.report !== null && (
+						<Report key={monitor.report.key} read={read} reportKey={monitor.report.key} />
+					)}
+				</section>
+				<ResultPicture monitor={monitor} online={online} read={read} />
+			</div>
+			<section className={shared.panel}>
+				<h3>{t("checks")}</h3>
+				<p className={shared.quiet}>{t("checksToLook", beyondLimit(checks), checks.length)}</p>
+				<CheckList
+					against={against}
+					checks={checks}
+					measures={measures}
+					onFrames={() => onPart("frames")}
+					onPhases={() => onPart("phases")}
+					phases={monitor.phases}
+				/>
+			</section>
+			<Panel title={t("candidates")}>
+				{measures.candidates.length === 0 ? <NotYet /> : <Candidates measures={measures} />}
 			</Panel>
-			<Panel title={t("comparison")}>
-				<ComparisonTables comparison={comparison} />
-			</Panel>
-			<Panel title={t("selection")}>
-				{measures === null || measures.candidates.length === 0 ? <NotYet /> : <Candidates measures={measures} />}
-			</Panel>
-			<Panel title={t("phaseTimes")}>
-				<PhaseTimes phases={monitor?.phases ?? []} />
-			</Panel>
+		</>
+	);
+}
+
+function ruleWords(t: ReturnType<typeof useWords>, { state, rule, input, run }: Against): string {
+	if (state === "reading") return t("againstReading");
+	if (run === null) return input === "" ? t("againstNoInput") : t("againstNone", input);
+	return `${t("against", run.run.name)} ${t(rule === "chosen" ? "againstChosen" : "againstSame", input)}`;
+}
+
+/** The key figures beside those of the comparison run, if there is one. */
+function KeyFigures({ measures, monitor, against: { run } }: Shown) {
+	const t = useWords();
+	const other = run === null || run.problem !== "none" ? null : run;
+	const over = other !== null && !["running", "pending"].includes(other.run.status);
+	const rows: readonly (readonly [string, (of: Measures | null, seconds: number | null) => ReactNode])[] = [
+		[t("starWidth"), (of) => <StarWidth measures={of} />],
+		[t("framesUsed"), (of) => <FramesUsed measures={of} />],
+		[t("pccResidual"), (of) => <Residual measures={of} />],
+		[t("took"), (of) => <Duration seconds={of?.took ?? null} />],
+		[t("phasesTogether"), (_, seconds) => <Duration seconds={seconds} />],
+	];
+	return (
+		<div className={shared.wide}>
+			<table className={styles.figures} data-key-figures="">
+				<thead>
+					<tr>
+						<td />
+						<th scope="col">{dayTime(monitor.run.modified)}</th>
+						{run !== null && <th scope="col">{dayTime(run.run.modified)}</th>}
+					</tr>
+				</thead>
+				<tbody>
+					{rows.map(([title, value]) => (
+						<tr key={title}>
+							<th scope="row">{title}</th>
+							<td>
+								<b>{value(measures, secondsOf(monitor.phases))}</b>
+							</td>
+							{run !== null && (
+								<td>
+									{other === null ? (
+										t("comparisonFailed")
+									) : (
+										<RunIsOver value={over}>{value(other.measures, other.seconds)}</RunIsOver>
+									)}
+								</td>
+							)}
+						</tr>
+					))}
+				</tbody>
+			</table>
 		</div>
 	);
 }
 
-/** The stars' width: a run that hasn't measured its picture yet is another thing than one that could not. */
-function StarWidth({ measures }: { readonly measures: Measures | null }) {
-	const early = measures === null || measures.missing.includes("image_quality.json");
-	return early ? <NotYet /> : <Measure digits={2} px value={measures.starWidth} />;
+/** The colour calibration's remaining error: a run without one never calibrated its colours, or not yet. */
+function Residual({ measures }: { readonly measures: Measures | null }) {
+	const value = measures?.pccResidual ?? null;
+	return value === null ? <NotYet /> : <Measure digits={3} value={value} />;
+}
+
+function Duration({ seconds }: { readonly seconds: number | null }) {
+	const t = useWords();
+	return seconds === null ? <NotYet /> : t("duration", seconds);
+}
+
+/** Opens the report the backend once made, on a page of its own that has nothing of this one. */
+function Report({ reportKey, read }: { readonly reportKey: string; readonly read: Reading | undefined }) {
+	const t = useWords();
+	const action = useAction(read);
+	if (read === undefined) return null;
+	const open = async () => {
+		// Opened within the press, or the browser takes it for a popup; its address comes a moment later.
+		const page = window.open("about:blank", "_blank");
+		if (page === null) return;
+		page.opener = null;
+		const result = await action.run((ctx) => read.reportUrl({ key: reportKey }, ctx));
+		if (result.kind === "done") page.location.replace(new URL(result.value, location.href).href);
+		else page.close();
+	};
+	return (
+		<div className={styles.report}>
+			<Button data-report="" hierarchy="secondary" onClick={() => void open()}>
+				{t("reportOpen")}
+			</Button>
+			<span className={shared.quiet}>{action.error ?? t("reportHint")}</span>
+		</div>
+	);
 }
 
 export function NoMeasures() {
 	const t = useWords();
-	return <p className={styles.quiet}>{t(useContext(RunIsOver) ? "noMeasuresLeft" : "noMeasures")}</p>;
-}
-
-function Frames({ measures }: { readonly measures: Measures | null }) {
-	const t = useWords();
-	const { framesUsed = null, framesTotal = null } = measures ?? {};
-	if (framesUsed === null) return <NotYet />;
-	const used = t("number", framesUsed, 0);
-	return framesTotal === null ? used : t("ofFrames", used, t("number", framesTotal, 0));
+	return <p className={shared.quiet}>{t(useContext(RunIsOver) ? "noMeasuresLeft" : "noMeasures")}</p>;
 }
 
 function FileNotes({ measures: { missing, unreadable } }: { readonly measures: Measures }) {
@@ -111,210 +287,13 @@ function FileNotes({ measures: { missing, unreadable } }: { readonly measures: M
 	const gone = useContext(RunIsOver) ? "measuresGone" : "measuresMissing";
 	return (
 		<>
-			{missing.length > 0 && <p className={styles.quiet}>{t(gone, missing.join(", "))}</p>}
+			{missing.length > 0 && <p className={shared.quiet}>{t(gone, missing.join(", "))}</p>}
 			{unreadable.length > 0 && (
-				<div className={styles.unread}>
-					<p className={styles.warning}>{t("measuresUnreadable", unreadable.join(", "))}</p>
+				<div className={shared.unread}>
+					<p className={shared.warning}>{t("measuresUnreadable", unreadable.join(", "))}</p>
 					<AskAgainButton />
 				</div>
 			)}
 		</>
-	);
-}
-
-function Candidates({ measures: { candidates, selected, reason } }: { readonly measures: Measures }) {
-	const t = useWords();
-	const columns: readonly (readonly [string, keyof Candidate & ("fwhm" | "p90" | "elongation" | "noise")])[] = [
-		[t("fwhmMedian"), "fwhm"],
-		[t("fwhmP90"), "p90"],
-		[t("elongation"), "elongation"],
-		[t("noise"), "noise"],
-	];
-	return (
-		<>
-			<div className={styles.wide}>
-				<table>
-					<thead>
-						<tr>
-							<td />
-							{columns.map(([title, key]) => (
-								<th key={key} scope="col">
-									{title}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{candidates.map((candidate) => (
-							<tr key={candidate.name}>
-								<th scope="row">
-									{candidate.name === selected ? (
-										<>
-											<b>{candidateName(t, candidate.name)}</b>, {t("chosen")}
-										</>
-									) : (
-										candidateName(t, candidate.name)
-									)}
-								</th>
-								{columns.map(([, key]) => (
-									<td key={key}>
-										<Measure
-											digits={key === "fwhm" || key === "p90" ? 2 : 3}
-											value={candidate[key]}
-											{...(key === "fwhm" || key === "p90" ? { px: true as const } : {})}
-										/>
-									</td>
-								))}
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
-			{reason !== null && (
-				<p className={styles.quiet}>
-					{t("reason")}: {reason}
-				</p>
-			)}
-		</>
-	);
-}
-
-/** Each phase's share of the longest one, those that took a second or more. */
-function PhaseTimes({ phases }: { readonly phases: readonly Phase[] }) {
-	const t = useWords();
-	const timed = phases.flatMap(({ name, seconds }) => (seconds !== null && seconds >= 1 ? [{ name, seconds }] : []));
-	if (timed.length === 0) return <NotYet />;
-	const longest = Math.max(...timed.map(({ seconds }) => seconds));
-	return (
-		<ul className={styles.times}>
-			{timed.map(({ name, seconds }) => (
-				<li key={name}>
-					<code>{name}</code>
-					<span aria-hidden="true">
-						<b style={{ inlineSize: `${(seconds / longest) * 100}%` }} />
-					</span>
-					<span>{t("duration", seconds)}</span>
-				</li>
-			))}
-		</ul>
-	);
-}
-
-function ComparisonTables({ comparison: { state, runs, changes } }: { readonly comparison: Comparison }) {
-	const t = useWords();
-	if (state === "none") return <p className={styles.quiet}>{t("comparisonNone")}</p>;
-	const heads = runs.map(({ run }) => (
-		<th key={JSON.stringify([run.id, run.dir])} scope="col">
-			{run.name}
-			<br />
-			{dayTime(run.modified)}
-		</th>
-	));
-	return (
-		<>
-			{state === "reading" && <output>{t("comparisonReading")}</output>}
-			{state === "ready" && (
-				<div className={styles.wide}>
-					<table data-comparison="">
-						<thead>
-							<tr>
-								<td />
-								{heads}
-							</tr>
-						</thead>
-						<tbody>
-							<Row runs={runs} title={t("starWidth")}>
-								{({ measures }) => <StarWidth measures={measures} />}
-							</Row>
-							<Row runs={runs} title={t("framesUsed")}>
-								{({ measures }) => <Frames measures={measures} />}
-							</Row>
-							<Row runs={runs} title={t("selected")}>
-								{({ measures }) =>
-									measures?.selected == null ? <NotYet /> : candidateName(t, measures.selected)
-								}
-							</Row>
-							<Row runs={runs} title={t("pccResidual")}>
-								{({ measures }) => <Measure digits={3} value={measures?.pccResidual ?? null} />}
-							</Row>
-							<Row runs={runs} title={t("pccStars")}>
-								{({ measures }) => <Measure digits={0} value={measures?.pccStars ?? null} />}
-							</Row>
-							<Row runs={runs} title={t("phasesTogether")}>
-								{({ seconds }) => (seconds === null ? <NotYet /> : t("duration", seconds))}
-							</Row>
-						</tbody>
-					</table>
-				</div>
-			)}
-			{runs.map(({ run, measures }) =>
-				measures === null || measures.unreadable.length === 0 ? null : (
-					<p className={styles.warning} key={JSON.stringify([run.id, run.dir])}>
-						{run.name}: {t("measuresUnreadable", measures.unreadable.join(", "))}
-					</p>
-				),
-			)}
-			{runs.some(({ measures }) => measures !== null && measures.unreadable.length > 0) && <AskAgainButton />}
-			{runs.length < 2 ? (
-				<p className={styles.quiet}>{t("comparisonOne")}</p>
-			) : (
-				state === "ready" && (
-					<>
-						<h3>{t("configChanges")}</h3>
-						{changes === null ? (
-							<p className={styles.warning}>{t("configUnreadable")}</p>
-						) : changes.length === 0 ? (
-							<p className={styles.quiet}>{t("configSame")}</p>
-						) : (
-							<>
-								<div className={styles.wide}>
-									<table data-config-changes="">
-										<thead>
-											<tr>
-												<td />
-												{heads}
-											</tr>
-										</thead>
-										<tbody>
-											{changes.map(({ key, before, after }) => (
-												<tr key={key}>
-													<th scope="row">{key}</th>
-													<td>{before ?? <span className={styles.quiet}>{t("notSet")}</span>}</td>
-													<td>{after ?? <span className={styles.quiet}>{t("notSet")}</span>}</td>
-												</tr>
-											))}
-										</tbody>
-									</table>
-								</div>
-								<p className={styles.quiet}>{t("configCaution", changes.length)}</p>
-							</>
-						)}
-					</>
-				)
-			)}
-		</>
-	);
-}
-
-function Row(props: {
-	readonly title: string;
-	readonly runs: readonly Compared[];
-	readonly children: (run: Compared) => ReactNode;
-}) {
-	const { title, runs, children } = props;
-	const t = useWords();
-	return (
-		<tr>
-			<th scope="row">{title}</th>
-			{runs.map((one) => (
-				<td key={JSON.stringify([one.run.id, one.run.dir])}>
-					{one.problem === "none" ? (
-						<RunIsOver value={!["running", "pending"].includes(one.run.status)}>{children(one)}</RunIsOver>
-					) : (
-						<span className={styles.warning}>{t("comparisonFailed")}</span>
-					)}
-				</td>
-			))}
-		</tr>
 	);
 }

@@ -101,12 +101,59 @@ export const Monitor = obj({
 	unread: Problem,
 	/** The result picture: `key` changes with the file. */
 	picture: union([obj({ key: str(), file: str() }), nul()]),
+	/** The HTML report the backend once made of the run, null when it has none. */
+	report: union([obj({ key: str(), file: str() }), nul()]),
 });
 export type Monitor = Static<typeof Monitor>;
 
-/** A course over the frames: at most 130 medians of neighbouring frames, null where none was measured. */
-export const Series = obj({ frames: int(), points: arr(MaybeNumber) });
+/**
+ * A course over the frames: at most 130 medians of neighbouring frames, null where none was measured. `lost`: the points
+ * that hold a frame left out.
+ */
+export const Series = obj({ frames: int(), points: arr(MaybeNumber), lost: arr(int()) });
 export type Series = Static<typeof Series>;
+
+/**
+ * Frames that fared alike, counted from 1. `code`: why they were used or left out, one of `backend/frames.ts`.
+ * `rejected`: the registration's own reasons, joined by `+`, `""` when it took the frame: it alone leaves no frame out.
+ */
+export const FrameGroup = obj({ code: str(), rejected: str(), used: bool(), count: int(), first: int(), last: int() });
+export type FrameGroup = Static<typeof FrameGroup>;
+
+const Split = obj({ used: MaybeNumber, lost: MaybeNumber });
+/**
+ * The frames used and left out, with their medians. `blurred`: those used though their FWHM is above
+ * `limit`, a multiple of the used ones' median, with their share of the frame weight (`g_eff`), null without weights.
+ */
+export const FrameStats = obj({
+	used: int(),
+	total: int(),
+	groups: arr(FrameGroup),
+	fwhm: Split,
+	background: Split,
+	blurred: union([obj({ limit: num(), frames: int(), share: MaybeNumber }), nul()]),
+});
+export type FrameStats = Static<typeof FrameStats>;
+
+/** What was measured of each frame, by its place; null where nothing was. `group`: its place in `groups`. */
+export const FrameValues = obj({
+	key: str(),
+	groups: arr(FrameGroup),
+	group: arr(int()),
+	fwhm: arr(MaybeNumber),
+	background: arr(MaybeNumber),
+	stars: arr(MaybeNumber),
+	correlation: arr(MaybeNumber),
+	weight: arr(MaybeNumber),
+});
+export type FrameValues = Static<typeof FrameValues>;
+
+/** A figure a phase told as it ended: the page words the keys it knows, and shows others as they are. */
+export const Fact = obj({ key: str(), values: arr(union([str(), num(), bool()])) });
+export type Fact = Static<typeof Fact>;
+/** How a phase ended. `text`: the runner's own words. */
+export const Outcome = obj({ phase: str(), status: str(), text: str(), facts: arr(Fact) });
+export type Outcome = Static<typeof Outcome>;
 
 /** A reconstruction the runner weighed; null where a measure doesn't apply or wasn't taken. */
 export const Candidate = obj({
@@ -122,18 +169,36 @@ export type Candidate = Static<typeof Candidate>;
 export const Measures = obj({
 	run: RunRef,
 	readAt: str(),
+	/** Whether they were read once the run was over: what isn't there then won't come any more. */
+	afterEnd: bool(),
 	starWidth: MaybeNumber,
+	/** Seconds from the run's start to its end. */
+	took: MaybeNumber,
 	framesUsed: MaybeNumber,
 	framesTotal: MaybeNumber,
 	selected: MaybeText,
 	reason: MaybeText,
 	device: MaybeText,
 	pccResidual: MaybeNumber,
+	/** The stars the colour calibration was fitted to. */
 	pccStars: MaybeNumber,
+	/** Those of them its residual was taken over, after the sigma clip. */
+	pccClipped: MaybeNumber,
 	candidates: arr(Candidate),
 	fwhm: union([Series, nul()]),
-	weight: union([Series, nul()]),
-	correlation: union([Series, nul()]),
+	frameStats: union([FrameStats, nul()]),
+	/** Changes with the frames' values, `""` while there are none: `frames` answers them. */
+	framesKey: str(),
+	/** The registration's reference frame. */
+	reference: MaybeNumber,
+	/** The run's own limits, from its config. */
+	limits: obj({
+		fwhmRatio: MaybeNumber,
+		pccStars: MaybeNumber,
+		pccResidual: MaybeNumber,
+		positionResidual: MaybeNumber,
+	}),
+	outcomes: arr(Outcome),
 	/** Files the run doesn't have (yet), and files that could not be read. */
 	missing: arr(str()),
 	unreadable: arr(str()),
@@ -154,6 +219,18 @@ export const Comparison = obj({
 	changes: union([arr(ConfigChange), nul()]),
 });
 export type Comparison = Static<typeof Comparison>;
+
+/**
+ * The run the shown one is held against. `rule`: the last one ticked in the runs, or else the last completed one before it
+ * over the same lights. `input`: the shown run's folder of lights, `""` while it isn't known.
+ */
+export const Against = obj({
+	state: oneOf("none", "reading", "ready"),
+	rule: oneOf("chosen", "sameInput"),
+	input: str(),
+	run: union([Compared, nul()]),
+});
+export type Against = Static<typeof Against>;
 
 export const Address = str({ max: 300 });
 
@@ -278,7 +355,7 @@ export type Listing = Static<typeof Listing>;
 
 export const TableKind = tileCompilePlugin.thing("table", {
 	// Version 2 added the lights, the draft and the tiles for them, version 3 the protocol in the place of the monitor's
-	// log. What tables stored is migrated in `own.server.ts`.
+	// log and more of a run's measures. What tables stored is migrated in `own.server.ts`.
 	version: 3,
 	make: { atLeast: editor },
 	state: {
@@ -295,6 +372,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		protocol: union([Protocol, nul()]),
 		/** How the listed runs ended that have no result, the shown one too. */
 		endings: arr(Ending),
+		against: Against,
 		config: Config,
 		draft: Draft,
 		lights: Lights,
@@ -355,6 +433,10 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		pictureUrl: method(obj({ key: str({ min: 1, max: 64 }) }), str()),
 		/** An event of the shown run's protocol as it was written, as JSON; `""` when it isn't there. */
 		rawEvent: method(obj({ run: RunRef, event: str({ min: 1, max: 100 }) }), str()),
+		/** An address of the run's HTML report, to be opened on its own. */
+		reportUrl: method(obj({ key: str({ min: 1, max: 64 }) }), str()),
+		/** Every frame's values of the shown run as they are now; `measures.framesKey` tells when there are others. */
+		frames: method(undefined, FrameValues),
 		/** Asks the backend again now. */
 		askAgain: method(),
 		move: method(obj({ tile: TileName, x: Position, y: Position })),
@@ -373,6 +455,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			gives: [
 				...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
 				...(["protocol", "endings", "rawEvent"] as const),
+				...(["against", "frames", "reportUrl"] as const),
 				...(["config", "draft", "lights", "scan", "catalog", "help"] as const),
 				...(["pictureUrl", "askAgain"] as const),
 			],

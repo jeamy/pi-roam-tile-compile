@@ -25,12 +25,12 @@ import { ParametersLarge, ParametersTile } from "./tiles/parameters.tsx";
 import { AskAgain, RunIsOver } from "./tiles/parts.tsx";
 import { countsLine, ProtocolLarge, type ProtocolPart, ProtocolTile, useNewErrors } from "./tiles/protocol.tsx";
 import { type Choosing, Runs } from "./tiles/runs.tsx";
-import { NoMeasures, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
+import { isEvaluated, NoMeasures, type Part, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
 import { candidateName, clock, dayTime, runWord, useWords } from "./words.ts";
 
 export const TABLE_READ = [
 	...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
-	...(["protocol", "endings"] as const),
+	...(["against", "protocol", "endings"] as const),
 	...(["config", "draft", "lights", "scan"] as const),
 ] as const;
 
@@ -45,7 +45,7 @@ const ORDER: readonly TileName[] = TILE_NAMES;
 
 export function TableScreen({ held, route }: Props) {
 	const { t } = useMessages(messages);
-	const { address, layout, choice, connection, runs, monitor, measures, comparison } = held.data;
+	const { address, layout, choice, connection, runs, monitor, measures, comparison, against } = held.data;
 	const { config, draft, lights, scan, protocol, endings } = held.data;
 	const p = useProtocolWords();
 	const { read, arrange } = held.can;
@@ -60,6 +60,11 @@ export function TableScreen({ held, route }: Props) {
 	// The parameter the large view begins with: `""` for the open changes, undefined for the search.
 	const [start, setStart] = useState<string>();
 	const { go } = route;
+	const [part, setPart] = useState<Part>("summary");
+	const openStatistics = (at: Part) => {
+		setPart(at);
+		go("statistics");
+	};
 	const openParameters = useCallback(
 		(path?: string) => {
 			setStart(path);
@@ -68,16 +73,18 @@ export function TableScreen({ held, route }: Props) {
 		[go],
 	);
 	// Undefined: the errors when there are some, else the course.
-	const [part, setPart] = useState<ProtocolPart>();
+	const [logPart, setLogPart] = useState<ProtocolPart>();
 	const news = useNewErrors(protocol, shown === "protocol");
 	const openProtocol = (part?: ProtocolPart) => {
-		setPart(part);
+		setLogPart(part);
 		news.seen();
 		go("protocol");
 	};
 	const openTile = (tile: TileName) => {
 		if (tile === "parameters") openParameters();
 		else if (tile === "protocol") openProtocol();
+		// The statistics begin with their summary, however they were left.
+		else if (tile === "statistics") openStatistics("summary");
 		else go(tile);
 	};
 	const desk = useDeskOf({
@@ -122,7 +129,7 @@ export function TableScreen({ held, route }: Props) {
 					large={large}
 					monitor={monitor}
 					onAll={() => route.go("runs")}
-					onCompare={() => route.go("statistics")}
+					onCompare={() => openStatistics("comparison")}
 					runs={runs}
 				/>
 			)}
@@ -212,13 +219,18 @@ export function TableScreen({ held, route }: Props) {
 		},
 		statistics: {
 			title: t("statistics"),
-			status: measures === null ? "" : (monitor?.run.name ?? ""),
+			status: isEvaluated(monitor, measures) ? t("evaluated") : "",
 			glance: measures === null ? t("noMeasures") : <Glance measures={measures} />,
 			body:
-				measures === null ? (
+				measures === null || monitor === null ? (
 					<NoMeasures />
 				) : (
-					<StatisticsTile measures={measures} onOpen={() => route.go("statistics")} />
+					<StatisticsTile
+						against={against}
+						measures={measures}
+						monitor={monitor}
+						onOpen={() => openStatistics("summary")}
+					/>
 				),
 		},
 	};
@@ -251,20 +263,31 @@ export function TableScreen({ held, route }: Props) {
 			) : (
 				<ProtocolLarge
 					monitor={monitor}
-					onPart={setPart}
-					part={part ?? (protocol.errorCount > 0 ? "errors" : "course")}
+					onPart={setLogPart}
+					part={logPart ?? (protocol.errorCount > 0 ? "errors" : "course")}
 					protocol={protocol}
 					read={read}
 				/>
 			),
 		runs: () => runsTile(true),
-		statistics: () => <StatisticsLarge comparison={comparison} measures={measures} monitor={monitor} />,
+		statistics: () => (
+			<StatisticsLarge
+				against={against}
+				comparison={comparison}
+				measures={measures}
+				monitor={monitor}
+				onPart={setPart}
+				online={connection.state === "online"}
+				part={part}
+				read={read}
+			/>
+		),
 	};
 
 	return (
 		<DeskProvider desk={desk}>
 			<AskAgain value={askAgain}>
-				<RunIsOver value={monitor?.state === "ended" && measures !== null}>
+				<RunIsOver value={monitor?.state === "ended" && measures?.afterEnd === true}>
 					<div className={styles.table} data-tile-compile="">
 						{!narrow && (
 							<nav aria-label={t("views")} className={styles.bar}>

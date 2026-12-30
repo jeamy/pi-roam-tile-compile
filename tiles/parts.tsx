@@ -1,6 +1,7 @@
 // What the tiles share: a list of facts, and how a value that isn't there is said.
 import { Button } from "@earendil-works/elanor-react";
 import { createContext, Fragment, type ReactNode, useContext } from "react";
+import type { Measures } from "../contract.ts";
 import { useWords } from "../words.ts";
 import styles from "./tiles.module.css";
 
@@ -62,4 +63,18 @@ export function Panel({ title, children }: { readonly title: string; readonly ch
 			{children}
 		</section>
 	);
+}
+
+/** The stars' width: a run that hasn't measured its picture yet is another thing than one that could not. */
+export function StarWidth({ measures }: { readonly measures: Measures | null }) {
+	const early = measures === null || measures.missing.includes("image_quality.json");
+	return early ? <NotYet /> : <Measure digits={2} px value={measures.starWidth} />;
+}
+
+export function FramesUsed({ measures }: { readonly measures: Measures | null }) {
+	const t = useWords();
+	const { framesUsed = null, framesTotal = null } = measures ?? {};
+	if (framesUsed === null) return <NotYet />;
+	const used = t("number", framesUsed, 0);
+	return framesTotal === null ? used : t("ofFrames", used, t("number", framesTotal, 0));
 }

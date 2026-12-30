@@ -15,12 +15,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Param } from "./config/catalog.ts";
 import {
+	Against,
 	Choice,
 	Comparison,
 	Config,
 	Connection,
 	Draft,
 	Edit,
+	FrameValues,
 	HelpText,
 	Layout,
 	Lights,
@@ -126,9 +128,12 @@ export const TableFeed = tileCompilePlugin.local("feed", {
 		protocol: union([Protocol, nul()]),
 		endings: arr(Ending),
 		rawEvent: method(obj({ run: RunRef, event: str() }), str()),
+		against: Against,
+		frames: method(undefined, FrameValues),
 		askAgain: method(),
 		/** Refuses a run the backend didn't list. */
 		listed: method(obj({ run: RunRef })),
-		picture: method(obj({ key: str() }), union([bytes(), nul()])),
+		/** The bytes of the picture or the report with `key`, null when another one is shown by now. */
+		file: method(obj({ of: oneOf("picture", "report"), key: str() }), union([bytes(), nul()])),
 	},
 });

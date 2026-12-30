@@ -2,12 +2,17 @@
 
 import { fieldsAt, numberOf, phaseOf } from "./parse.ts";
 
-/** The colour calibration's remaining error and the stars it used, from the last PCC that ended well. */
-export function pccOf(events: readonly unknown[]): { residual: number | null; stars: number | null } {
+type Pcc = { readonly residual: number | null; readonly stars: number | null; readonly matched: number | null };
+
+/** The colour calibration's remaining error, the stars it used and found, from the last PCC if that ended well. */
+export function pccOf(events: readonly unknown[]): Pcc {
 	const ended = events
 		.map((item) => fieldsAt(item))
 		.findLast((event) => event.type === "phase_end" && phaseOf(event) === "PCC");
-	return ended?.status === "ok"
-		? { residual: numberOf(ended.residual_rms), stars: numberOf(ended.stars_used) }
-		: { residual: null, stars: null };
+	if (ended?.status !== "ok") return { residual: null, stars: null, matched: null };
+	return {
+		residual: numberOf(ended.residual_rms),
+		stars: numberOf(ended.stars_used),
+		matched: numberOf(ended.stars_matched),
+	};
 }

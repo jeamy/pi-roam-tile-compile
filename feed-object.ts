@@ -21,6 +21,7 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 			const comparison = self.writable(NOTHING.comparison);
 			const protocol = self.writable(NOTHING.protocol);
 			const endings = self.writable(NOTHING.endings);
+			const against = self.writable(NOTHING.against);
 			const feed = self.open(
 				async () => {
 					// `stop` comes before the attempt ends: nothing is set after it.
@@ -32,6 +33,7 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 						if (part.comparison !== undefined) comparison.set(part.comparison);
 						if (part.protocol !== undefined) protocol.set(part.protocol);
 						if (part.endings !== undefined) endings.set(part.endings);
+						if (part.against !== undefined) against.set(part.against);
 					});
 					opened.setChoice(choice.value.value);
 					opened.setAddress(address.value.value || defaultAddress());
@@ -50,6 +52,9 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 				protocol: self.derive([protocol], ([value]) => value),
 				endings: self.derive([endings], ([value]) => value),
 				rawEvent: ({ run, event }) => feed.value.raw(run, event),
+				against: self.derive([against], ([value]) => value),
+				// As every value of the feed: made anew, never changed in place.
+				frames: async () => feed.value.frames(),
 				askAgain: async () => {
 					feed.value.retry();
 					return null;
@@ -60,7 +65,7 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 						message: messages.message("noSuchRun"),
 					});
 				},
-				picture: async ({ key }) => (await feed.value.picture(key)) ?? null,
+				file: async ({ of, key }) => (await feed.value.file(of, key)) ?? null,
 			};
 		},
 		{ linger: LINGER_MS },

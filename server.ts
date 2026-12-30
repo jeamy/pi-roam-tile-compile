@@ -17,6 +17,7 @@ import { defaultAddress, readAddress } from "./backend/address.ts";
 import { sameRun, TableKind } from "./contract.ts";
 import { serveDesk } from "./desk-object.ts";
 import { serveFeed } from "./feed-object.ts";
+import { fileUrl, serveFiles } from "./file-routes.ts";
 import { START_LAYOUT } from "./grid/geometry.ts";
 import { messages } from "./messages.ts";
 import {
@@ -30,12 +31,11 @@ import {
 	TableDesk,
 	TableFeed,
 } from "./own.server.ts";
-import { pictureUrl, servePictures } from "./picture-route.ts";
 
 export default defineFacet((host) => {
 	serveFeed(host);
 	serveDesk(host);
-	servePictures(host);
+	serveFiles(host);
 	thingServer(host, TableKind, {
 		values: [AddressValue, LayoutValue, ChoiceValue, DraftValue, LightsValue, ScanValue],
 		implement: ({ thing, workspace, caller, self }) => {
@@ -58,7 +58,10 @@ export default defineFacet((host) => {
 				protocol: () => feed.protocol,
 				endings: () => feed.endings,
 				rawEvent: (args, ctx) => feed.rawEvent(args, ctx),
-				pictureUrl: ({ key }, ctx) => pictureUrl(workspace, thing, key, ctx),
+				against: () => feed.against,
+				frames: (ctx) => feed.frames(ctx),
+				pictureUrl: ({ key }, ctx) => fileUrl("picture", workspace, thing, key, ctx),
+				reportUrl: ({ key }, ctx) => fileUrl("report", workspace, thing, key, ctx),
 				config: () => desk.config,
 				draft: () => desk.draft,
 				lights: () => lights.value,
