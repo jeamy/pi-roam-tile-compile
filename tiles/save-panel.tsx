@@ -107,11 +107,16 @@ const LOOKED = {
 
 function Look({ review }: { readonly review: Review }) {
 	const t = useWords();
-	const { kind, changes, errors, warnings, pathIssues } = review;
+	const { kind, changes, errors, warnings, pathIssues, blocked } = review;
 	return (
 		<div data-looked={kind}>
 			<Changes changes={changes} />
 			<output className={kind === "ready" ? styles.good : styles.warning}>{t(LOOKED[kind])}</output>
+			{blocked !== null && (
+				<p className={styles.error} data-blocked={blocked.why}>
+					{t("blocked", blocked.path, blocked.why)}
+				</p>
+			)}
 			<Messages list={errors} look={styles.error} title={t("errors")} />
 			<Messages list={warnings} look={styles.warning} title={t("warnings")} />
 			<Messages list={pathIssues} look={styles.warning} title={t("pathIssues")} />

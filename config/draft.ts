@@ -5,7 +5,7 @@ import type { ConfigChange, Edit, Origin } from "../contract.ts";
 import type { Param } from "./catalog.ts";
 import { SITUATIONS, type SituationId } from "./situations.ts";
 import { type Refusal, readValue } from "./values.ts";
-import { configValues, withChanges } from "./yaml.ts";
+import { type Changed, configValues, withChanges } from "./yaml.ts";
 
 /** The backend's config: its file, the file's hash as the backend makes it, and its text. */
 export type Basis = { readonly source: string; readonly sha: string; readonly yaml: string };
@@ -187,8 +187,8 @@ export function rebased(draft: StoredDraft, { params, current }: Ground, theirs:
 	return next(draft, current, edits);
 }
 
-/** The config with the draft's changes, undefined when its text can't take them. */
-export function draftText({ edits }: StoredDraft, basis: Basis): string | undefined {
+/** The config with the draft's changes, or where and why its text can't take them. */
+export function draftText({ edits }: StoredDraft, basis: Basis): Changed {
 	const changes = Object.entries(edits).map(([path, { json, source }]) => ({ path, json, source }));
 	return withChanges(basis.yaml, changes);
 }

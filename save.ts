@@ -20,7 +20,7 @@ async function look(
 	draft: () => StoredDraft,
 	signal: AbortSignal,
 ): Promise<Ready | { readonly review: Review }> {
-	let answer: Omit<Review, "kind" | "problem"> = { rev: draft().rev, changes: [], ...NOTHING_FOUND };
+	let answer: Omit<Review, "kind" | "problem"> = { rev: draft().rev, changes: [], blocked: null, ...NOTHING_FOUND };
 	try {
 		const { params, current } = await watch.refresh(signal);
 		const now = draft();
@@ -37,8 +37,12 @@ async function look(
 			return param !== undefined && readValue(param, typedOf(json)).ok ? [] : [`${path}: ${json}`];
 		});
 		if (errors.length > 0) return end("invalid", { errors });
-		const yaml = draftText(now, basis);
-		if (yaml === undefined) return end("unwritable");
+		const changed = draftText(now, basis);
+		if (!changed.ok) {
+			const { path, why } = changed;
+			return { review: { ...end("unwritable").review, blocked: { path, why } } };
+		}
+		const yaml = changed.text;
 		const { ok, ...found } = await checkConfig(address, yaml, signal);
 		const review: Review = { ...answer, ...found, kind: ok ? "ready" : "invalid", problem: "none" };
 		return { review, yaml, basis };

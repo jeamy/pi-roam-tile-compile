@@ -257,6 +257,8 @@ export const Review = obj({
 	problem: Problem,
 	rev: int(),
 	changes: arr(ConfigChange),
+	/** With `unwritable`: the parameter the file's text can't take, and why (`config/yaml.ts`). */
+	blocked: union([obj({ path: str(), why: oneOf("syntax", "alias", "group", "layout") }), nul()]),
 	errors: arr(str()),
 	warnings: arr(str()),
 	pathIssues: arr(str()),

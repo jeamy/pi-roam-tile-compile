@@ -374,6 +374,17 @@ export const messages = tileCompilePlugin.messages({
 		reviewInvalid: "The check found errors. They have to be solved before it can be saved.",
 		reviewUnwritable:
 			"The config's text can't take these changes without touching other lines. Change it in tile_compile's own page.",
+		blocked: (path: string, why: string) => {
+			const reason =
+				why === "alias"
+					? "value with a YAML anchor, alias or tag"
+					: why === "group"
+						? "group and value conflict"
+						: why === "syntax"
+							? "file is not valid YAML"
+							: "comment or line layout in the way";
+			return path === "" ? `Reason: ${reason}.` : `${path}: ${reason}.`;
+		},
 		reviewFailed: "The backend could not check the draft now. Nothing was saved.",
 		errors: "Errors",
 		warnings: "Warnings",
@@ -729,6 +740,17 @@ export const messages = tileCompilePlugin.messages({
 		reviewInvalid: "Die Prüfung hat Fehler gefunden. Erst wenn sie behoben sind, lässt sich speichern.",
 		reviewUnwritable:
 			"Der Text der Config nimmt diese Änderungen nicht auf, ohne andere Zeilen anzufassen. Ändere sie in der bestehenden Oberfläche.",
+		blocked: (path: string, why: string) => {
+			const reason =
+				why === "alias"
+					? "Wert mit YAML-Anker, Alias oder Tag"
+					: why === "group"
+						? "Gruppe und Wert widersprechen sich"
+						: why === "syntax"
+							? "Datei ist kein gültiges YAML"
+							: "Kommentar oder Zeilenaufbau im Weg";
+			return path === "" ? `Grund: ${reason}.` : `${path}: ${reason}.`;
+		},
 		reviewFailed: "Das Backend konnte den Entwurf gerade nicht prüfen. Gespeichert wurde nichts.",
 		errors: "Fehler",
 		warnings: "Warnungen",

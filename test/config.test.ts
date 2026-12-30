@@ -97,6 +97,12 @@ last:
   one: 1
   # the end of last
 `;
+/** `text` with `changes`, which it has to take. */
+const made = (text: string, changes: readonly Splice[]): string => {
+	const answer = withChanges(text, changes);
+	assert.ok(answer.ok, JSON.stringify(answer));
+	return answer.text;
+};
 const change = (path: string, value: unknown, source = JSON.stringify(value)): Splice => ({
 	path,
 	json: JSON.stringify(value),
@@ -110,24 +116,20 @@ const moved = (after: string) => {
 
 describe("a change to a config's text", () => {
 	it("touches the value alone: comments, order and how other numbers are written stay", () => {
-		const after = withChanges(TEXT, [
-			change("alpha.count", 12),
-			change("beta.deep.x", 2, "2.0"),
-			change("text", "a: b"),
-		]);
-		assert.deepEqual(moved(after!), [
+		const after = made(TEXT, [change("alpha.count", 12), change("beta.deep.x", 2, "2.0"), change("text", "a: b")]);
+		assert.deepEqual(moved(after), [
 			["  count: 10   # how many", "beta: { deep: { x: 1.50 } }  # in one line", "text: 'it''s'"],
 			["  count: 12   # how many", "beta: { deep: { x: 2.0 } }  # in one line", 'text: "a: b"'],
 		]);
 	});
 
 	it("writes a list on lines of its own behind its key", () => {
-		const after = withChanges(TEXT, [change("alpha.list", [3, 4])]);
-		assert.deepEqual(moved(after!), [["  list:", "    - 1", "    - 2"], ["  list: [3,4]"]]);
+		const after = made(TEXT, [change("alpha.list", [3, 4])]);
+		assert.deepEqual(moved(after), [["  list:", "    - 1", "    - 2"], ["  list: [3,4]"]]);
 	});
 
 	it("adds a missing key at the end of its group, before the comments and lines that follow", () => {
-		const after = withChanges(TEXT, [
+		const after = made(TEXT, [
 			change("alpha.on", true),
 			change("beta.deep.y", 2),
 			change("empty.inner.z", 1),
@@ -142,26 +144,65 @@ describe("a change to a config's text", () => {
 	});
 
 	it("keeps Windows line ends and a file without a last one", () => {
-		const after = withChanges("a:\r\n  b: 1\r\nc: 2", [change("a.d", 3), change("c", 4)]);
+		const after = made("a:\r\n  b: 1\r\nc: 2", [change("a.d", 3), change("c", 4)]);
 		assert.equal(after, "a:\r\n  b: 1\r\n  d: 3\r\nc: 4");
 	});
 
 	it("writes into an empty file, and changes nothing without changes", () => {
-		assert.equal(configValues(withChanges("{}\n", [change("a.b", 1)])!)?.get("a.b"), "1");
-		assert.equal(withChanges(TEXT, []), TEXT);
+		assert.equal(configValues(made("{}\n", [change("a.b", 1)]))?.get("a.b"), "1");
+		assert.equal(made(TEXT, []), TEXT);
 	});
 
-	it("isn't made where it would change something else", () => {
-		assert.equal(withChanges("a: &x 1\nb: *x\n", [change("a", 2)]), undefined);
-		assert.equal(withChanges("a: 1\n", [change("a.b", 2)]), undefined);
-		assert.equal(withChanges("a: [", [change("a", 2)]), undefined);
+	it("isn't made where it would change something else, and says where and why", () => {
+		const why = (text: string, path: string) => {
+			const answer = withChanges(text, [change(path, 2)]);
+			return answer.ok ? answer.text : [answer.why, answer.path];
+		};
+		assert.deepEqual(why("a: &x 1\nb: *x\n", "a"), ["alias", "a"]);
+		assert.deepEqual(why("a: &x 1\nb: *x\n", "b"), ["alias", "b"]);
+		assert.deepEqual(why("a: 1\n", "a.b"), ["group", "a.b"]);
+		assert.deepEqual(why("a:\n  b: 1\n", "a"), ["group", "a"]);
+		assert.deepEqual(why("a: # note\n  - 1\n", "a"), ["layout", "a"]);
+		assert.deepEqual(why("a: [", "a"), ["syntax", ""]);
+	});
+
+	it("takes some hundred changes in one go", () => {
+		const groups = Array.from({ length: 40 }, (_, at) => at);
+		const keys = Array.from({ length: 10 }, (_, at) => at);
+		const text = groups
+			.map((g) => `g${g}:\n${keys.map((k) => `  k${k}: ${k}  # note ${g}.${k}\n`).join("")}`)
+			.join("");
+		const all = groups.flatMap((g) => [...keys.map((k) => change(`g${g}.k${k}`, k + 1)), change(`g${g}.new.one`, 1)]);
+		const from = process.cpuUsage().user;
+		const after = made(text, all);
+		assert.ok(process.cpuUsage().user - from < 1_000_000, "less than a second of work");
+		assert.equal(after.split("# note").length, 401);
+	});
+
+	it("adds several keys at one place in their order, the deeper group's first", () => {
+		const after = made("a:\n  b:\n    c: 1\nz: 1\n", [
+			change("a.e", 1),
+			change("a.b.d", 2),
+			change("a.f", 3),
+			change("a.b.c", 4),
+		]);
+		assert.equal(after, "a:\n  b:\n    c: 4\n    d: 2\n  e: 1\n  f: 3\nz: 1\n");
+	});
+
+	it("writes into an empty file, one of comments alone, and tight braces", () => {
+		assert.equal(made("", [change("a.b", 1), change("a.c", 2)]), "a:\n  b: 1\n  c: 2\n");
+		assert.equal(made("# only a note\n", [change("a", 1)]), "# only a note\na: 1\n");
+		assert.equal(made("a: {b: 1}\n", [change("a.b", 2), change("a.c", 3)]), "a: {b: 2, c: 3}\n");
+		assert.equal(made("a: {b: 1,}\n", [change("a.c", 3)]), "a: {b: 1, c: 3,}\n");
+		assert.equal(made('{"a":{"b":1}}\n', [change("a.b", 2), change("a.c", 3)]), '{"a":{"b": 2, c: 3}}\n');
+		assert.equal(made("a: {}\n", [change("a.b.c", 3)]), "a: { b: { c: 3 } }\n");
 	});
 
 	it("survives every value of a config changed one after the other and at once", () => {
 		const paths = [...configValues(TEXT)!.keys()].filter((path) => path !== "empty");
 		const all = paths.map((path, at) => change(path, `v ${at} # "x"`));
-		for (const one of all) assert.equal(configValues(withChanges(TEXT, [one])!)?.get(one.path), one.json, one.path);
-		const after = withChanges(TEXT, all)!;
+		for (const one of all) assert.equal(configValues(made(TEXT, [one]))?.get(one.path), one.json, one.path);
+		const after = made(TEXT, all)!;
 		for (const note of ["# how many", "# a note between", "# in one line", "# the end of last"])
 			assert.ok(after.includes(note));
 	});

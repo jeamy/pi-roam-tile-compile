@@ -7,7 +7,8 @@ import type { ConfigChange } from "../contract.ts";
 export function configChanges(before: string, after: string): ConfigChange[] | undefined {
 	const old = configValues(before);
 	const now = configValues(after);
-	return old === undefined || now === undefined ? undefined : differences(old, now);
+	// A file without a single value is none a run was made with.
+	return !old?.size || !now?.size ? undefined : differences(old, now);
 }
 
 export function differences(old: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>): ConfigChange[] {

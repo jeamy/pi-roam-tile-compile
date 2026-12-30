@@ -297,6 +297,17 @@ describe("a save", () => {
 		});
 	});
 
+	it("says which value the file can't take, and why", async () => {
+		backend.config = `stars: &stars 80\n${CONFIG.replace("star_topk: 80 ", "star_topk: *stars ")}`;
+		await atTable(async (table, ctx) => {
+			await table.editParams!(hand("registration.star_topk", "120"), ctx);
+			const review = await table.review!(ctx);
+			assert.equal(review.kind, "unwritable");
+			assert.deepEqual(review.blocked, { path: "registration.star_topk", why: "alias" });
+			assert.deepEqual(saves(), []);
+		});
+	});
+
 	it("isn't made of a draft someone changed since it was looked at, or of one with errors", async () => {
 		await atTable(async (table, ctx) => {
 			await table.editParams!(hand("registration.star_topk", "120"), ctx);
