@@ -40,13 +40,18 @@ export async function readRuns(address: string, signal: AbortSignal): Promise<Ru
 	});
 }
 
+/** The last `most` lines of the run's event log as they are; the last one may be half written. */
+export async function readLines(address: string, run: RunRef, most: number, signal: AbortSignal): Promise<string[]> {
+	const answer = await json(address, runPath(run, "logs", { tail: String(most) }), LOG, signal);
+	if (!isFields(answer) || !Array.isArray(answer.lines)) throw bad("the log");
+	return answer.lines.map(String);
+}
+
 /** The last lines of the run's event log, each a JSON object. */
 export async function readLog(address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> {
-	const answer = await json(address, runPath(run, "logs", { tail: String(LOG_LINES) }), LOG, signal);
-	if (!isFields(answer) || !Array.isArray(answer.lines)) throw bad("the log");
-	return answer.lines.flatMap((line) => {
+	return (await readLines(address, run, LOG_LINES, signal)).flatMap((line) => {
 		try {
-			return [JSON.parse(String(line)) as unknown];
+			return [JSON.parse(line) as unknown];
 		} catch {
 			return []; // a line being written
 		}
