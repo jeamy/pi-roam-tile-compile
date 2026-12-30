@@ -3,8 +3,9 @@
 import { Button, Tabs } from "@earendil-works/elanor-react";
 import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
-import { beyondLimit, checksOf } from "../checks.ts";
+import { beyondLimit, checksOf, LIMIT_PARAMS } from "../checks.ts";
 import type { Against, Comparison, Measures, Monitor } from "../contract.ts";
+import { useDesk } from "../desk.tsx";
 import { secondsOf } from "../durations.ts";
 import type { Reading } from "../table-view.tsx";
 import { dayTime, statusWord, useWords } from "../words.ts";
@@ -23,9 +24,17 @@ type Shown = { readonly measures: Measures; readonly monitor: Monitor; readonly 
 export const isEvaluated = (monitor: Monitor | null, measures: Measures | null): boolean =>
 	measures !== null && monitor?.state === "ended" && monitor.status === "completed";
 
-function useChecks({ measures, monitor: { phases }, against }: Shown) {
-	const before = against.run?.measures ?? null;
-	return useMemo(() => checksOf({ measures, phases, against: before }), [measures, phases, before]);
+function useChecks({ measures, monitor: { phases } }: Pick<Shown, "measures" | "monitor">) {
+	const { byPath } = useDesk();
+	return useMemo(() => {
+		const defaultOf = (path: string) => {
+			const value: unknown = JSON.parse(byPath.get(path)?.fallback ?? "null");
+			return typeof value === "number" ? value : null;
+		};
+		const { pccStars, pccResidual } = LIMIT_PARAMS;
+		const defaults = { pccStars: defaultOf(pccStars), pccResidual: defaultOf(pccResidual) };
+		return checksOf({ measures, phases, defaults });
+	}, [measures, phases, byPath]);
 }
 
 export function StatisticsTile(props: Shown & { readonly onOpen: () => void }) {

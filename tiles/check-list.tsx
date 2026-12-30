@@ -1,7 +1,7 @@
 // The checks as people read them: what was measured, the limit it is held against, where both are from.
 import { Button } from "@earendil-works/elanor-react";
 import type { ReactNode } from "react";
-import { type Check, type CheckId, candidateOf, failedPhases, type Held, LIMITS } from "../checks.ts";
+import { type Check, type CheckId, candidateOf, failedPhases, type Held, LIMIT_PARAMS, LIMITS } from "../checks.ts";
 import type { Against, Measures, Phase } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import { candidateName, useWords, type Words } from "../words.ts";
@@ -20,9 +20,6 @@ type Shown = {
 	readonly onPhases: () => void;
 };
 
-/** The parameter a press on the colour calibration's check opens. */
-const PCC_PARAM = "pcc.max_residual_rms";
-
 export function CheckList(props: Shown) {
 	const t = useWords();
 	const { byPath, open } = useDesk();
@@ -33,8 +30,8 @@ export function CheckList(props: Shown) {
 				{t("openFrames")}
 			</Button>
 		),
-		pcc: byPath.has(PCC_PARAM) && (
-			<Button density="compact" hierarchy="secondary" onClick={() => open(PCC_PARAM)}>
+		pcc: byPath.has(LIMIT_PARAMS.pccStars) && (
+			<Button density="compact" hierarchy="secondary" onClick={() => open(LIMIT_PARAMS.pccStars)}>
 				{t("openPcc")}
 			</Button>
 		),
@@ -54,7 +51,10 @@ export function CheckList(props: Shown) {
 						<i aria-hidden="true" />
 						<div>
 							<h4>
-								{title} <span className={styles.level}>{t(LEVELS[level])}</span>
+								{title}{" "}
+								<span className={styles.level}>
+									{t(level === "none" && held.length > 0 ? "limitUnknown" : LEVELS[level])}
+								</span>
 							</h4>
 							{text !== "" && <p>{text}</p>}
 							{level !== "none" && more[id]}
@@ -77,7 +77,7 @@ export function CheckList(props: Shown) {
 							{held.map((one) => (
 								<p data-beyond={one.beyond && level === "check" ? "" : undefined} key={one.name}>
 									<b>{heldText(t, one)}</b>
-									<span className={shared.quiet}>{limitText(t, one)}</span>
+									<span className={shared.quiet}>{limitText(t, one, measures)}</span>
 								</p>
 							))}
 							<p className={shared.quiet}>{t("source", sources.join(", "))}</p>
@@ -93,11 +93,16 @@ const LEVELS = { check: "levelCheck", ok: "levelOk", none: "levelNone" } as cons
 
 const heldText = (t: Words, { name, value, unit }: Held) => `${t("heldName", name)}: ${amount(t, unit, value)}`;
 
-function limitText(t: Words, { name, unit, limit, side, from }: Held): string {
+function limitText(t: Words, { name, unit, limit, side, from }: Held, { limits }: Measures): string {
+	// The run's own value of the parameter: what stopped the runner, or would have.
+	const own = name === "pccStars" || name === "pccResidual" ? limits[name] : null;
+	const run = own === null ? "" : ` ${t(name === "pccStars" ? "runMinimum" : "runStops", amount(t, unit, own))}`;
+	if (limit === null) return `${t("limitUnknown")}.${run}`;
 	const text = amount(t, unit, limit);
 	// Beyond it, Raw stays: nothing is wrong with that.
 	if (name === "candidateRatio") return t("limitCandidate", text);
-	return t(side === "atMost" ? "limitAtMost" : "limitAtLeast", text, from);
+	const param = name === "pccStars" || name === "pccResidual" ? LIMIT_PARAMS[name] : "";
+	return `${t(side === "atMost" ? "limitAtMost" : "limitAtLeast", text, from, param)}.${run}`;
 }
 
 function amount(t: Words, unit: Held["unit"], value: number): string {
@@ -114,16 +119,13 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 			if (frames === null) return { title: t("checkLostNone"), text: "" };
 			const range = lostRange(frames.groups);
 			const lost = frames.total - frames.used;
-			return {
-				title: t("checkLost", lost, frames.total, range),
-				text: lost === 0 ? "" : reasonsWords(t, frames.groups, measures.limits.positionResidual),
-			};
-		}
-		case "medians": {
-			if (frames === null || frames.used === frames.total) return { title: t("checkMediansNone"), text: "" };
 			const pair = ({ lost, used }: { readonly lost: number | null; readonly used: number | null }) =>
 				`${number(lost, 2)} / ${number(used, 2)}`;
-			return { title: t("checkMedians", pair(frames.fwhm), pair(frames.background)), text: "" };
+			const why = [
+				reasonsWords(t, frames.groups, measures.limits.positionResidual),
+				t("checkMedians", pair(frames.fwhm), pair(frames.background)),
+			];
+			return { title: t("checkLost", lost, frames.total, range), text: lost === 0 ? "" : why.join(" ") };
 		}
 		case "pcc": {
 			const { pccStars, pccMatched, pccResidual } = measures;
@@ -160,9 +162,13 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 			};
 		}
 		case "blurred": {
-			const limit = t("number", LIMITS.blurredPx, 1);
 			const blurred = frames?.blurred ?? null;
-			return { title: t("checkBlurred", limit, blurred === null ? null : t("number", blurred.frames, 0)), text: "" };
+			if (blurred === null) return { title: t("checkBlurredNone"), text: "" };
+			const { limit, frames: count } = blurred;
+			return {
+				title: t("checkBlurred", t("number", limit, 2), t("number", count, 0)),
+				text: t("checkBlurredHow", t("number", LIMITS.blurredTimes, 2), number(frames?.fwhm.used ?? null, 2)),
+			};
 		}
 		case "phases": {
 			const failed = failedPhases(phases).map(({ name }) => name);

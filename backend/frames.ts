@@ -119,8 +119,9 @@ function statsOf({ groups, group, fwhm, background, weight }: FrameValues): Fram
 		lost: median(values.filter((_, at) => !used[at])),
 	});
 	const count = used.filter(Boolean).length;
-	const known = fwhm.some((value) => value !== null);
-	const blurred = used.flatMap((is, at) => (is && (fwhm[at] ?? 0) > LIMITS.blurredPx ? [at] : []));
+	const widths = split(fwhm);
+	const limit = widths.used === null ? null : widths.used * LIMITS.blurredTimes;
+	const blurred = used.flatMap((is, at) => (is && limit !== null && (fwhm[at] ?? 0) > limit ? [at] : []));
 	const weights = used.flatMap((is, at) => (is ? [weight[at] ?? null] : []));
 	const sum = (list: readonly (number | null)[]) => list.reduce<number>((all, one) => all + (one ?? 0), 0);
 	const whole = weights.includes(null) ? 0 : sum(weights);
@@ -128,11 +129,16 @@ function statsOf({ groups, group, fwhm, background, weight }: FrameValues): Fram
 		used: count,
 		total: used.length,
 		groups,
-		fwhm: split(fwhm),
+		fwhm: widths,
 		background: split(background),
-		blurred: known
-			? { frames: blurred.length, share: whole > 0 ? sum(blurred.map((at) => weight[at] ?? null)) / whole : null }
-			: null,
+		blurred:
+			limit === null
+				? null
+				: {
+						limit,
+						frames: blurred.length,
+						share: whole > 0 ? sum(blurred.map((at) => weight[at] ?? null)) / whole : null,
+					},
 	};
 }
 

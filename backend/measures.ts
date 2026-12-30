@@ -1,5 +1,6 @@
 // What a run measured, condensed: its files hold up to some MiB of numbers per frame, a page gets a few hundred.
 
+import { LIMIT_PARAMS } from "../checks.ts";
 import { configValues } from "../config/yaml.ts";
 import type { Candidate, FrameValues, Measures, RunRef, Series } from "../contract.ts";
 import { sleep } from "../sleep.ts";
@@ -134,7 +135,8 @@ function limitsOf(file: unknown, reason: string): Measures["limits"] {
 		fwhmRatio:
 			limit("reconstruction.multiband_validation.fwhm_ratio_max") ??
 			positiveOf(Number(/below (\d+(?:\.\d+)?)x raw/.exec(reason)?.[1] ?? Number.NaN)),
-		pccResidual: limit("pcc.max_residual_rms"),
+		pccStars: limit(LIMIT_PARAMS.pccStars),
+		pccResidual: limit(LIMIT_PARAMS.pccResidual),
 		positionResidual: limit("registration.model_prediction_max_residual_px"),
 	};
 }

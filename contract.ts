@@ -131,8 +131,8 @@ export type FrameGroup = Static<typeof FrameGroup>;
 
 const Split = obj({ used: MaybeNumber, lost: MaybeNumber });
 /**
- * The frames used and left out, with their medians. `blurred`: those used though their FWHM is above the limit, with
- * their share of the frame weight (`g_eff`), null while the weights aren't there.
+ * The frames used and left out, with their medians. `blurred`: those used though their FWHM is above
+ * `limit`, a multiple of the used ones' median, with their share of the frame weight (`g_eff`), null without weights.
  */
 export const FrameStats = obj({
 	used: int(),
@@ -140,7 +140,7 @@ export const FrameStats = obj({
 	groups: arr(FrameGroup),
 	fwhm: Split,
 	background: Split,
-	blurred: union([obj({ frames: int(), share: MaybeNumber }), nul()]),
+	blurred: union([obj({ limit: num(), frames: int(), share: MaybeNumber }), nul()]),
 });
 export type FrameStats = Static<typeof FrameStats>;
 
@@ -197,7 +197,12 @@ export const Measures = obj({
 	/** The registration's reference frame. */
 	reference: MaybeNumber,
 	/** The run's own limits, from its config. */
-	limits: obj({ fwhmRatio: MaybeNumber, pccResidual: MaybeNumber, positionResidual: MaybeNumber }),
+	limits: obj({
+		fwhmRatio: MaybeNumber,
+		pccStars: MaybeNumber,
+		pccResidual: MaybeNumber,
+		positionResidual: MaybeNumber,
+	}),
 	outcomes: arr(Outcome),
 	/** Files the run doesn't have (yet), and files that could not be read. */
 	missing: arr(str()),

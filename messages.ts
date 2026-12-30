@@ -104,26 +104,29 @@ const rejections: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>
 	},
 };
 
+type LimitFrom = "plugin" | "config" | "default";
+/** Where a limit of `checks.ts` is from. */
+const origins = {
+	en: (from: LimitFrom, param: string) =>
+		from === "plugin" ? "set by the plugin" : from === "config" ? "the run's config" : `default of ${param}`,
+	de: (from: LimitFrom, param: string) =>
+		from === "plugin" ? "Vorgabe des Plugins" : from === "config" ? "Config des Laufs" : `Standardwert von ${param}`,
+};
+
 /** The values of `checks.ts`. */
 const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = {
 	en: {
 		lostShare: "Share left out",
-		fwhmRatio: "FWHM, left out / used",
-		backgroundRatio: "Background, left out / used",
 		pccStars: "Stars used",
 		pccResidual: "Residual (RMS)",
-		pccRatio: "Residual / comparison run",
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Share of the frame weight (g_eff)",
 		failedPhases: "Phases with an error",
 	},
 	de: {
 		lostShare: "Anteil aussortiert",
-		fwhmRatio: "FWHM, aussortiert / verwendet",
-		backgroundRatio: "Hintergrund, aussortiert / verwendet",
 		pccStars: "Verwendete Sterne",
 		pccResidual: "Residuum (RMS)",
-		pccRatio: "Residuum / Vergleichslauf",
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Anteil am Frame-Gewicht (g_eff)",
 		failedPhases: "Phasen mit Fehler",
@@ -408,23 +411,26 @@ export const messages = tileCompilePlugin.messages({
 			`Frames left out: ${lost} of ${total}${range === undefined ? "" : `, range ${range[0]} to ${range[1]}`}`,
 		checkLostNone: "Frames left out",
 		checkMedians: (fwhm: string, background: string) =>
-			`Median left out / used: FWHM ${fwhm} px, background ${background}`,
-		checkMediansNone: "Median left out / used",
+			`Median left out / used: FWHM ${fwhm} px, background ${background}.`,
 		checkPcc: (used: string, matched: string | null, residual: string) =>
 			`PCC: ${matched === null ? `${used} stars` : `${used} of ${matched} stars`} used, residual ${residual}`,
 		checkPccAgainst: (stars: string, residual: string) =>
 			`Comparison run: ${stars} stars used, residual ${residual}.`,
 		checkCandidate: (multiband: string, raw: string) => `FWHM median: Multiband ${multiband}, Raw ${raw}.`,
 		runnerSays: "Reason in the file",
-		checkBlurred: (limit: string, n: string | null) =>
-			`Used frames with an FWHM above ${limit} px${n === null ? "" : `: ${n}`}`,
+		checkBlurred: (limit: string, n: string) => `Used frames with an FWHM above ${limit} px: ${n}`,
+		checkBlurredHow: (times: string, median: string) => `${times} × the median of the used frames, ${median} px.`,
+		checkBlurredNone: "Used frames with a high FWHM",
 		checkPhases: (failed: number, of: number) => `Phases with an error: ${failed} of ${of}`,
 		heldName: (name: string) => heldNames.en[name] ?? name,
-		limitAtMost: (limit: string, from: "plugin" | "config") =>
-			`limit at most ${limit} (${from === "plugin" ? "set by the plugin" : "the run's config"})`,
+		limitAtMost: (limit: string, from: LimitFrom, param: string) =>
+			`limit at most ${limit} (${origins.en(from, param)})`,
+		limitAtLeast: (limit: string, from: LimitFrom, param: string) =>
+			`limit at least ${limit} (${origins.en(from, param)})`,
+		limitUnknown: "limit not available",
+		runMinimum: (value: string) => `In the run's config: ${value}.`,
+		runStops: (value: string) => `The run's config breaks PCC off above ${value}.`,
 		limitCandidate: (limit: string) => `threshold for Multiband: at most ${limit} (the run's config)`,
-		limitAtLeast: (limit: string, from: "plugin" | "config") =>
-			`limit at least ${limit} (${from === "plugin" ? "set by the plugin" : "the run's config"})`,
 		source: (files: string) => `Source: ${files}`,
 		openFrames: "Open the frame metrics",
 		openPcc: "Open the PCC parameters",
@@ -841,23 +847,26 @@ export const messages = tileCompilePlugin.messages({
 			`Aussortierte Frames: ${lost} von ${total}${range === undefined ? "" : `, Bereich ${range[0]} bis ${range[1]}`}`,
 		checkLostNone: "Aussortierte Frames",
 		checkMedians: (fwhm: string, background: string) =>
-			`Median aussortiert / verwendet: FWHM ${fwhm} px, Hintergrund ${background}`,
-		checkMediansNone: "Median aussortiert / verwendet",
+			`Median aussortiert / verwendet: FWHM ${fwhm} px, Hintergrund ${background}.`,
 		checkPcc: (used: string, matched: string | null, residual: string) =>
 			`PCC: ${matched === null ? `${used} Sterne` : `${used} von ${matched} Sternen`} verwendet, Residuum ${residual}`,
 		checkPccAgainst: (stars: string, residual: string) =>
 			`Vergleichslauf: ${stars} Sterne verwendet, Residuum ${residual}.`,
 		checkCandidate: (multiband: string, raw: string) => `FWHM-Median: Multiband ${multiband}, Raw ${raw}.`,
 		runnerSays: "Grund laut Datei",
-		checkBlurred: (limit: string, n: string | null) =>
-			`Verwendete Frames mit FWHM über ${limit} px${n === null ? "" : `: ${n}`}`,
+		checkBlurred: (limit: string, n: string) => `Verwendete Frames mit FWHM über ${limit} px: ${n}`,
+		checkBlurredHow: (times: string, median: string) => `${times} × Median der verwendeten Frames, ${median} px.`,
+		checkBlurredNone: "Verwendete Frames mit hoher FWHM",
 		checkPhases: (failed: number, of: number) => `Phasen mit Fehler: ${failed} von ${of}`,
 		heldName: (name: string) => heldNames.de[name] ?? name,
-		limitAtMost: (limit: string, from: "plugin" | "config") =>
-			`Grenzwert höchstens ${limit} (${from === "plugin" ? "vom Plugin gesetzt" : "Config des Laufs"})`,
+		limitAtMost: (limit: string, from: LimitFrom, param: string) =>
+			`Grenzwert höchstens ${limit} (${origins.de(from, param)})`,
+		limitAtLeast: (limit: string, from: LimitFrom, param: string) =>
+			`Grenzwert mindestens ${limit} (${origins.de(from, param)})`,
+		limitUnknown: "Grenzwert nicht verfügbar",
+		runMinimum: (value: string) => `In der Config des Laufs: ${value}.`,
+		runStops: (value: string) => `Abbruchgrenze in der Config des Laufs: ${value}.`,
 		limitCandidate: (limit: string) => `Schwelle für Multiband: höchstens ${limit} (Config des Laufs)`,
-		limitAtLeast: (limit: string, from: "plugin" | "config") =>
-			`Grenzwert mindestens ${limit} (${from === "plugin" ? "vom Plugin gesetzt" : "Config des Laufs"})`,
 		source: (files: string) => `Quelle: ${files}`,
 		openFrames: "Frame-Metriken öffnen",
 		openPcc: "PCC-Parameter öffnen",

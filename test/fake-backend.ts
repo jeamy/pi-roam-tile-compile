@@ -31,7 +31,7 @@ const NAMES = [
 /** The config the runner writes out with every default, single precision in full. */
 const EFFECTIVE = {
 	expanded_yaml:
-		"registration:\n  model_prediction_max_residual_px: 0.699999988\npcc:\n  max_residual_rms: 0.899999976\n" +
+		"registration:\n  model_prediction_max_residual_px: 0.699999988\npcc:\n  max_residual_rms: 0.899999976\n  min_stars: 3\n" +
 		"reconstruction:\n  multiband_validation:\n    fwhm_ratio_max: 0.94999999999999996\n",
 };
 

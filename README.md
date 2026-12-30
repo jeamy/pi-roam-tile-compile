@@ -67,14 +67,15 @@ The checks are fixed rules. Each shows its value, its limit, where the limit is 
 
 | Check | Limit | From |
 | --- | --- | --- |
-| Frames left out | at most 5 % | plugin |
-| Median of the frames left out over that of those used, FWHM and background | at most 1.5 each | plugin |
-| PCC stars used | at least 10 | plugin |
-| PCC residual | at most `pcc.max_residual_rms` | the run's config |
-| PCC residual over the comparison run's | at most 1.5 | plugin |
+| Frames left out | at most 20 % | plugin |
+| PCC stars used | at least the default of `pcc.min_stars` | the backend's defaults |
+| PCC residual | at most the default of `pcc.max_residual_rms` | the backend's defaults |
 | Choice of the candidate | follows the runner's threshold `fwhm_ratio_max` for Multiband over Raw; Uniform always asks for a look | the run's config |
-| Share of the frame weight held by used frames with an FWHM above 8 px | at most 1 % | plugin |
-| Phases with an error | none | plugin |
+| Share of the frame weight held by used frames whose FWHM is above 1.5 times the median of the run's used frames | at most 1 % | plugin |
+| Phases with an error or broken off | none | plugin |
+
+The defaults are read from the backend as it has them. What the run's own config sets stands beside them. If they can't be read,
+the value shows without a limit.
 
 If the backend once made an HTML report of the run, a button opens it, on a page of its own without access to your Pi. The
 plugin doesn't have one made: that writes into the run's folder.

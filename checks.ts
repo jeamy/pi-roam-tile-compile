@@ -1,47 +1,40 @@
 // The checks of a run: fixed rules that hold a measured value against a limit. Each says where its limit is from, and
 // none says why a value is as it is. No clock, no page, no backend: the same measures always give the same answers.
-import type { Candidate, Compared, Measures, Phase } from "./contract.ts";
+import type { Candidate, Measures, Phase } from "./contract.ts";
 
-/** The plugin's own limits. No file of a run holds them. */
+/** The plugin's own limits, all of them: no file of a run holds them. The README's table names them too. */
 export const LIMITS = {
 	/** Share of the frames left out. */
-	lostShare: 0.05,
-	/** Median of the frames left out over the median of those used, for FWHM and background. */
-	medianRatio: 1.5,
-	/** Stars the colour calibration used. */
-	pccStars: 10,
-	/** PCC residual over the comparison run's. */
-	pccRatio: 1.5,
-	/** From this FWHM on, in px, a frame that was used counts as blurred. */
-	blurredPx: 8,
+	lostShare: 0.2,
+	/** A used frame counts as blurred above this many times the median FWHM of the run's used frames. */
+	blurredTimes: 1.5,
 	/** Share of the used frames' weight (`g_eff`) that blurred ones hold. */
 	blurredShare: 0.01,
-	/** Phases with an error. */
+	/** Phases with an error or broken off. */
 	failedPhases: 0,
 } as const;
 
-/** `none`: there is nothing to hold against a limit. */
+/** The parameters whose defaults are limits: the defaults are the backend's, read as it has them now. */
+export const LIMIT_PARAMS = { pccStars: "pcc.min_stars", pccResidual: "pcc.max_residual_rms" } as const;
+/** Their values, null when the backend doesn't tell them. */
+export type Defaults = { readonly [K in keyof typeof LIMIT_PARAMS]: number | null };
+export const NO_DEFAULTS: Defaults = { pccStars: null, pccResidual: null };
+
+/** `none`: there is nothing to hold against a limit, or no limit. */
 export type Level = "check" | "ok" | "none";
 
-export type CheckId = "lost" | "medians" | "pcc" | "candidate" | "blurred" | "phases";
+export type CheckId = "lost" | "pcc" | "candidate" | "blurred" | "phases";
 
-/** A value held against its limit. `from`: the plugin's own limit, the run's config, or the comparison run. */
+/** A value held against its limit. */
 export type Held = {
-	readonly name:
-		| "lostShare"
-		| "fwhmRatio"
-		| "backgroundRatio"
-		| "pccStars"
-		| "pccResidual"
-		| "pccRatio"
-		| "candidateRatio"
-		| "blurredShare"
-		| "failedPhases";
+	readonly name: "lostShare" | "pccStars" | "pccResidual" | "candidateRatio" | "blurredShare" | "failedPhases";
 	readonly value: number;
 	readonly unit: "percent" | "ratio" | "stars" | "number" | "phases";
-	readonly limit: number;
+	/** Null when it could not be read. */
+	readonly limit: number | null;
 	readonly side: "atMost" | "atLeast";
-	readonly from: "plugin" | "config";
+	/** The plugin's own limit, one of the run's config, or the backend's default of a parameter. */
+	readonly from: "plugin" | "config" | "default";
 	readonly beyond: boolean;
 };
 
@@ -61,91 +54,56 @@ const WEIGHTS = "source_quality_plan.json";
 const EVENTS = "run_events.jsonl";
 const CONFIG = "effective_config.json";
 
+const DEFAULTS = "/api/config/defaults";
+
 export type Checked = {
 	readonly measures: Measures;
 	readonly phases: readonly Phase[];
-	/** The comparison run's measures. */
-	readonly against: Compared["measures"];
+	readonly defaults: Defaults;
 };
 
 /** The checks in a fixed order. */
-export function checksOf({ measures, phases, against }: Checked): Check[] {
-	return [
-		lost(measures),
-		medians(measures),
-		pcc(measures, against),
-		candidate(measures),
-		blurred(measures),
-		failed(phases),
-	];
+export function checksOf({ measures, phases, defaults }: Checked): Check[] {
+	return [lost(measures), pcc(measures, defaults), candidate(measures), blurred(measures), failed(phases)];
 }
 
 /** How many of `checks` have a value beyond its limit. */
 export const beyondLimit = (checks: readonly Check[]): number => checks.filter(({ level }) => level === "check").length;
 
-function atMost(
-	name: Held["name"],
-	value: number | null,
-	unit: Held["unit"],
-	limit: number | null,
-	from: Held["from"] = "plugin",
-): Held[] {
-	if (value === null || limit === null) return [];
-	return [{ name, value, unit, limit, side: "atMost", from, beyond: value > limit }];
+type Limit = Pick<Held, "limit" | "side" | "from">;
+const plugin = (limit: number): Limit => ({ limit, side: "atMost", from: "plugin" });
+
+/** `value` held against `limit`, nothing when there is no value. */
+function hold(name: Held["name"], unit: Held["unit"], value: number | null, { limit, side, from }: Limit): Held[] {
+	if (value === null) return [];
+	const beyond = limit !== null && (side === "atMost" ? value > limit : value < limit);
+	return [{ name, value, unit, limit, side, from, beyond }];
 }
 
 function judged(id: CheckId, held: readonly Held[], sources: readonly string[]): Check {
-	const level = held.length === 0 ? "none" : held.some(({ beyond }) => beyond) ? "check" : "ok";
-	return { id, level, held, sources };
+	if (held.some(({ beyond }) => beyond)) return { id, level: "check", held, sources };
+	const whole = held.length > 0 && held.every(({ limit }) => limit !== null);
+	return { id, level: whole ? "ok" : "none", held, sources };
 }
 
 function lost({ frameStats: frames }: Measures): Check {
 	const share = frames === null || frames.total === 0 ? null : (frames.total - frames.used) / frames.total;
-	return judged("lost", atMost("lostShare", share, "percent", LIMITS.lostShare), [SAMPLING, REGISTRATION]);
+	const sources = [SAMPLING, REGISTRATION, METRICS, CONFIG];
+	return judged("lost", hold("lostShare", "percent", share, plugin(LIMITS.lostShare)), sources);
 }
 
-function medians({ frameStats: frames }: Measures): Check {
-	return judged(
-		"medians",
-		[
-			...atMost("fwhmRatio", ratio(frames?.fwhm), "ratio", LIMITS.medianRatio),
-			...atMost("backgroundRatio", ratio(frames?.background), "ratio", LIMITS.medianRatio),
-		],
-		[METRICS, SAMPLING],
-	);
-}
-
-/** A background taken off by a dark can be 0 or less: then there is no ratio. */
-function ratio(pair: { readonly lost: number | null; readonly used: number | null } | undefined): number | null {
-	if (pair === undefined || pair.lost === null || pair.used === null || pair.lost <= 0 || pair.used <= 0) return null;
-	return pair.lost / pair.used;
-}
-
-function pcc({ pccStars, pccResidual, limits }: Measures, against: Compared["measures"]): Check {
-	const before = against?.pccResidual ?? null;
-	const stars: Held[] =
-		pccStars === null
-			? []
-			: [
-					{
-						...{ name: "pccStars", value: pccStars, unit: "stars", limit: LIMITS.pccStars },
-						...{ side: "atLeast", from: "plugin", beyond: pccStars < LIMITS.pccStars },
-					},
-				];
-	const residual = atMost("pccResidual", pccResidual, "number", limits.pccResidual, "config");
+function pcc({ pccStars, pccResidual }: Measures, defaults: Defaults): Check {
 	return judged(
 		"pcc",
 		[
-			...stars,
-			...residual,
-			...atMost(
-				"pccRatio",
-				pccResidual === null || before === null || before <= 0 ? null : pccResidual / before,
-				"ratio",
-				LIMITS.pccRatio,
-			),
+			...hold("pccStars", "stars", pccStars, { limit: defaults.pccStars, side: "atLeast", from: "default" }),
+			...hold("pccResidual", "number", pccResidual, {
+				limit: defaults.pccResidual,
+				side: "atMost",
+				from: "default",
+			}),
 		],
-		residual.length === 0 ? [EVENTS] : [EVENTS, CONFIG],
+		[EVENTS, DEFAULTS, CONFIG],
 	);
 }
 
@@ -166,7 +124,14 @@ export function candidateRatio(measures: Measures): number | null {
  */
 function candidate(measures: Measures): Check {
 	const { selected, limits } = measures;
-	const held = atMost("candidateRatio", candidateRatio(measures), "ratio", limits.fwhmRatio, "config");
+	const held =
+		limits.fwhmRatio === null
+			? []
+			: hold("candidateRatio", "ratio", candidateRatio(measures), {
+					limit: limits.fwhmRatio,
+					side: "atMost",
+					from: "config",
+				});
 	const sources = [DRIZZLE, CONFIG];
 	if (selected === "drizzle_uniform") return { id: "candidate", level: "check", held, sources };
 	if (selected === null || held.length === 0) return { id: "candidate", level: "none", held, sources };
@@ -176,7 +141,7 @@ function candidate(measures: Measures): Check {
 
 function blurred({ frameStats: frames }: Measures): Check {
 	const share = frames?.blurred?.share ?? null;
-	return judged("blurred", atMost("blurredShare", share, "percent", LIMITS.blurredShare), [
+	return judged("blurred", hold("blurredShare", "percent", share, plugin(LIMITS.blurredShare)), [
 		WEIGHTS,
 		METRICS,
 		SAMPLING,
@@ -192,5 +157,5 @@ function failed(phases: readonly Phase[]): Check {
 	const open = phases.length === 0 || phases.some(({ status }) => status === "pending" || status === "running");
 	// While phases are still to come, none with an error so far says nothing of the run.
 	if (bad === 0 && open) return judged("phases", [], [EVENTS]);
-	return judged("phases", atMost("failedPhases", bad, "phases", LIMITS.failedPhases), [EVENTS]);
+	return judged("phases", hold("failedPhases", "phases", bad, plugin(LIMITS.failedPhases)), [EVENTS]);
 }

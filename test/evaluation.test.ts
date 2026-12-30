@@ -6,7 +6,7 @@ import { framesOf } from "../backend/frames.ts";
 import { condense } from "../backend/measures.ts";
 import { outcomesOf } from "../backend/outcomes.ts";
 import { inputOf, tookOf } from "../backend/run-start.ts";
-import { beyondLimit, type Check, type CheckId, checksOf, LIMITS } from "../checks.ts";
+import { beyondLimit, type Check, type CheckId, checksOf, type Defaults, LIMITS, NO_DEFAULTS } from "../checks.ts";
 import type { Measures, Phase } from "../contract.ts";
 import { lineOf, rangeOf, stretchesOf } from "../tiles/course.ts";
 import { lostRange } from "../tiles/reasons.ts";
@@ -120,71 +120,61 @@ function measuresOf(night: Night, other: Partial<Measures> = {}): Measures {
 	return { ...rest, ...condensed, ...other };
 }
 
-const checked = (measures: Measures, phases: Phase[] = [phase("ok")], against: Measures | null = null) => {
-	const checks = checksOf({ measures, phases, against });
+const DEFAULTS: Defaults = { pccStars: 10, pccResidual: 0.35 };
+const checked = (measures: Measures, phases: Phase[] = [phase("ok")], defaults = DEFAULTS) => {
+	const checks = checksOf({ measures, phases, defaults });
 	return Object.fromEntries(checks.map((check) => [check.id, check])) as Record<CheckId, Check>;
 };
 
 describe("the checks", () => {
-	it("hold a stretch of lost frames against their limits, each with its value, limit and files", () => {
-		const { lost, medians } = checked(measuresOf(CLOUDS));
+	const lostOf = (frames: number, lost: number) =>
+		checked(measuresOf({ frames, lost: (at) => (at < lost ? "unmeasured" : undefined) })).lost;
+
+	it("hold the frames left out against the plugin's limit, with value, limit and files", () => {
+		assert.equal(LIMITS.lostShare, 0.2);
+		const lost = lostOf(40, 9);
 		assert.equal(lost.level, "check");
 		assert.deepEqual(lost.held[0], {
 			name: "lostShare",
-			value: 0.2,
+			value: 0.225,
 			unit: "percent",
 			limit: LIMITS.lostShare,
 			side: "atMost",
 			from: "plugin",
 			beyond: true,
 		});
-		assert.deepEqual(lost.sources, ["registration_sampling.json", "global_registration.json"]);
-		assert.equal(medians.level, "check");
-		assert.deepEqual(
-			medians.held.map(({ value }) => value.toFixed(2)),
-			["2.20", "3.50"],
-		);
+		assert.ok(lost.sources.includes("registration_sampling.json"));
+		assert.equal(lostOf(40, 8).level, "ok", "at the limit is within it");
+		assert.equal(lostOf(30, 0).level, "ok");
 	});
 
-	it("ask for no look where every frame was used, and compare no medians then", () => {
-		const { lost, medians, blurred } = checked(measuresOf({ frames: 30 }));
-		assert.deepEqual([lost.level, lost.held[0]?.value], ["ok", 0]);
-		assert.deepEqual([medians.level, medians.held], ["none", []]);
-		assert.equal(blurred.level, "ok");
-	});
-
-	it("take a value at its limit for within it", () => {
-		const twentieth = { frames: 20, lost: (at: number) => (at === 3 ? ("rejected" as const) : undefined) };
-		assert.equal(checked(measuresOf(twentieth)).lost.level, "ok");
-	});
-
-	it("have no median ratio over a background that isn't above 0", () => {
-		const measures = measuresOf(CLOUDS);
-		const frameStats = { ...measures.frameStats!, background: { used: -0.1, lost: 3 } };
-		const { medians } = checked({ ...measures, frameStats });
-		assert.deepEqual(
-			medians.held.map(({ name }) => name),
-			["fwhmRatio"],
-		);
-	});
-
-	it("hold the colour calibration against the plugin's limit, the run's config and the comparison run", () => {
+	it("hold the colour calibration against the backend's defaults, whatever the run's config allows", () => {
 		const measures = measuresOf({ frames: 30 }, { pccStars: 8, pccResidual: 0.08 });
-		assert.equal(measures.limits.pccResidual, 0.9, "as the config has it, not as single precision writes it");
-		const alone = checked(measures).pcc;
+		assert.deepEqual([measures.limits.pccStars, measures.limits.pccResidual], [3, 0.9]);
+		const { pcc } = checked(measures);
+		assert.equal(pcc.level, "check");
 		assert.deepEqual(
-			alone.held.map(({ name, from, beyond }) => [name, from, beyond]),
+			pcc.held.map(({ name, limit, from, beyond }) => [name, limit, from, beyond]),
 			[
-				["pccStars", "plugin", true],
-				["pccResidual", "config", false],
+				["pccStars", 10, "default", true],
+				["pccResidual", 0.35, "default", false],
 			],
 		);
-		const other = measuresOf({ frames: 30 }, { pccResidual: 0.04 });
-		assert.equal(checked(measures, [phase("ok")], other).pcc.held[2]?.value, 2);
-		const good = { ...measures, pccStars: 12 };
-		assert.equal(checked(good).pcc.level, "ok");
-		assert.equal(checked(good, [phase("ok")], other).pcc.level, "check");
+		assert.equal(checked({ ...measures, pccStars: 10 }).pcc.level, "ok");
+		assert.equal(checked({ ...measures, pccStars: 10, pccResidual: 0.36 }).pcc.level, "check");
 		assert.equal(checked({ ...measures, pccStars: null, pccResidual: null }).pcc.level, "none");
+	});
+
+	it("have the values without a verdict when the backend's defaults can't be read", () => {
+		const { pcc } = checked(measuresOf({ frames: 30 }, { pccStars: 2 }), [phase("ok")], NO_DEFAULTS);
+		assert.equal(pcc.level, "none");
+		assert.deepEqual(
+			pcc.held.map(({ value, limit }) => [value, limit]),
+			[
+				[2, null],
+				[0.05, null],
+			],
+		);
 	});
 
 	it("take the candidate's limit from the run, and ask for a look where the choice doesn't follow it", () => {
@@ -211,19 +201,24 @@ describe("the checks", () => {
 		assert.equal(condense({}, []).limits.fwhmRatio, null);
 	});
 
-	it("weigh the blurred frames among those used, and none when a weight is missing", () => {
-		const blurry: Night = { frames: 100, fwhm: (at) => (at < 4 ? 9 : 4), weight: (at) => (at < 4 ? 0.1 : 1) };
+	it("weigh the frames blurred beside the run's own median, and none when a weight is missing", () => {
+		const blurry: Night = { frames: 100, fwhm: (at) => (at < 4 ? 6.1 : 4), weight: (at) => (at < 4 ? 0.1 : 1) };
 		const { blurred } = checked(measuresOf(blurry));
+		assert.deepEqual(measuresOf(blurry).frameStats?.blurred?.limit, 6);
 		assert.equal(measuresOf(blurry).frameStats?.blurred?.frames, 4);
 		assert.equal(blurred.level, "ok");
 		assert.equal(blurred.held[0]?.value.toFixed(4), "0.0041");
 		assert.equal(blurred.sources[0], "source_quality_plan.json");
 		assert.equal(checked(measuresOf({ ...blurry, weight: () => 1 })).blurred.level, "check");
 		const unweighed = measuresOf({ ...blurry, weight: () => Number.NaN });
-		assert.deepEqual(unweighed.frameStats?.blurred, { frames: 4, share: null });
+		assert.deepEqual(unweighed.frameStats?.blurred, { limit: 6, frames: 4, share: null });
 		assert.equal(checked(unweighed).blurred.level, "none");
-		// At the limit itself a frame isn't blurred yet.
-		assert.equal(measuresOf({ frames: 3, fwhm: () => LIMITS.blurredPx }).frameStats?.blurred?.frames, 0);
+	});
+
+	it("call no frame blurred in a run whose stars are wide throughout, nor one at the limit itself", () => {
+		const count = (night: Night) => measuresOf(night).frameStats?.blurred?.frames;
+		assert.equal(count({ frames: 50, fwhm: (at) => 9 + (at % 3) }), 0);
+		assert.equal(count({ frames: 9, fwhm: (at) => (at === 0 ? 6 : 4) }), 0);
 	});
 
 	it("count the phases that ended badly, and say nothing of a run whose phases are still to come", () => {
@@ -243,7 +238,7 @@ describe("the checks", () => {
 	it("are all not applicable while a run has no file yet, none of them a 0", () => {
 		const { frames: _, ...condensed } = condense({}, []);
 		const measures = { run: { id: "a", dir: "/a" }, readAt: "", missing: [], unreadable: [], ...condensed };
-		const checks = checksOf({ measures, phases: [], against: null });
+		const checks = checksOf({ measures, phases: [], defaults: DEFAULTS });
 		assert.deepEqual(new Set(checks.map(({ level }) => level)), new Set(["none"]));
 		assert.ok(checks.every(({ held }) => held.length === 0));
 		assert.equal(beyondLimit(checks), 0);
