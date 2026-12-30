@@ -14,6 +14,7 @@ import {
 	checksOf,
 	type Defaults,
 	FWHM_CEILING,
+	FWHM_UNSURE,
 	LIMITS,
 	NO_DEFAULTS,
 } from "../checks.ts";
@@ -250,6 +251,14 @@ describe("the checks", () => {
 		const count = (night: Night) => measuresOf(night).frameStats?.blurred?.frames;
 		assert.equal(count({ frames: 50, fwhm: (at) => 9 + (at % 3) }), 0);
 		assert.equal(count({ frames: 9, fwhm: (at) => (at === 0 ? 6 : 4) }), 0);
+	});
+
+	it("call a frame at the ceiling blurred where 1.5 times the median lies above it", () => {
+		const wide = measuresOf({ frames: 20, fwhm: (at) => (at < 15 ? 10 : 14.2) });
+		assert.deepEqual(wide.frameStats?.blurred, { limit: FWHM_UNSURE, frames: 5, share: 0.25 });
+		assert.equal(checked(wide).blurred.level, "check");
+		const { blurred } = measuresOf({ frames: 20, fwhm: (at) => (at < 15 ? 9 : 14.2) }).frameStats!;
+		assert.deepEqual([blurred?.limit, blurred?.frames], [13.5, 5], "below it the median's multiple holds");
 	});
 
 	it("count the phases that ended badly, and say nothing of a run whose phases are still to come", () => {

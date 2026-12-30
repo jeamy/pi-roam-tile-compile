@@ -424,7 +424,11 @@ export const messages = tileCompilePlugin.messages({
 		checkCandidate: (multiband: string, raw: string) => `FWHM median: Multiband ${multiband}, Raw ${raw}.`,
 		runnerSays: "Reason in the file",
 		checkBlurred: (limit: string, n: string) => `Used frames with an FWHM above ${limit} px: ${n}`,
-		checkBlurredHow: (times: string, median: string) => `${times} × the median of the used frames, ${median} px.`,
+		checkBlurredHow: (times: string, median: string, ceiling: string | undefined) => {
+			const multiple = `${times} × the median of the used frames, ${median} px`;
+			if (ceiling === undefined) return `${multiple}.`;
+			return `Ceiling of the FWHM measurement, ${ceiling} px: ${multiple}, would be above it.`;
+		},
 		atCeiling: "at the ceiling",
 		frameCeiling: "FWHM at the ceiling, no star profile measurable",
 		ceilingLine: (from: string, ceiling: string) =>
@@ -887,7 +891,11 @@ export const messages = tileCompilePlugin.messages({
 		checkCandidate: (multiband: string, raw: string) => `FWHM-Median: Multiband ${multiband}, Raw ${raw}.`,
 		runnerSays: "Grund laut Datei",
 		checkBlurred: (limit: string, n: string) => `Verwendete Frames mit FWHM über ${limit} px: ${n}`,
-		checkBlurredHow: (times: string, median: string) => `${times} × Median der verwendeten Frames, ${median} px.`,
+		checkBlurredHow: (times: string, median: string, ceiling: string | undefined) => {
+			const multiple = `${times} × Median der verwendeten Frames, ${median} px`;
+			if (ceiling === undefined) return `${multiple}.`;
+			return `Messgrenze der FWHM, ${ceiling} px: ${multiple}, läge darüber.`;
+		},
 		atCeiling: "an der Messgrenze",
 		frameCeiling: "FWHM an der Messgrenze, kein Sternprofil messbar",
 		ceilingLine: (from: string, ceiling: string) =>

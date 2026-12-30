@@ -81,7 +81,8 @@ The checks are fixed rules. Each shows its value, its limit, where the limit is 
 The FWHM of a frame has a ceiling: the runner measures each star in a cut-out of 21 x 21 px by its second moments, and
 one without a star's profile gives 14.26 px. From 95 % of that on (13.5 px) a value is marked as at the ceiling and is
 no star width. Values below it are wider than the stars too: the FWHM of frames compares within one run only. Where the
-median of the used frames is at the ceiling, blurred frames can't be told, and that check doesn't apply.
+median of the used frames is at the ceiling, blurred frames can't be told, and that check doesn't apply. Where 1.5
+times the median lies above 13.5 px, 13.5 px is the limit for blurred frames instead, as a value beyond it is no width.
 
 The defaults are read from the backend as it has them. What the run's own config sets stands beside them. If they can't
 be read, the value shows without a limit.

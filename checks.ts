@@ -6,7 +6,10 @@ import type { Candidate, Measures, Phase } from "./contract.ts";
 export const LIMITS = {
 	/** Share of the frames left out. */
 	lostShare: 0.1,
-	/** A used frame counts as blurred above this many times the median FWHM of the run's used frames. */
+	/**
+	 * A used frame counts as blurred above this many times the median FWHM of the run's used frames, or above
+	 * `FWHM_UNSURE` where that is less.
+	 */
 	blurredTimes: 1.5,
 	/** Share of the used frames' weight (`g_eff`) that blurred ones hold. */
 	blurredShare: 0.01,

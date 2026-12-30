@@ -5,7 +5,7 @@
 // position by more than the config's limit, or can't be measured.
 
 import { createHash } from "node:crypto";
-import { atCeiling, LIMITS } from "../checks.ts";
+import { atCeiling, FWHM_UNSURE, LIMITS } from "../checks.ts";
 import type { FrameGroup, FrameStats, FrameValues } from "../contract.ts";
 import { type Fields, fieldsAt, isFields, listOf, numberOf, positiveOf, textOf } from "./parse.ts";
 
@@ -121,7 +121,9 @@ function statsOf({ groups, group, fwhm, background, weight }: FrameValues): Fram
 	const count = used.filter(Boolean).length;
 	const widths = split(fwhm);
 	// A median at the ceiling of what can be measured is no width to compare with.
-	const limit = widths.used === null || atCeiling(widths.used) ? null : widths.used * LIMITS.blurredTimes;
+	// Nor has a frame at that ceiling a width: the limit is never above it.
+	const limit =
+		widths.used === null || atCeiling(widths.used) ? null : Math.min(widths.used * LIMITS.blurredTimes, FWHM_UNSURE);
 	const blurred = used.flatMap((is, at) => (is && limit !== null && (fwhm[at] ?? 0) > limit ? [at] : []));
 	const weights = used.flatMap((is, at) => (is ? [weight[at] ?? null] : []));
 	const sum = (list: readonly (number | null)[]) => list.reduce<number>((all, one) => all + (one ?? 0), 0);

@@ -123,7 +123,7 @@ export type FrameGroup = Static<typeof FrameGroup>;
 const Split = obj({ used: MaybeNumber, lost: MaybeNumber });
 /**
  * The frames used and left out, with their medians. `blurred`: those used though their FWHM is above
- * `limit`, a multiple of the used ones' median, with their share of the frame weight (`g_eff`), null without weights.
+ * `limit`, a multiple of the used ones' median or the measurement's ceiling, with their share of the frame weight (`g_eff`), null without weights.
  */
 export const FrameStats = obj({
 	used: int(),

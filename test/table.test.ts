@@ -87,6 +87,21 @@ describe("the texts", () => {
 		return typeof found === "function" ? found(...values) : found;
 	};
 
+	it("names which of its two limits holds for blurred frames", () => {
+		assert.equal(
+			text("de", "checkBlurredHow", "1,5", "5,37", undefined),
+			"1,5 × Median der verwendeten Frames, 5,37 px.",
+		);
+		assert.equal(
+			text("de", "checkBlurredHow", "1,5", "10", "13,55"),
+			"Messgrenze der FWHM, 13,55 px: 1,5 × Median der verwendeten Frames, 10 px, läge darüber.",
+		);
+		assert.equal(
+			text("en", "checkBlurredHow", "1.5", "10", "13.55"),
+			"Ceiling of the FWHM measurement, 13.55 px: 1.5 × the median of the used frames, 10 px, would be above it.",
+		);
+	});
+
 	it("words a suggestion as one, with its quantity and bound", () => {
 		assert.equal(text("en", "suggestFew", "40", 50), "Suggestion: situation “Few frames”. Frames: 40 (< 50).");
 		assert.equal(text("de", "suggestFew", "40", 50), "Vorschlag: Situation „Wenige Frames“. Frames: 40 (< 50).");

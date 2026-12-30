@@ -192,7 +192,12 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 			const { limit, frames: count } = blurred;
 			return {
 				title: t("checkBlurred", t("number", limit, 2), t("number", count, 0)),
-				text: t("checkBlurredHow", t("number", LIMITS.blurredTimes, 2), number(frames?.fwhm.used ?? null, 2)),
+				text: t(
+					"checkBlurredHow",
+					t("number", LIMITS.blurredTimes, 2),
+					number(frames?.fwhm.used ?? null, 2),
+					atCeiling(limit) ? t("number", limit, 2) : undefined,
+				),
 			};
 		}
 		case "phases": {
