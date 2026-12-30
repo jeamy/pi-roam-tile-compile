@@ -264,7 +264,8 @@ export const messages = tileCompilePlugin.messages({
 			"Pattern, frames at most and sorting, which tile_compile's own page offers for a single folder, are missing here on purpose: the backend uses them neither for a scan nor for a run.",
 		scanRunning: "The backend is reading the files.",
 		scanUnclear: "The backend didn't answer. Whether the scan began isn't known.",
-		scanLost: "The backend no longer knows this scan. It was probably restarted.",
+		scanLost:
+			"Scan state not available: the backend no longer has the job or can't return it. A new scan is possible.",
 		scanFailed: (why: string) => `The scan failed: ${why}`,
 		scanOther: "This result is of another folder than the one chosen now.",
 		noScan: "Not scanned yet.",
@@ -614,7 +615,8 @@ export const messages = tileCompilePlugin.messages({
 			"Muster, maximale Frames und Sortierung, die die bestehende Oberfläche für einen einzelnen Ordner anbietet, fehlen hier mit Absicht: Das Backend wertet sie weder beim Scan noch beim Lauf aus.",
 		scanRunning: "Das Backend liest die Dateien.",
 		scanUnclear: "Das Backend hat nicht geantwortet. Ob der Scan begonnen hat, ist nicht bekannt.",
-		scanLost: "Das Backend kennt diesen Scan nicht mehr. Wahrscheinlich wurde es neu gestartet.",
+		scanLost:
+			"Scan-Status nicht abrufbar: Das Backend hat den Job nicht mehr oder kann ihn nicht liefern. Ein neuer Scan ist möglich.",
 		scanFailed: (why: string) => `Der Scan ist gescheitert: ${why}`,
 		scanOther: "Dieses Ergebnis gehört zu einem anderen Ordner als dem jetzt gewählten.",
 		noScan: "Noch nicht gescannt.",

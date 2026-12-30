@@ -4,8 +4,8 @@ import { type Context, type Ctx, type FacetHost, invalid, type PiRoamPrincipal }
 import { defaultAddress } from "./backend/address.ts";
 import { type Preset, readCurrent, readHelp } from "./backend/config.ts";
 import { BackendFailure, isAway } from "./backend/failure.ts";
-import { readConfig } from "./backend/http.ts";
-import { readFolder, readScan, startScan } from "./backend/scan.ts";
+import { readConfig, readRuns } from "./backend/http.ts";
+import { readFolder, readScan, type ScanJob, startScan } from "./backend/scan.ts";
 import {
 	basisOf,
 	cleared,
@@ -39,6 +39,8 @@ import { sleep } from "./sleep.ts";
 
 const LINGER_MS = 10_000;
 const SCAN_MS = 1500;
+/** Failed reads of a scan in a row before the backend is asked for something else. */
+const SCAN_TRIES = 4;
 const HELP_MS = 10 * 60_000;
 
 type RunConfig = Config["run"];
@@ -89,12 +91,23 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 
 			/** Asks after the table's scan while it goes on; the job is kept, so a restart of the Pi loses nothing. */
 			async function followScan(ctx: Ctx<PiRoamPrincipal>, signal: AbortSignal) {
+				let failures = 0;
 				while (!signal.aborted) {
 					const { job, scan: now } = scan.value.value;
 					const at = addressNow();
 					if (now.state === "running" && job !== "" && at !== undefined) {
 						// Away, it is asked again: the scan goes on without us.
-						const found = await readScan(at, job, signal).catch(() => undefined);
+						let found: ScanJob | undefined = await readScan(at, job, signal).catch(() => undefined);
+						failures = found === undefined ? failures + 1 : 0;
+						if (failures >= SCAN_TRIES) {
+							// The backend answers, but never for this scan: waiting longer would keep others from starting.
+							const there = await readRuns(at, signal).then(
+								() => true,
+								() => false,
+							);
+							failures = 0;
+							if (there) found = { kind: "lost" };
+						}
 						if (signal.aborted) return;
 						if (found !== undefined && found.kind !== "running") {
 							await scan.update((stored) => {

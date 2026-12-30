@@ -390,6 +390,22 @@ describe("a scan of the lights", () => {
 		});
 	});
 
+	it("is given up when its state can't be read though the backend answers, and only then", async () => {
+		await atTable(async (table, ctx) => {
+			await table.setLights!({ input: "/made-up/lights" }, ctx);
+			await table.scanLights!({ besideRun: false }, ctx);
+			await backend.down();
+			await new Promise((done) => setTimeout(done, 9000));
+			assert.equal(table.scan!.value.state, "running", "a backend that is away says nothing about the scan");
+			await backend.up();
+			backend.instead.set("/api/jobs/job_1", (_request, response) => response.writeHead(500).end());
+			await until(table.scan!, ({ state }) => state === "lost", within("the end", ctx));
+			backend.instead.clear();
+			await table.scanLights!({ besideRun: false }, ctx);
+			await until(table.scan!, ({ state }) => state === "running", within("a new scan", ctx));
+		});
+	});
+
 	it("isn't sent again when its answer is lost", async () => {
 		await atTable(async (table, ctx) => {
 			await table.setLights!({ input: "/made-up/lights" }, ctx);
