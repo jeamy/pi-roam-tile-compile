@@ -59,6 +59,9 @@ The tiles Calibration and Parameters edit one draft, kept with the table: everyo
 at the same time are merged value by value. A suggestion becomes a change only when it is pressed, and each change can be
 taken back. Where two chosen situations contradict each other, both values are shown and nobody's is taken.
 
+The suggestion **default** writes the default value into the file explicitly, also where the file didn't have the parameter.
+To leave the file as it is, take the change back instead.
+
 **Check and save** has the backend check the draft and shows each change with the value before and after. Saved, it is the
 backend's config: **for the next run, also one started from tile_compile's own page**. A run in progress has its own copy
 and doesn't change. Only the changed values are written; comments, order and all other lines stay.

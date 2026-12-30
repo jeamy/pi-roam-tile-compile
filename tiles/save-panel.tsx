@@ -208,7 +208,7 @@ export function ForeignChanges() {
 												type="radio"
 												value={take ? "theirs" : "mine"}
 											/>
-											{t(take ? "foreignTheirs" : "foreignMine")}
+											{t(take ? "foreignTheirs" : "foreignMine")}: {shownValue(t, take ? after : mine.json)}
 										</label>
 									))}
 								</fieldset>

@@ -15,7 +15,7 @@ import { TableId, TableKind } from "./contract.ts";
 export default defineFacet((_host, self) => {
 	thingTools(self, TableKind, {
 		description:
-			"Tile Compile: a table that shows people the runs, measurements and results of the tile_compile backend. It only reads.",
+			"Tile Compile: a table over the tile_compile backend for people: lights and their scan, the config draft and its save, runs, measurements and results. It starts and stops no run. Agents can only make one so far.",
 		tools: ({ here }) => [make(here)],
 	});
 });

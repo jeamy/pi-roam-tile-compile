@@ -233,13 +233,13 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
 	});
 
-	it("says 'not there yet' only while something may still come", async () => {
+	it("says 'not available yet' only while something may still come", async () => {
 		const failed = runningRun("night-4");
 		failed.status = "failed";
 		failed.modified = "2031-01-01T00:00:00Z";
 		backend.runs.unshift(failed);
 		const { browser } = await open();
-		await says("[data-tile=statistics]", "not there");
+		await says("[data-tile=statistics]", "not available");
 		assert.equal(await browser.evaluate(`/yet/.test(${find("[data-tile=statistics]")}.innerText)`), false);
 		await browser.click("[data-tile=monitor] [aria-label='Open Run monitor large']");
 		await says("[data-large]", "No result picture.");
@@ -247,7 +247,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		backend.runs.unshift({ ...runningRun("night-5"), modified: "2031-01-02T00:00:00Z" });
 		await browser.evaluate("history.back()");
 		await browser.wait(`${find("[data-tile=monitor]")}?.innerText.includes("night-5")`);
-		await says("[data-tile=statistics]", "not there yet");
+		await says("[data-tile=statistics]", "not available yet");
 	});
 
 	it("says why a run failed, on its tile and in its log", async () => {
@@ -439,7 +439,7 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		backend.help = undefined;
 		const { browser } = await open({ viewport: WIDE });
 		await browser.click("[data-tile=parameters] [data-param='registration.star_topk'] button");
-		await says("[data-help]", "The backend has no help text for this one.");
+		await says("[data-help]", "No help text in the backend.");
 		await says("[data-help]", "An invented number of stars.");
 	});
 
@@ -457,6 +457,15 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await says("[data-saved=saved]", "Config saved.");
 		assert.equal(backend.config, CONFIG.replace("star_topk: 80 ", "star_topk: 120 "));
 		await clean();
+	});
+
+	it("shows a tiny value exactly in the save view, not rounded to 0", async () => {
+		const { browser } = await open({ role: "admin", viewport: WIDE });
+		await fill(`[data-tile=parameters] [data-field="pcc.k_max"]`, "1e-13");
+		await says("[data-tile=parameters]", "1 change");
+		await browser.click("[data-to-save]");
+		await browser.click("[data-review]");
+		await says("[data-change='pcc.k_max']", "→ 1e-13");
 	});
 
 	it("shows both versions when someone else saved, and goes on with the values chosen", async () => {
