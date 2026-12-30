@@ -13,7 +13,7 @@ export const LIMITS = {
 	blurredTimes: 1.5,
 	/** Share of the used frames' weight (`g_eff`) that blurred ones hold. */
 	blurredShare: 0.01,
-	/** Phases with an error or broken off. */
+	/** Phases with an error or broken off, of a stopped run those with an error alone. */
 	failedPhases: 0,
 } as const;
 
@@ -47,7 +47,8 @@ export type Held = {
 		| "pccResidual"
 		| "candidateRatio"
 		| "blurredShare"
-		| "failedPhases";
+		| "failedPhases"
+		| "erredPhases";
 	readonly value: number;
 	readonly unit: "px" | "percent" | "ratio" | "stars" | "number" | "phases";
 	/** Null when it could not be read. */
@@ -80,17 +81,19 @@ export type Checked = {
 	readonly measures: Measures;
 	readonly phases: readonly Phase[];
 	readonly defaults: Defaults;
+	/** Someone stopped the run, and that is proven: what it broke off is no fault. */
+	readonly stopped?: boolean;
 };
 
 /** The checks in a fixed order. */
-export function checksOf({ measures, phases, defaults }: Checked): Check[] {
+export function checksOf({ measures, phases, defaults, stopped = false }: Checked): Check[] {
 	return [
 		lost(measures),
 		...ceiling(measures),
 		pcc(measures, defaults),
 		candidate(measures),
 		blurred(measures),
-		failed(phases),
+		failed(phases, stopped),
 	];
 }
 
@@ -187,7 +190,15 @@ function blurred({ frameStats: frames }: Measures): Check {
 export const failedPhases = (phases: readonly Phase[]): Phase[] =>
 	phases.filter(({ status }) => !["ok", "done", "completed", "skipped", "pending", "running"].includes(status));
 
-function failed(phases: readonly Phase[]): Check {
+/** Of them, those a stop broke off. */
+export const brokenOffPhases = (phases: readonly Phase[]): Phase[] =>
+	phases.filter(({ status }) => status === "aborted");
+
+function failed(phases: readonly Phase[], stopped: boolean): Check {
+	if (stopped) {
+		const erred = failedPhases(phases).length - brokenOffPhases(phases).length;
+		return judged("phases", hold("erredPhases", "phases", erred, plugin(LIMITS.failedPhases)), [EVENTS]);
+	}
 	const bad = failedPhases(phases).length;
 	const open = phases.length === 0 || phases.some(({ status }) => status === "pending" || status === "running");
 	// While phases are still to come, none with an error so far says nothing of the run.

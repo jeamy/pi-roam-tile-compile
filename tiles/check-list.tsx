@@ -3,6 +3,7 @@ import { Button } from "@earendil-works/elanor-react";
 import type { ReactNode } from "react";
 import {
 	atCeiling,
+	brokenOffPhases,
 	type Check,
 	type CheckId,
 	candidateOf,
@@ -26,6 +27,8 @@ type Shown = {
 	readonly measures: Measures;
 	readonly phases: readonly Phase[];
 	readonly against: Against;
+	/** The run was stopped, and that is proven. */
+	readonly stopped: boolean;
 	readonly onFrames: () => void;
 	readonly onPhases: () => void;
 };
@@ -127,7 +130,11 @@ function amount(t: Words, unit: Held["unit"], value: number): string {
 	return t("number", value, unit === "stars" || unit === "phases" ? 0 : 3);
 }
 
-function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): { title: string; text: string } {
+function wordsOf(
+	t: Words,
+	id: CheckId,
+	{ measures, phases, against, stopped }: Shown,
+): { title: string; text: string } {
 	const { frameStats: frames } = measures;
 	const number = (value: number | null, digits: number) =>
 		value === null ? t("notMeasured") : t("number", value, digits);
@@ -202,6 +209,19 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 		}
 		case "phases": {
 			const failed = failedPhases(phases).map(({ name }) => name);
+			if (stopped) {
+				const off = brokenOffPhases(phases).map(({ name }) => name);
+				const erred = failed.filter((name) => !off.includes(name));
+				return {
+					title: t("checkPhasesStopped", erred.length, phases.length),
+					text: [
+						erred.length === 0 ? "" : `${erred.join(", ")}.`,
+						off.length === 0 ? "" : t("checkPhasesOff", off.join(", ")),
+					]
+						.filter(Boolean)
+						.join(" "),
+				};
+			}
 			return { title: t("checkPhases", failed.length, phases.length), text: failed.join(", ") };
 		}
 	}

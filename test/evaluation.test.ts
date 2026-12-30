@@ -275,6 +275,18 @@ describe("the checks", () => {
 		assert.equal(levelOf(), "none");
 	});
 
+	it("don't count the phase a proven stop broke off, but every error, also of a stopped run", () => {
+		const of = (stopped: boolean, ...states: string[]) => {
+			const phases = states.map((one, at) => phase(one, `P${at}`));
+			const checks = checksOf({ measures: measuresOf({ frames: 3 }), phases, defaults: DEFAULTS, stopped });
+			const { level, held } = checks.find(({ id }) => id === "phases")!;
+			return [level, held[0]?.name, held[0]?.value];
+		};
+		assert.deepEqual(of(true, "ok", "aborted", "pending"), ["ok", "erredPhases", 0]);
+		assert.deepEqual(of(true, "error", "aborted", "pending"), ["check", "erredPhases", 1]);
+		assert.deepEqual(of(false, "ok", "aborted", "pending"), ["check", "failedPhases", 1]);
+	});
+
 	it("are all not applicable while a run has no file yet, none of them a 0", () => {
 		const { frames: _, ...condensed } = condense({}, []);
 		const measures = {

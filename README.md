@@ -76,7 +76,7 @@ The checks are fixed rules. Each shows its value, its limit, where the limit is 
 | PCC residual, after the sigma clip | at most the default of `pcc.max_residual_rms` | the backend's defaults |
 | Choice of the candidate | follows the runner's threshold `fwhm_ratio_max` for Multiband over Raw; Uniform always asks for a look | the run's config |
 | Share of the frame weight held by used frames whose FWHM is above 1.5 times the median of the run's used frames | at most 1 % | plugin |
-| Phases with an error or broken off | none | plugin |
+| Phases with an error or broken off; the phase a proven stop broke off is named and doesn't count | none | plugin |
 
 The FWHM of a frame has a ceiling: the runner measures each star in a cut-out of 21 x 21 px by its second moments, and
 one without a star's profile gives 14.26 px. From 95 % of that on (13.5 px) a value is marked as at the ceiling and is

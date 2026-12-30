@@ -167,6 +167,7 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-run=night-1] [data-tone]", "stopped");
 		await says("[data-tile=statistics] [data-partial]", "Run stopped.");
 		assert.equal(await count("[data-tone=going]"), 0);
+		await says("[data-tile=statistics]", "0 of 5 to check");
 		await shot("restarted");
 	});
 

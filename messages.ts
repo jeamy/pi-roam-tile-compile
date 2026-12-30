@@ -125,6 +125,7 @@ const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>>
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Share of the frame weight (g_eff)",
 		failedPhases: "Phases with an error or broken off",
+		erredPhases: "Phases with an error",
 	},
 	de: {
 		lostShare: "Anteil aussortiert",
@@ -134,6 +135,7 @@ const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>>
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Anteil am Frame-Gewicht (g_eff)",
 		failedPhases: "Phasen mit Fehler oder Abbruch",
+		erredPhases: "Phasen mit Fehler",
 	},
 };
 
@@ -442,6 +444,8 @@ export const messages = tileCompilePlugin.messages({
 		blurredCeiling: "Not applicable: the median of the used frames is at the ceiling of the FWHM measurement.",
 		checkBlurredNone: "Used frames with a high FWHM",
 		checkPhases: (failed: number, of: number) => `Phases with an error or broken off: ${failed} of ${of}`,
+		checkPhasesStopped: (failed: number, of: number) => `Phases with an error: ${failed} of ${of}`,
+		checkPhasesOff: (names: string) => `Broken off by the stop: ${names}.`,
 		heldName: (name: string) => heldNames.en[name] ?? name,
 		limitAtMost: (limit: string, from: LimitFrom, param: string) =>
 			`limit at most ${limit} (${origins.en(from, param)})`,
@@ -910,6 +914,8 @@ export const messages = tileCompilePlugin.messages({
 		blurredCeiling: "Nicht anwendbar: Der Median der verwendeten Frames liegt an der Messgrenze der FWHM.",
 		checkBlurredNone: "Verwendete Frames mit hoher FWHM",
 		checkPhases: (failed: number, of: number) => `Phasen mit Fehler oder Abbruch: ${failed} von ${of}`,
+		checkPhasesStopped: (failed: number, of: number) => `Phasen mit Fehler: ${failed} von ${of}`,
+		checkPhasesOff: (names: string) => `Durch den Stopp abgebrochen: ${names}.`,
 		heldName: (name: string) => heldNames.de[name] ?? name,
 		limitAtMost: (limit: string, from: LimitFrom, param: string) =>
 			`Grenzwert höchstens ${limit} (${origins.de(from, param)})`,

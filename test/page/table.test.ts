@@ -567,7 +567,8 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		const { browser } = await open();
 		await says("[data-tile=statistics]", "Run stopped");
 		await large();
-		await says("[data-check=phases]", "Phases with an error or broken off: 1 of 15");
+		await says("[data-check=phases][data-level=ok]", "Phases with an error: 0 of 15");
+		await says("[data-check=phases]", "Broken off by the stop: REGISTRATION.");
 		await says("[data-key-figures]", "3:00 min (3 of 4 phases begun)");
 		await says("[data-check=lost]", "not applicable");
 		assert.equal((await text("[data-large]")).includes("Evaluation available"), false);

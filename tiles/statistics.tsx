@@ -18,13 +18,19 @@ import { Pipeline } from "./pipeline.tsx";
 import styles from "./statistics.module.css";
 import shared from "./tiles.module.css";
 
-type Shown = { readonly measures: Measures; readonly monitor: Monitor; readonly against: Against };
+type Shown = {
+	readonly measures: Measures;
+	readonly monitor: Monitor;
+	readonly against: Against;
+	/** The run was stopped, and that is proven. */
+	readonly stopped: boolean;
+};
 
 /** Whether the run ended well and its files were read since: only then is its evaluation complete. */
 export const isEvaluated = (monitor: Monitor | null, measures: Measures | null): boolean =>
 	measures?.afterEnd === true && monitor?.state === "ended" && monitor.status === "completed";
 
-function useChecks({ measures, monitor: { phases } }: Pick<Shown, "measures" | "monitor">) {
+function useChecks({ measures, monitor: { phases }, stopped }: Shown) {
 	const { byPath } = useDesk();
 	return useMemo(() => {
 		const defaultOf = (path: string) => {
@@ -33,8 +39,8 @@ function useChecks({ measures, monitor: { phases } }: Pick<Shown, "measures" | "
 		};
 		const { pccStars, pccResidual } = LIMIT_PARAMS;
 		const defaults = { pccStars: defaultOf(pccStars), pccResidual: defaultOf(pccResidual) };
-		return checksOf({ measures, phases, defaults });
-	}, [measures, phases, byPath]);
+		return checksOf({ measures, phases, defaults, stopped });
+	}, [measures, phases, byPath, stopped]);
 }
 
 export function StatisticsTile(props: Shown & { readonly onOpen: () => void }) {
@@ -91,6 +97,7 @@ export function StatisticsLarge(props: {
 	readonly measures: Measures | null;
 	readonly monitor: Monitor | null;
 	readonly against: Against;
+	readonly stopped: boolean;
 	readonly comparison: Comparison;
 	readonly online: boolean;
 	readonly read: Reading | undefined;
@@ -151,7 +158,7 @@ function Summary(
 		readonly onPart: (part: Part) => void;
 	},
 ) {
-	const { measures, monitor, against, online, read, onPart } = props;
+	const { measures, monitor, against, stopped, online, read, onPart } = props;
 	const t = useWords();
 	const checks = useChecks(props);
 	return (
@@ -181,6 +188,7 @@ function Summary(
 					onFrames={() => onPart("frames")}
 					onPhases={() => onPart("phases")}
 					phases={monitor.phases}
+					stopped={stopped}
 				/>
 			</section>
 			<Panel title={t("candidates")}>
@@ -197,7 +205,7 @@ function ruleWords(t: ReturnType<typeof useWords>, { state, rule, input, run }: 
 }
 
 /** The key figures beside those of the comparison run, if there is one. */
-function KeyFigures({ measures, monitor, against: { run } }: Shown) {
+function KeyFigures({ measures, monitor, against: { run } }: Omit<Shown, "stopped">) {
 	const t = useWords();
 	const other = run === null || run.problem !== "none" ? null : run;
 	const seconds = secondsOf(monitor.phases);

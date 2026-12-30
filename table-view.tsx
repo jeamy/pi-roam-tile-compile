@@ -67,6 +67,7 @@ export function TableScreen({ held, route }: Props) {
 	};
 	// The run as its ending proves it, so that every tile has the same word for it.
 	const known = monitor && { ...monitor, status: statusWith(monitor.status, protocol?.ending) };
+	const stopped = protocol?.ending?.kind === "stopped";
 	const openParameters = useCallback(
 		(path?: string) => {
 			setStart(path);
@@ -231,6 +232,7 @@ export function TableScreen({ held, route }: Props) {
 						measures={measures}
 						monitor={known}
 						onOpen={() => openStatistics("summary")}
+						stopped={stopped}
 					/>
 				),
 		},
@@ -281,6 +283,7 @@ export function TableScreen({ held, route }: Props) {
 				online={connection.state === "online"}
 				part={part}
 				read={read}
+				stopped={stopped}
 			/>
 		),
 	};
