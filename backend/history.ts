@@ -56,10 +56,18 @@ const isBadDownstream = ({ type, event }: Item) => type === "downstream_end" && 
 const NAMES = /(?:[\w.~-]*\/)+[\w.*~-]*|\b[\w-]+\.(?:fits?|fts|json|ya?ml|csv|xml|log)\b/gi;
 const NUMBERS = /[-+]?\d+(?:[.,]\d+)*(?:e[-+]?\d+)?/gi;
 
-/** What messages of one kind have in common: the words before the first `name=value`, without names and numbers. */
+// Why something happened tells kinds apart, unlike the other values.
+const REASON = /\breasons?=([^\s;)]+)/;
+
+/**
+ * What messages of one kind have in common: the words before the first `name=value`, without names and numbers, and
+ * the reason they give (`reasons=low_cc`).
+ */
 export function kindOf(text: string): string {
 	const value = text.search(/[\w.]+=/);
-	return (value > 0 ? text.slice(0, value) : text).replace(NAMES, "…").replace(NUMBERS, "…").trim();
+	const words = (value > 0 ? text.slice(0, value) : text).replace(NAMES, "…").replace(NUMBERS, "…").trim();
+	const reason = value > 0 ? REASON.exec(text)?.[0].replace(/[,.:]+$/, "") : undefined;
+	return reason === undefined ? words : `${words.replace(/[\s:;,(]+$/, "")}, ${reason}`;
 }
 
 /** `cases` by their kind, in the order the kinds came first. */
