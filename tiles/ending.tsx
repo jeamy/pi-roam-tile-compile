@@ -2,7 +2,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { Ending } from "../protocol.ts";
 import { protocolMessages } from "../protocol-messages.ts";
-import { clock, useWords, type Words } from "../words.ts";
+import { clock, dayTime, useWords, type Words } from "../words.ts";
 import { Facts } from "./parts.tsx";
 import styles from "./protocol.module.css";
 
@@ -33,7 +33,7 @@ export function endingLine(p: ProtocolWords, t: Words, ending: Ending): string {
 		at === "" ? "" : atLast ? p("lastEntry", clock(at)) : clock(at),
 		phase === "" ? "" : p(between ? "afterPhase" : "phase", phase),
 		phase === "" || between || progress === null ? "" : t("percent", progress),
-		why,
+		why === "" ? p("noReason") : why,
 		reason !== "" && stopAt !== "" ? p("stopRequestAt", clock(stopAt)) : "",
 		exitCode !== null
 			? p("exitCode", exitCode)
@@ -41,21 +41,21 @@ export function endingLine(p: ProtocolWords, t: Words, ending: Ending): string {
 				? p("exitCodeNone", noCodeOf(p, ending))
 				: "",
 	];
-	// A signal's name is all there is to say of a process that was killed.
-	if (why === "" && exitCode !== null) parts[parts.length - 1] += ` (${p("source", "job")})`;
-	else if (why === "") {
-		parts.push(p("noReason"), last === null ? "" : p("lastEvent", `${last.type} ${last.phase}`.trim()));
+	if (why === "") {
+		parts.push(last === null ? "" : p("lastEvent", `${last.type} ${last.phase}`.trim()));
 		if (silent.length > 0) parts.push(p("silent", silent));
 	}
 	return parts.filter(Boolean).join(", ");
 }
 
 /**
- * A run's status word with what its ending tells: of a stopped run without a job the backend knows only that it broke
- * off.
+ * A run's status word with what its ending proves: the backend calls a run broken off that it finds no process of, also
+ * one that was stopped and one that runs where it doesn't look.
  */
-export const statusWith = (status: string, ending: Ending | null | undefined): string =>
-	status === "aborted" && ending?.kind === "stopped" ? "cancelled" : status;
+export function statusWith(status: string, ending: Ending | null | undefined): string {
+	if (ending?.kind === "stopped" && status === "aborted") return "cancelled";
+	return ending?.kind === "unseen" || (ending?.kind === "unknown" && !ending.resumed) ? "unknown" : status;
+}
 
 export function EndingNote({ ending }: { readonly ending: Ending }) {
 	const [p, t] = [useProtocolWords(), useWords()];
@@ -66,19 +66,32 @@ export function EndingNote({ ending }: { readonly ending: Ending }) {
 	);
 }
 
+const STDERR = { whole: "stderr", end: "stderrEnd", head: "stderrHead", start: "stderrStart" } as const;
+
+/** Kind and time alone, for a line of a fixed height; what shows it has the rest at hand. */
+export function EndingBrief({ ending }: { readonly ending: Ending }) {
+	const p = useProtocolWords();
+	const { kind, at } = ending;
+	return (
+		<span className={styles.ending} data-ending={kind}>
+			{[p("endingBrief", kind), at === "" ? "" : dayTime(at)].filter(Boolean).join(", ")}
+		</span>
+	);
+}
+
 /** Everything known of the ending, each with its name, and the end of what the process wrote as its errors. */
 export function EndingFacts({ ending }: { readonly ending: Ending }) {
 	const [p, t] = [useProtocolWords(), useWords()];
 	const { at, atLast, phase, between, progress, reason, source, stopAt, exitCode, stderr, stderrPart, last, silent } =
 		ending;
-	const known = reasonOf(p, ending) !== "" || exitCode !== null;
+	const known = reasonOf(p, ending) !== "";
 	const noCode = noCodeOf(p, ending);
 	const rows: (readonly [string, string])[] = [
 		[p("factKind"), kindOf(p, ending)],
 		[p(atLast ? "factLastEntry" : "factTime"), fullTime(at)],
 		[p("factPhase"), phase === "" ? "–" : between ? p("afterPhase", phase) : phase],
 		...(progress === null || between ? [] : [[p("factProgress"), t("percent", progress)] as const]),
-		[p("factReason"), reason || reasonOf(p, ending) || (exitCode === null ? p("noReason") : p("exitCode", exitCode))],
+		[p("factReason"), reason || reasonOf(p, ending) || p("noReason")],
 		...(known ? [[p("factSource"), p("source", source)] as const] : []),
 		...(stopAt === "" ? [] : [[p("factStop"), fullTime(stopAt)] as const]),
 		...(exitCode !== null
@@ -96,9 +109,7 @@ export function EndingFacts({ ending }: { readonly ending: Ending }) {
 			<Facts rows={rows} />
 			{stderr !== "" && (
 				<figure className={styles.stderr}>
-					<figcaption>
-						{p(stderrPart === "head" ? "stderrHead" : stderrPart === "end" ? "stderrEnd" : "stderr")}
-					</figcaption>
+					<figcaption>{p(STDERR[stderrPart])}</figcaption>
 					<pre data-stderr="">{stderr}</pre>
 				</figure>
 			)}

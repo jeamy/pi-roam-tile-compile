@@ -51,12 +51,24 @@ export type Job = {
 	readonly endedAt: string;
 	readonly fromPhase: string;
 	readonly stderr: string;
-	readonly stderrPart: "whole" | "end" | "head";
+	readonly stderrPart: "whole" | "end" | "head" | "start";
 };
 export type FoundJob = Job | "none" | "unread";
 
-/** What was asked of one run, in its order: its starts and resumes, and its stops. */
-export type RunTrace = { readonly began: readonly Asked[]; readonly stops: readonly Asked[] };
+/** What was asked of one run, in its order. */
+export type RunTrace = {
+	/** Its starts and resumes. */
+	readonly began: readonly Asked[];
+	readonly stops: readonly Asked[];
+	/** Resumes of a run of its id that may be in another folder. */
+	readonly unclear?: readonly Asked[];
+	/** The stops that name only the queue the run was in: whether it still ran, its job has to tell. */
+	readonly ofQueue?: readonly Asked[];
+};
+
+/** The number of the last thing asked of the run, 0 when nothing was. */
+export const newest = ({ began, stops, unclear = [] }: RunTrace): number =>
+	Math.max(0, ...[...began, ...stops, ...unclear].map(({ seq }) => seq));
 
 export function askedOf(item: unknown): Asked | undefined {
 	const event = fieldsAt(item);
@@ -71,7 +83,7 @@ export function askedOf(item: unknown): Asked | undefined {
 		run: textOf(event.run_id, 1024),
 		dir: textOf(payload.run_dir, 4096),
 		runsDir: textOf(payload.runs_dir, 4096),
-		fromPhase: textOf(payload.from_phase, 80).toUpperCase(),
+		fromPhase: plain(textOf(payload.from_phase, 80)).toUpperCase(),
 		job: textOf(event.job_id, 200),
 		stopped: listOf(payload.cancelled_jobs).map((job) => textOf(job, 200)),
 		raw: JSON.stringify(event),
@@ -82,26 +94,55 @@ const joinedDir = (runsDir: string, id: string) => `${runsDir.replace(/\/+$/, ""
 const parentOf = (id: string) => id.slice(0, Math.max(0, id.lastIndexOf("/")));
 
 /**
- * What of `asked` is of `run`. `alone`: no other known run has its id, so an event without a folder is this run's.
+ * What of `asked` is of `run`. A resume and a queue name no folder: `owned` says by their job whether they are the
+ * run's, and where the job is gone they are when `alone`, that is when no other known run has the id.
  * A stop's folder alone says nothing: the backend may name the folder of the run it had open before. A stop counts when
  * it ended one of the run's jobs, or names both the run's id and its folder.
  */
-export function traceOf(asked: readonly Asked[], run: RunRef, alone: boolean): RunTrace {
+export function traceOf(
+	asked: readonly Asked[],
+	run: RunRef,
+	alone: boolean,
+	owned: ReadonlyMap<string, boolean> = new Map(),
+): RunTrace {
+	const maybe = asked.filter((one) => isMaybeOf(one, run));
 	const began = asked.filter((one) => {
 		if (one.kind === "start" && one.run === run.id) {
 			return one.runsDir === "" ? alone : joinedDir(one.runsDir, one.run) === run.dir;
 		}
-		if (one.kind === "resume") return one.run === run.id && alone;
-		return one.kind === "queue" && parentOf(run.id) !== "" && parentOf(one.run) === parentOf(run.id) && alone;
+		return isMaybeOf(one, run) && (owned.get(one.job) ?? alone);
 	});
 	const jobs = new Set(began.map(({ job }) => job).filter(Boolean));
-	const stops = asked.filter(({ kind, run: id, dir, job, stopped }) => {
-		if (kind === "cancel") return jobs.has(job);
-		if (kind !== "stop") return false;
-		return stopped.some((one) => jobs.has(one)) || (id === run.id && dir === run.dir);
+	const queues = new Set(began.filter(({ kind }) => kind === "queue").map(({ job }) => job));
+	const names = ({ run: id, dir }: Asked) => id === run.id && dir === run.dir;
+	const stops = asked.filter((one) => {
+		if (one.kind === "cancel") return jobs.has(one.job);
+		return one.kind === "stop" && (one.stopped.some((job) => jobs.has(job)) || names(one));
 	});
-	return { began, stops };
+	const ofQueue = stops.filter((one) => {
+		const ended = one.kind === "cancel" ? [one.job] : one.stopped;
+		return !names(one) && !ended.some((job) => jobs.has(job) && !queues.has(job));
+	});
+	return { began, stops, unclear: alone ? [] : maybe.filter(({ job }) => !owned.has(job)), ofQueue };
 }
+
+/** Whether `asked` began a run of `run`'s id, in a folder it doesn't name. */
+const isMaybeOf = ({ kind, run: id }: Asked, run: RunRef): boolean =>
+	kind === "resume" ? id === run.id : kind === "queue" && parentOf(run.id) !== "" && parentOf(id) === parentOf(run.id);
+
+/** `trace` without the stops of a queue that ended `run`'s job no more, or whose job can't tell. */
+export function settledTrace(trace: RunTrace, job: FoundJob): RunTrace {
+	const { stops, ofQueue = [] } = trace;
+	const counts = (stop: Asked) => typeof job !== "string" && !endedBefore(job, stop);
+	return { ...trace, stops: stops.filter((stop) => !ofQueue.includes(stop) || counts(stop)) };
+}
+
+/** Whether `job` had ended by itself when `stop` was asked for. */
+export const endedBefore = (job: Job, stop: Asked): boolean =>
+	job.state !== "cancelled" && job.endedAt !== "" && Date.parse(job.endedAt) < Date.parse(stop.at);
+
+/** What the backend writes as a job's error when the process said nothing. */
+const ONLY_CODE = /^exit -?\d+$/;
 
 /** The job in an answer, without its output but the end of stderr. */
 export function jobOf(answer: Fields): Job {
@@ -109,16 +150,19 @@ export function jobOf(answer: Fields): Job {
 	const stderr = textOf(data.stderr, 1024 * 1024);
 	const lost = data.stderr_truncated === true;
 	const tail = tailOf(stderr);
+	// The backend makes a job's error of the first characters of its stderr (`subprocess_manager.cpp`).
+	const error = plain(textOf(answer.error, 2000)).trim();
+	const start = tail.text === "" && !ONLY_CODE.test(error) ? error : "";
 	return {
 		id: textOf(answer.job_id, 200),
 		state: textOf(answer.state, 40).toLowerCase(),
 		exitCode: numberOf(answer.exit_code) ?? numberOf(data.exit_code),
-		error: plain(textOf(answer.error, 2000)).trim(),
+		error,
 		startedAt: textOf(answer.started_at, 40),
 		endedAt: textOf(answer.ended_at, 40),
-		fromPhase: textOf(data.from_phase, 80).toUpperCase(),
-		stderr: tail.text,
-		stderrPart: lost ? "head" : tail.cut ? "end" : "whole",
+		fromPhase: plain(textOf(data.from_phase, 80)).toUpperCase(),
+		stderr: tail.text || start,
+		stderrPart: start !== "" ? "start" : lost ? "head" : tail.cut ? "end" : "whole",
 	};
 }
 
@@ -155,8 +199,11 @@ export function jobAmong(answers: readonly unknown[], run: RunRef): Job | "none"
 export class Traces {
 	readonly #address: string;
 	#asked: Asked[] = [];
-	#seq = 0;
+	/** The last event read; undefined before the first read. */
+	#seq: number | undefined;
 	#reading: Promise<readonly Asked[]> | undefined;
+	/** Whose a job is, by the run and the job; undefined for one that is gone. */
+	readonly #owned = new Map<string, boolean | undefined>();
 	#jobs: { readonly at: number; readonly items: readonly unknown[] } | undefined;
 
 	constructor(address: string) {
@@ -173,19 +220,20 @@ export class Traces {
 	}
 
 	async #read(signal: AbortSignal): Promise<readonly Asked[]> {
-		if (this.#seq === 0) {
+		if (this.#seq === undefined) {
 			// Counted from the first event ever: without this the answer would be the oldest ones.
 			const { latest } = await this.#events(0, 1, signal);
 			this.#seq = Math.max(0, latest - EVENTS_KEPT);
 		}
-		const { items, latest } = await this.#events(this.#seq, EVENTS_KEPT, signal);
+		const { items, latest, last } = await this.#events(this.#seq, EVENTS_KEPT, signal);
 		if (latest < this.#seq) {
 			// Its file was removed: it counts from the start again.
-			this.#seq = 0;
+			this.#seq = undefined;
 			this.#asked = [];
 			return this.#asked;
 		}
-		this.#seq = latest;
+		// Not `latest`: what the backend noted as it answered isn't in the answer.
+		this.#seq = Math.max(this.#seq, last);
 		const news = items.flatMap((item) => askedOf(item) ?? []);
 		if (news.length > 0) this.#asked = [...this.#asked, ...news].slice(-EVENTS_KEPT);
 		return this.#asked;
@@ -198,7 +246,29 @@ export class Traces {
 		if (latest === null || !Array.isArray(answer.items)) {
 			throw new BackendFailure("badAnswer", "the backend's events are not as expected");
 		}
-		return { items: answer.items as unknown[], latest };
+		const items = answer.items as unknown[];
+		return { items, latest, last: numberOf(fieldsAt(items.at(-1)).seq) ?? 0 };
+	}
+
+	/** Which of the jobs that began a run of `run`'s id are its own. One the backend has no more isn't in the answer. */
+	async owned(asked: readonly Asked[], run: RunRef, signal: AbortSignal): Promise<ReadonlyMap<string, boolean>> {
+		const owned = new Map<string, boolean>();
+		for (const { job } of asked.filter((one) => one.job !== "" && isMaybeOf(one, run))) {
+			const key = JSON.stringify([run.id, run.dir, job]);
+			if (!this.#owned.has(key)) {
+				try {
+					const answer = await this.#job(job, signal);
+					const own = answer && (isOf(answer, run) === true || queuedJob(answer, run) !== "");
+					// A job that is gone doesn't come back.
+					this.#owned.set(key, own);
+				} catch (error) {
+					if (isAway(error) || signal.aborted) throw error;
+				}
+			}
+			const own = this.#owned.get(key);
+			if (own !== undefined) owned.set(job, own);
+		}
+		return owned;
 	}
 
 	/** The job of the run's last attempt. Throws only when the backend is away. */

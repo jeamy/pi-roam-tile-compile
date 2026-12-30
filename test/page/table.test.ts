@@ -291,7 +291,8 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		const { browser } = await open();
 		const line = "phase REGISTRATION, 40 %, stopped early (log, run_end)";
 		for (const tile of ["monitor", "protocol"]) await says(`[data-tile=${tile}] [data-ending=failed]`, line);
-		await says("[data-run=night-3] [data-ending=failed]", line);
+		await says("[data-run=night-3] [data-ending=failed]", "Failed");
+		assert.ok((await browser.evaluate<string>(`${find("[data-run=night-3] button")}.ariaLabel`)).includes(line));
 		await browser.click("[data-tile=protocol] [data-count=errors]");
 		await says("[data-large=protocol] [data-protocol-list]", "too few invented stars");
 		await clean();

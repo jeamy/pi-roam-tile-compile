@@ -10,14 +10,21 @@ const kinds: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = {
 		stopped: "Stopped",
 		failed: "Failed",
 		vanished: "Process ended without an end in the log",
+		unseen: "Backend finds no running process",
 		unknown: "Ended, kind unknown",
 	},
 	de: {
 		stopped: "Gestoppt",
 		failed: "Fehlgeschlagen",
 		vanished: "Prozess beendet ohne Endmeldung",
+		unseen: "Backend findet keinen laufenden Prozess",
 		unknown: "Beendet, Art unbekannt",
 	},
+};
+/** For the kinds whose words are too long for a row of the list. */
+const briefs: typeof kinds = {
+	en: { vanished: "Process ended", unseen: "No process found", unknown: "Ended" },
+	de: { vanished: "Prozess beendet", unseen: "Kein Prozess gefunden", unknown: "Beendet" },
 };
 const sources: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = {
 	en: {
@@ -46,20 +53,24 @@ const silent: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = 
 		logNoEnd: "log (no end)",
 		logUnread: "log (not readable)",
 		jobNone: "job (not in the backend, which drops its jobs when it restarts)",
+		jobOld: "job (of an earlier attempt)",
 		jobUnread: "job (not readable)",
 		stopNone: "stop requests (none)",
+		stopOld: "stop requests (none for the last attempt)",
 		stopUnread: "stop requests (not readable)",
-		statusNone: "run status (no error text)",
+		statusNone: "run status",
 		statusUnread: "run status (not readable)",
 	},
 	de: {
 		logNoEnd: "Protokoll (keine Endmeldung)",
 		logUnread: "Protokoll (nicht lesbar)",
 		jobNone: "Job (nicht im Backend, nach dessen Neustart sind Jobs gelöscht)",
+		jobOld: "Job (gehört zu einem früheren Versuch)",
 		jobUnread: "Job (nicht lesbar)",
 		stopNone: "Stopp-Anforderungen (keine)",
+		stopOld: "Stopp-Anforderungen (keine zum letzten Versuch)",
 		stopUnread: "Stopp-Anforderungen (nicht lesbar)",
-		statusNone: "Laufstatus (kein Fehlertext)",
+		statusNone: "Laufstatus",
 		statusUnread: "Laufstatus (nicht lesbar)",
 	},
 };
@@ -104,6 +115,7 @@ export const protocolMessages = tileCompilePlugin.messages(
 			lastState: (state: string) => `last state ${state}`,
 
 			ending: (kind: string) => kinds.en[kind] ?? kind,
+			endingBrief: (kind: string) => briefs.en[kind] ?? kinds.en[kind] ?? kind,
 			resumed: (kind: string) => `Resume: ${kind}`,
 			lastEntry: (time: string) => `last log entry ${time}`,
 			phase: (name: string) => `phase ${name}`,
@@ -137,6 +149,7 @@ export const protocolMessages = tileCompilePlugin.messages(
 			exitCodeNone: (why: string) => `exit code ${why}`,
 			stderr: "stderr",
 			stderrEnd: "stderr, end",
+			stderrStart: "stderr, beginning",
 			stderrHead: "stderr, first part only: the backend keeps no more",
 		},
 		de: {
@@ -177,6 +190,7 @@ export const protocolMessages = tileCompilePlugin.messages(
 			lastState: (state: string) => `letzter Stand ${state}`,
 
 			ending: (kind: string) => kinds.de[kind] ?? kind,
+			endingBrief: (kind: string) => briefs.de[kind] ?? kinds.de[kind] ?? kind,
 			resumed: (kind: string) => `Fortsetzung: ${kind}`,
 			lastEntry: (time: string) => `letzter Protokolleintrag ${time}`,
 			phase: (name: string) => `Phase ${name}`,
@@ -210,6 +224,7 @@ export const protocolMessages = tileCompilePlugin.messages(
 			exitCodeNone: (why: string) => `Exit-Code ${why}`,
 			stderr: "stderr",
 			stderrEnd: "stderr, Ende",
+			stderrStart: "stderr, Anfang",
 			stderrHead: "stderr, nur erster Teil: Mehr speichert das Backend nicht",
 		},
 	},

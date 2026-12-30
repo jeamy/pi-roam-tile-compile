@@ -4,7 +4,16 @@ import { describe, it } from "node:test";
 import type { Item, Log } from "../backend/event-log.ts";
 import { phaseOf } from "../backend/parse.ts";
 import { plain, tailOf } from "../backend/plain.ts";
-import { type Asked, askedOf, type Job, jobAmong, jobOf, type RunTrace, traceOf } from "../backend/traces.ts";
+import {
+	type Asked,
+	askedOf,
+	type Job,
+	jobAmong,
+	jobOf,
+	type RunTrace,
+	settledTrace,
+	traceOf,
+} from "../backend/traces.ts";
 import { endingOf, type Known } from "../reason.ts";
 
 const RUN = { id: "night-1", dir: "/made-up/night-1" };
@@ -86,7 +95,7 @@ describe("a stopped run", () => {
 		for (const kind of ["start", "resume"] as const) {
 			const [first, stop, again] = [asked("start", 0), asked("stop", 4), asked(kind, 6)];
 			const found = ending({ trace: trace([first, again], [stop]) });
-			assert.deepEqual([found?.kind, found?.stopAt], ["vanished", ""], kind);
+			assert.deepEqual([found?.kind, found?.stopAt], ["unseen", ""], kind);
 		}
 	});
 
@@ -102,6 +111,91 @@ describe("a stopped run", () => {
 		const found = ending({ log: failed, trace: trace([], [asked("stop", 4)]) });
 		assert.deepEqual([found?.kind, found?.stopAt, found?.reason], ["failed", "", "an invented failure"]);
 	});
+});
+
+describe("a stop the run went on after", () => {
+	// Stopped at 10, resumed on the command line at 12, which the backend knows nothing of.
+	const resumed = [
+		...BROKEN.items.map(({ event }) => event as { type: string }),
+		phase("phase_start", "REGISTRATION", 12),
+		phase("phase_progress", "REGISTRATION", 25, { progress: 0.7 }),
+	];
+	const stopped = {
+		trace: trace([asked("start", 0, { job: "job_1" })], [asked("stop", 10, { stopped: ["job_1"] })]),
+		job: job({ state: "cancelled", exitCode: 143, endedAt: at(10) }),
+		status: { status: "cancelled", reason: "" },
+	};
+
+	it("is no reason, nor is the job it ended", () => {
+		const found = ending({ ...stopped, log: log(...resumed) });
+		assert.deepEqual([found?.kind, found?.stopAt, found?.exitCode, found?.source], ["unknown", "", null, "none"]);
+		assert.deepEqual([found?.at, found?.atLast, found?.progress], [at(25), true, 0.7]);
+		assert.deepEqual(found?.silent.slice(0, 3), ["logNoEnd", "jobOld", "stopOld"]);
+		const restarted = { ...stopped, job: "none" as const, status: { status: "aborted", reason: "" } };
+		assert.equal(ending({ ...restarted, log: log(...resumed) })?.kind, "unseen");
+	});
+
+	it("leaves the resume its own reason", () => {
+		const full = { type: "run_end", ts: at(25), success: false, status: "error", message: "disk full" };
+		const found = ending({ ...stopped, log: log(...resumed, full) });
+		assert.deepEqual([found?.kind, found?.reason, found?.stopAt, found?.exitCode], ["failed", "disk full", "", null]);
+		const early = ending({ ...stopped, log: log(...resumed.slice(0, 5), full) });
+		assert.deepEqual([early?.kind, early?.reason], ["failed", "disk full"], "also one that began no phase");
+	});
+
+	it("still counts while the process takes its seconds to end", () => {
+		const late = { ...phase("phase_progress", "REGISTRATION", 10, { progress: 0.5 }), ts: at(10, 3) };
+		const found = ending({
+			...stopped,
+			log: log(...BROKEN.items.map(({ event }) => event as { type: string }), late),
+		});
+		assert.deepEqual([found?.kind, found?.exitCode], ["stopped", 143]);
+	});
+
+	it("is no reason either when a later resume of the same id may be this run's", () => {
+		const events = [
+			asked("start", 0, { job: "job_1", runsDir: "/made-up" }),
+			asked("stop", 4, { stopped: ["job_1"], dir: RUN.dir }),
+			asked("resume", 6, { job: "job_2" }),
+		];
+		const of = (...owned: [string, boolean][]) => ending({ trace: traceOf(events, RUN, false, new Map(owned)) });
+		assert.equal(of()?.kind, "unseen");
+		assert.equal(of(["job_2", true])?.kind, "unseen");
+		assert.equal(of(["job_2", false])?.kind, "stopped", "the resume was of the other folder");
+	});
+
+	it("is no reason for a run of a queue that had ended before the queue was stopped", () => {
+		const run = { id: "queue/item-1", dir: "/made-up/queue/item-1" };
+		const events = [
+			asked("queue", 0, { run: run.id, job: "queue" }),
+			asked("stop", 60, { run: "queue/item-2", dir: "/made-up/queue/item-2", stopped: ["queue"] }),
+		];
+		const all = traceOf(events, run, true);
+		assert.equal(all.stops.length, 1);
+		const crashed = job({ exitCode: 139, endedAt: at(5) });
+		const found = ending({ run, trace: settledTrace(all, crashed), job: crashed });
+		assert.deepEqual([found?.kind, found?.exitCode, found?.stopAt], ["vanished", 139, ""]);
+		assert.equal(ending({ run, trace: all, job: crashed })?.kind, "vanished");
+		assert.equal(ending({ run, trace: settledTrace(all, "none") })?.kind, "unseen", "no job can tell it any more");
+		const cancelled = job({ state: "cancelled", endedAt: at(60) });
+		assert.equal(ending({ run, trace: settledTrace(all, cancelled), job: cancelled })?.kind, "stopped");
+	});
+});
+
+it("takes no word of the status that comes from a job of the same id elsewhere", () => {
+	for (const status of ["cancelled", "failed"]) {
+		assert.equal(ending({ status: { status, reason: "of a job" }, job: "none" })?.kind, "unknown");
+	}
+	const unread = ending({ status: { status: "failed", reason: "first lines" }, job: "unread" });
+	assert.deepEqual([unread?.reason, unread?.stderr, unread?.stderrPart], ["", "first lines", "start"]);
+});
+
+it("takes control characters out of the log's words", () => {
+	const end = { type: "run_end", ts: at(4), success: false, message: "\u001b[31mdisk\u202e full\u0007" };
+	assert.equal(
+		ending({ log: log(...BROKEN.items.map(({ event }) => event as { type: string }), end) })?.reason,
+		"disk full",
+	);
 });
 
 describe("the sources", () => {
@@ -120,7 +214,7 @@ describe("the sources", () => {
 			ending({ ...all, log: log(...events, ERROR, PHASE) }),
 			ending({ ...all, log: log(...events, ERROR) }),
 			ending(all),
-			ending({ ...all, job: "none" }),
+			ending({ ...all, job: "unread" }),
 		];
 		assert.deepEqual(
 			reasons.map((found) => [found?.kind, found?.source, found?.reason]),
@@ -128,8 +222,8 @@ describe("the sources", () => {
 				["failed", "runEnd", "of the end"],
 				["failed", "phaseEnd", "of the phase"],
 				["failed", "errorEvent", "of an event"],
-				["failed", "job", "of the job"],
-				["failed", "status", "of the status"],
+				["vanished", "none", ""],
+				["failed", "none", ""],
 			],
 		);
 	});
@@ -148,7 +242,7 @@ describe("the sources", () => {
 			phase("phase_start", "BGE", 3),
 		);
 		const found = ending({ log: on });
-		assert.deepEqual([found?.kind, found?.reason, found?.source, found?.phase], ["vanished", "", "none", "BGE"]);
+		assert.deepEqual([found?.kind, found?.reason, found?.source, found?.phase], ["unseen", "", "none", "BGE"]);
 	});
 });
 
@@ -161,7 +255,7 @@ describe("a process that ended without a word", () => {
 			});
 			assert.deepEqual(
 				[found?.kind, found?.reason, found?.exitCode, found?.source, found?.stderr],
-				["vanished", "", exitCode, "job", "a line of stderr"],
+				["vanished", "", exitCode, "none", "a line of stderr"],
 			);
 			assert.deepEqual([found?.phase, found?.progress, found?.at], ["REGISTRATION", 0.4, at(5)]);
 		}
@@ -174,7 +268,7 @@ describe("a process that ended without a word", () => {
 
 	it("says what was looked at in vain, with the last entry's time as no more than that", () => {
 		const found = ending({});
-		assert.deepEqual([found?.kind, found?.source, found?.at, found?.atLast], ["vanished", "none", at(2), true]);
+		assert.deepEqual([found?.kind, found?.source, found?.at, found?.atLast], ["unseen", "none", at(2), true]);
 		assert.deepEqual(found?.last, { at: at(2), type: "phase_progress", phase: "REGISTRATION" });
 		assert.deepEqual(found?.silent, ["logNoEnd", "jobNone", "stopNone", "statusNone"]);
 		const unread = ending({ log: undefined, trace: undefined, job: "unread", status: undefined });
@@ -214,7 +308,7 @@ describe("a resumed run", () => {
 			log: log(START, phase("phase_start", "BGE", 1), phase("phase_start", "BGE", 11)),
 			trace: trace([asked("start", 0), again], [stop]),
 		});
-		assert.deepEqual([found?.kind, found?.stopAt], ["vanished", ""]);
+		assert.deepEqual([found?.kind, found?.stopAt], ["unseen", ""]);
 	});
 
 	it("is told by its job when it ended before it wrote anything, also after a run with a result", () => {
@@ -231,7 +325,7 @@ describe("a resumed run", () => {
 		});
 		assert.deepEqual(
 			[found?.kind, found?.resumed, found?.phase, found?.reason, found?.source],
-			["failed", true, "BGE", "the config was refused", "job"],
+			["vanished", true, "BGE", "", "none"],
 		);
 		assert.equal(ending(known), null, "nothing tells how the resume went, and the run has a result");
 	});
@@ -276,6 +370,16 @@ describe("what the backend remembers", () => {
 		assert.equal(found(of("a", "run", {})), "none", "it names no folder");
 		const queue = { runs_dir: "/made-up", queue: [{ run_id: RUN.id, job_id: "child" }] };
 		assert.equal(found(of("child", "run", {}), of("queue", "run_queue", queue)), "child");
+	});
+
+	it("shows a job's error as the beginning of stderr, where there is no more of it", () => {
+		const of = (error: string, stderr = "") => {
+			const kept = jobOf({ error, data: { stderr } });
+			return [kept.stderr, kept.stderrPart];
+		};
+		assert.deepEqual(of("loading made-up things"), ["loading made-up things", "start"]);
+		assert.deepEqual(of("exit 3"), ["", "whole"]);
+		assert.deepEqual(of("loading", "loading\nand the end"), ["loading\nand the end", "whole"]);
 	});
 
 	it("keeps the end of a job's stderr as plain text, and says when the backend kept no end", () => {

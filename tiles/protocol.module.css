@@ -84,6 +84,7 @@
 }
 
 .ending[data-ending="stopped"],
+.ending[data-ending="unseen"],
 .ending[data-ending="unknown"] {
 	color: var(--semantic-color-text-warning);
 }

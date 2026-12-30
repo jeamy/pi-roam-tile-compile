@@ -1,16 +1,17 @@
 // Why a run ended without a result, put together from what the backend still has of it. The sources count in this order:
 //
 // 1. the log: a `run_end` or `resume_end` without success, a phase that ended with an error, an `error` event;
-// 2. the job: its state, its exit code and its error;
-// 3. a stop asked of the backend;
-// 4. the error in the run's status.
+// 2. the job, when it is of the last attempt: that it was cancelled, and its exit code;
+// 3. a stop asked of the backend that the run didn't go on after;
+// 4. the run's status.
 //
-// Only what one of them says is told. An error the run went on after is none of its end, an exit code is a number with
-// the name of its signal, and stderr is shown beside the reason, never as one, when a signal ended the process.
+// Only what one of them proves is told; in doubt there is no reason. An error the run went on after is none of its end.
+// An exit code is a number with the name of its signal. A job's error, and with it the one of the run's status, is the
+// beginning of what the process wrote to stderr: it is shown as that and never as the reason.
 import type { Item, Log } from "./backend/event-log.ts";
 import { type Fields, fieldsAt, numberOf, textOf } from "./backend/parse.ts";
 import { plain } from "./backend/plain.ts";
-import type { FoundJob, Job, RunTrace } from "./backend/traces.ts";
+import { endedBefore, type FoundJob, type Job, type RunTrace } from "./backend/traces.ts";
 import type { RunRef } from "./contract.ts";
 import type { Ending, ReasonSource, Silent } from "./protocol.ts";
 
@@ -35,7 +36,7 @@ export function errorOf(event: Fields): string {
 	const payload = fieldsAt(event.payload);
 	return (
 		[event.message, event.error, event.reason, payload.message, payload.error, payload.reason]
-			.map((said) => textOf(said, 2000).trim())
+			.map((said) => plain(textOf(said, 2000)).trim())
 			.find(Boolean) ?? ""
 	);
 }
@@ -49,8 +50,8 @@ export const isBadPhase = ({ type, event }: Item): boolean =>
 
 /** Status words that name no cause by themselves. */
 const PLAIN = new Set(["", "error", "failed", "aborted", "cancelled", "unknown"]);
-/** What the backend writes as a job's error when the process said nothing. */
-const ONLY_CODE = /^exit -?\d+$/;
+/** How long a process may go on after a stop: the backend kills it when it is still there after some 3 s. */
+const STOPPING_MS = 5000;
 
 /** The backend notes a resume just after it began it: what the runner wrote by then is of the resume. */
 const NOTED_MS = 2000;
@@ -71,15 +72,31 @@ export function endingOf(known: Known): Ending | null {
 	const { run, log, trace } = known;
 	const status = known.status?.status ?? "";
 	if (status === "running" || status === "pending") return null;
-	const job = typeof known.job === "string" ? undefined : known.job;
+	const last = log?.last;
+	const lastAt = last === undefined ? "" : at(last);
+	/** Whether the log went on after something that ended the run then. */
+	const wentOn = (time: string) => time !== "" && timeOf(lastAt) > timeOf(time) + STOPPING_MS;
+
+	// A run resumed on the command line has no job of the backend's: the one found is of an attempt before.
+	const found = typeof known.job === "string" ? undefined : known.job;
+	const old = found !== undefined && wentOn(found.endedAt);
+	const job = old ? undefined : found;
 	const began = trace?.began.at(-1);
 	const resumed = began?.kind === "resume" || (job?.fromPhase ?? "") !== "";
-	const since = Math.max(began?.kind === "resume" ? timeOf(began.at) - NOTED_MS : 0, timeOf(job?.startedAt ?? ""));
+	// A resume of this id in a folder nobody can tell any more may be this run's: an older stop then proves nothing.
+	const from = Math.max(began?.seq ?? 0, trace?.unclear?.at(-1)?.seq ?? 0);
+	const stops = (trace?.stops ?? []).filter(({ seq }) => seq > from);
+	const stop = stops.find((one) => !wentOn(one.at) && !(job !== undefined && endedBefore(job, one)));
+	const since = Math.max(
+		began?.kind === "resume" ? timeOf(began.at) - NOTED_MS : 0,
+		timeOf(job?.startedAt ?? ""),
+		old ? timeOf(found.endedAt) : 0,
+		...stops.filter((one) => wentOn(one.at)).map((one) => timeOf(one.at)),
+	);
 	const items = lastAttempt(log?.items ?? [], since);
 
 	const end = items.findLast(isEnd);
 	if (end !== undefined && !isBadEnd(end)) return null;
-	const stop = trace?.stops.find((one) => timeOf(one.at) >= since && one.seq > (began?.seq ?? 0));
 	const stopped =
 		(stop !== undefined && (end === undefined || timeOf(stop.at) <= timeOf(at(end)))) || job?.state === "cancelled";
 	// The backend calls a run completed that has a result, also when a later resume of it came to nothing.
@@ -87,40 +104,35 @@ export function endingOf(known: Known): Ending | null {
 
 	const phaseEnd = lastWord(items, isBadPhase);
 	const errorEvent = lastWord(items, ({ type }) => type === "error");
-	const code = job?.exitCode ?? null;
-	const signalled = code !== null && code > 128;
-	const jobError = job?.state === "error" && !signalled && !ONLY_CODE.test(job.error) ? job.error : "";
-	// The job's error comes back as the status's own.
-	const statusError =
-		known.status === undefined || plain(known.status.reason) === job?.error ? "" : known.status.reason;
-
 	const said: readonly (readonly [ReasonSource, string, string])[] = [
 		[end?.type === "resume_end" ? "resumeEnd" : "runEnd", end === undefined ? "" : endText(end), end ? at(end) : ""],
 		["phaseEnd", phaseEnd === undefined ? "" : errorOf(phaseEnd.event), phaseEnd ? at(phaseEnd) : ""],
 		["errorEvent", errorEvent === undefined ? "" : errorOf(errorEvent.event), errorEvent ? at(errorEvent) : ""],
-		["job", jobError, job?.endedAt ?? ""],
-		["status", stopped ? "" : statusError, job?.endedAt ?? ""],
 	];
 	const [source, reason, saidAt] = said.find(([, words]) => words !== "") ?? ["none", "", ""];
 
-	const kind: Ending["kind"] = stopped
-		? "stopped"
-		: end !== undefined || phaseEnd !== undefined || errorEvent !== undefined || reason !== ""
-			? "failed"
-			: job?.state === "error" || status === "aborted"
-				? "vanished"
-				: status === "cancelled" || status === "stopped"
-					? "stopped"
-					: status === "failed" || status === "error"
-						? "failed"
-						: "unknown";
+	// The backend takes this word from a job it finds by the run's id alone: it counts only while the job isn't known.
+	const word = known.job === "unread" && (trace?.unclear ?? []).length === 0 ? status : "";
+	const byStatus = word === "cancelled" || word === "stopped";
+	const kind: Ending["kind"] =
+		stopped || (byStatus && end === undefined)
+			? "stopped"
+			: end !== undefined || phaseEnd !== undefined || errorEvent !== undefined
+				? "failed"
+				: job?.state === "error"
+					? "vanished"
+					: status === "aborted"
+						? "unseen"
+						: word === "failed" || word === "error"
+							? "failed"
+							: "unknown";
 	const endedAt = stopped
 		? (stop?.at ?? job?.endedAt ?? "")
 		: end !== undefined
 			? at(end)
 			: saidAt || (job?.endedAt ?? "");
-	const last = log?.last;
-	const lastAt = last === undefined ? "" : at(last);
+	// Without the job its error is still in the run's status.
+	const start = known.job === "unread" ? plain(known.status?.reason ?? "").trim() : "";
 
 	return {
 		run: { id: run.id, dir: run.dir },
@@ -131,21 +143,19 @@ export function endingOf(known: Known): Ending | null {
 		...placeOf(items, job),
 		reason,
 		source:
-			source !== "none"
+			source !== "none" || kind !== "stopped"
 				? source
-				: stopped && stop !== undefined
+				: stop !== undefined
 					? "stopEvent"
-					: job !== undefined && (stopped || code !== null)
+					: stopped
 						? "job"
-						: kind === "stopped"
-							? "status"
-							: "none",
+						: "status",
 		stopAt: stopped ? (stop?.at ?? "") : "",
-		exitCode: code,
-		stderr: job?.stderr ?? "",
-		stderrPart: job?.stderrPart ?? "whole",
+		exitCode: job?.exitCode ?? null,
+		stderr: job?.stderr || start,
+		stderrPart: job !== undefined ? job.stderrPart : start === "" ? "whole" : "start",
 		last: last === undefined ? null : { at: lastAt, type: last.type, phase: last.phase },
-		silent: silentOf(known, end),
+		silent: silentOf(known, end, old, stop !== undefined),
 	};
 }
 
@@ -161,7 +171,7 @@ const endedWell = (item: Item) => item.type === "phase_end" && !isBadPhase(item)
 
 /** An end's words, or its status where that names a cause (`insufficient_disk_space`). */
 function endText({ event }: Item): string {
-	const status = textOf(event.status, 200);
+	const status = plain(textOf(event.status, 200));
 	return errorOf(event) || (PLAIN.has(status.toLowerCase()) ? "" : status);
 }
 
@@ -184,15 +194,17 @@ function placeOf(
 	};
 }
 
-function silentOf({ status, log, trace, job }: Known, end: Item | undefined): Silent[] {
+function silentOf({ status, log, trace, job }: Known, end: Item | undefined, old: boolean, stop: boolean): Silent[] {
 	const silent: Silent[] = [];
 	if (log === undefined) silent.push("logUnread");
 	else if (end === undefined) silent.push("logNoEnd");
-	if (job === "none") silent.push("jobNone");
+	if (old) silent.push("jobOld");
+	else if (job === "none") silent.push("jobNone");
 	else if (job === "unread") silent.push("jobUnread");
 	if (trace === undefined) silent.push("stopUnread");
 	else if (trace.stops.length === 0) silent.push("stopNone");
+	else if (!stop) silent.push("stopOld");
 	if (status === undefined) silent.push("statusUnread");
-	else if (status.reason === "") silent.push("statusNone");
+	else silent.push("statusNone");
 	return silent;
 }

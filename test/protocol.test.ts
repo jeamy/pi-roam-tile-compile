@@ -36,6 +36,28 @@ describe("messages", () => {
 		assert.equal(kindOf("a=1 b=2"), "a=… b=…");
 	});
 
+	it("are of another kind when they give another reason", () => {
+		const of = (reason: string) => kindOf(`x rejected: frame=1 (a.fit) cc=0.1 reasons=${reason} tx=3`);
+		assert.equal(of("low_cc"), "x rejected, reasons=low_cc");
+		assert.notEqual(of("low_cc"), of("disconnected_temporal_component"));
+		assert.equal(kindOf("x left out: reason=far, n=3"), "x left out, reason=far");
+	});
+
+	it("and the course are shown without control characters", async () => {
+		const run = finishedRun("night-1");
+		const evil = "a \u001b[31mred\u001b[0m \u202eword\u0007";
+		run.events = [
+			{ type: "warning", ts: "2030-01-05T20:00:00Z", message: evil },
+			{ type: "phase_start", phase_name: "BGE\u202e", ts: "2030-01-05T20:00:00Z" },
+			{ type: "phase_progress", phase_name: "BGE\u202e", ts: "2030-01-05T20:00:01Z", progress: 0.1, substep: evil },
+		];
+		const { log } = await logOf(run);
+		await log.read(signal);
+		const { warnings, steps } = protocol(run, log);
+		assert.equal(warnings[0]?.cases[0]?.text, "a red word");
+		assert.deepEqual([steps[0]?.phase, steps[0]?.substep], ["BGE", "a red word"]);
+	});
+
 	it("are counted whole and by kind, each case kept", async () => {
 		const run = finishedRun("night-1");
 		run.events.splice(5, 0, ...Array.from({ length: 29 }, (_, n) => rejected(n)));
@@ -46,11 +68,12 @@ describe("messages", () => {
 		assert.deepEqual(
 			warnings.map(({ title, count, cases }) => [title, count, cases.length]),
 			[
-				["MADE_UP outlier rejected", 29, 29],
+				["MADE_UP outlier rejected, reasons=far", 5, 5],
+				["MADE_UP outlier rejected, reasons=low", 24, 24],
 				["an invented warning", 1, 1],
 			],
 		);
-		assert.match(warnings[0]!.cases[3]!.text, /frame=3 /);
+		assert.match(warnings[1]!.cases[2]!.text, /frame=3 /);
 	});
 
 	it("send only the last cases of very many, and still count them all", () => {
@@ -160,5 +183,27 @@ it("reads the backend's events once and then only the new ones, and begins again
 	assert.deepEqual(
 		(await traces.asked(signal)).map(({ run }) => run),
 		["after"],
+	);
+});
+
+it("misses no event the backend noted while it answered", async () => {
+	const backend = await FakeBackend.start();
+	closing.push(() => backend.down());
+	const push = (run_id: string) => backend.uiEvents.push({ event: "run.stop", ts: "", run_id, payload: {} });
+	push("first");
+	const traces = new Traces(backend.address);
+	await traces.asked(signal);
+	push("second");
+	// The list was taken before the third came, the number after it.
+	backend.instead.set("/ui-events", (_request, response) => {
+		backend.instead.clear();
+		const items = [{ seq: 2, event: "run.stop", ts: "", run_id: "second", payload: {} }];
+		return response.end(JSON.stringify({ items, latest_seq: 3 }));
+	});
+	push("third");
+	await traces.asked(signal);
+	assert.deepEqual(
+		(await traces.asked(signal)).map(({ run }) => run),
+		["first", "second", "third"],
 	);
 });

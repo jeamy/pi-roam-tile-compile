@@ -159,4 +159,12 @@ function statusOf(payload: Readonly<Record<string, unknown>>): RunStatus {
 	};
 }
 
+/** The status of a run that is written to though the backend found no process of it. */
+export function revived(status: RunStatus): RunStatus {
+	if (status.status === "unknown") return status;
+	const phases = status.phases.map((phase) => (phase.status === "aborted" ? { ...phase, status: "running" } : phase));
+	const phase = phases.findLast(({ status }) => status === "running")?.name ?? "";
+	return { ...status, status: "running", reason: "", phase, phases };
+}
+
 const share = (value: unknown): number => Math.min(1, positiveOf(value) ?? 0);

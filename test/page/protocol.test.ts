@@ -119,7 +119,7 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		await shot("small");
 		await browser.click("[data-tile=protocol] [data-count=warnings]");
 		await shows("[data-large=protocol] [data-group='29']");
-		await says("[data-group='29'] summary", "29×MADE_UP outlier rejected");
+		await says("[data-group='29'] summary", "29×MADE_UP outlier rejected, reasons=low");
 		assert.equal(await browser.evaluate(`${find("[data-group='29'] details")}.open`), false);
 		await browser.click("[data-group='29'] summary");
 		assert.equal(await count("[data-group='29'] [data-case]"), 29);
@@ -145,7 +145,7 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		);
 		const line = `Gestoppt, ${time}, Phase REGISTRATION, 40 %, Stopp-Anforderung an das Backend, Exit-Code 143 (SIGTERM)`;
 		for (const place of ["[data-tile=monitor]", "[data-tile=protocol]", "[data-run=night-1]"]) {
-			await says(`${place} [data-ending=stopped]`, line);
+			await says(place, line);
 		}
 		await shot("stopped");
 		await browser.click("[data-view=protocol]");
@@ -162,10 +162,7 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		backend.jobs.clear();
 		await open();
 		for (const place of ["[data-tile=monitor]", "[data-tile=protocol]", "[data-run=night-1]"]) {
-			await says(
-				`${place} [data-ending=stopped]`,
-				"stop request to the backend, exit code not available (job no longer",
-			);
+			await says(place, "stop request to the backend, exit code not available (job no longer");
 		}
 		await says("[data-run=night-1] [data-tone]", "stopped");
 		assert.equal(await count("[data-tone=going]"), 0);
@@ -177,9 +174,49 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		Object.assign(run, { status: "aborted", listed: "running", current: null });
 		backend.runs.push(run);
 		await open();
-		await says("[data-run=night-1] [data-ending=vanished]", "reason not available, last event phase_progress");
+		await says("[data-run=night-1]", "reason not available, last event phase_progress");
 		await says("[data-tile=protocol] [data-ending]", "no reason in: log (no end), job (not in the backend");
 		await shot("no-reason");
+	});
+
+	it("keeps every row of the list where it is when a reason comes late, and tells it in full by hover and keys", async () => {
+		backend.runs.push(stoppedRun("night-1"), finishedRun("night-0"));
+		Object.assign(backend.runs[0]!, { modified: "2030-01-06T21:00:00Z" });
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		// Held back: what every reason waits for.
+		backend.instead.set("/ui-events", (_request, response) => {
+			void held.then(() => {
+				backend.instead.clear();
+				return response.writeHead(503).end();
+			});
+		});
+		const browser = await open();
+		await shows("[data-run=night-0]");
+		// The rest of the table has settled by then: what moves now moves by the reason.
+		await shows("[data-tile=calibration] [data-field]");
+		const row = (run: string) =>
+			browser.evaluate<number[]>(
+				`(() => { const e = ${find(`[data-run=${run}]`)}; return [e.offsetTop, e.offsetHeight, ${find("[data-tile=runs]")}.offsetHeight]; })()`,
+			);
+		await gone("[data-run=night-1] [data-ending]");
+		const before = [await row("night-1"), await row("night-0")];
+		release();
+		await shows("[data-run=night-1] [data-ending=stopped]");
+		assert.deepEqual([await row("night-1"), await row("night-0")], before);
+		await says("[data-run=night-1] [data-ending=stopped]", "Stopped, ");
+		assert.equal(await count("[data-run-why]"), 0);
+		await press("Tab");
+		await browser.evaluate(`${find("[data-run=night-1] [tabindex='0']")}.focus({ focusVisible: true })`);
+		await says("[data-run-why]", "phase REGISTRATION, 40 %, stop request to the backend, exit code 143 (SIGTERM)");
+		await browser.evaluate("document.activeElement.blur()");
+		await gone("[data-run-why]");
+		const { x, y } = await browser.box("[data-run=night-1] [data-ending]");
+		await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + 4, y: y + 3 });
+		await says("[data-run-why]", "stop request to the backend");
+		await shot("why");
 	});
 
 	it("marks a new error on its tile without taking the focus, until the log is opened", async () => {

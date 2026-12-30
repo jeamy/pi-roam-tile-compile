@@ -5,6 +5,7 @@ import type { RunRef } from "../contract.ts";
 import { BackendFailure } from "./failure.ts";
 import { readLines } from "./http.ts";
 import { type Fields, isFields, phaseOf, textOf } from "./parse.ts";
+import { plain } from "./plain.ts";
 
 /** The most lines read of a log: many times a long run's. */
 const WHOLE = 20_000;
@@ -43,8 +44,8 @@ function itemOf(raw: string): Item | undefined {
 		return undefined;
 	}
 	if (!isFields(event)) return undefined;
-	const type = textOf(event.type, 40);
-	return type === "" ? undefined : { event, raw, type, phase: phaseOf(event) };
+	const type = plain(textOf(event.type, 40));
+	return type === "" ? undefined : { event, raw, type, phase: plain(phaseOf(event)) };
 }
 
 export class EventLog {
