@@ -389,8 +389,15 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await fill(stars, "2");
 		await says("[data-tile=parameters]", "allowed is ≥ 3.");
 		assert.equal(await browser.evaluate(`${find(stars)}.value`), "2", "what was typed stays to be put right");
-		await fill(stars, "120");
+		await fill(stars, "1.000");
+		await says("[data-tile=parameters]", "whole number");
+		await fill(stars, "1200");
 		await says("[data-tile=parameters]", "1 change");
+		assert.equal(await browser.evaluate(`${find(stars)}.value`), "1200", "as it can be typed again");
+		await browser.click("[data-tile=parameters] [data-changes] summary");
+		await says("[data-tile=parameters] [data-changes]", "80 → 1200");
+		await fill(stars, "120");
+		await browser.wait(`${find(stars)}.value === "120"`);
 		await gone("[data-tile=parameters] [role=alert]");
 		await browser.click("[data-tile=parameters] [data-undo]");
 		await says("[data-tile=parameters]", "no open changes");

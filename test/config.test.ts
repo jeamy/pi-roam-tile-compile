@@ -47,6 +47,17 @@ describe("a value as typed", () => {
 		assert.deepEqual(read("beta.deep.x", "0,35"), ["0.35", "0.35"]);
 		assert.deepEqual(read("alpha.count", "12"), ["12", "12"]);
 	});
+	it("is refused where a separator could mean thousands or decimals", () => {
+		for (const typed of ["1.000", "1,000", "1.5", "12,0", "1e2", "5."])
+			assert.equal(read("alpha.count", typed), "integer");
+		for (const typed of ["1,000", "12,500", "1.000", "-1,000"]) assert.equal(read("beta.deep.x", typed), "ambiguous");
+		assert.deepEqual(read("beta.deep.x", "0,125"), ["0.125", "0.125"]);
+		assert.deepEqual(read("beta.deep.x", "2.125"), ["2.125", "2.125"]);
+		assert.deepEqual(read("beta.deep.x", "1000"), ["1000", "1000"]);
+		assert.deepEqual(read("beta.deep.x", "1,5"), ["1.5", "1.5"]);
+		assert.equal(read("beta.deep.x", "1.000,5"), "number");
+	});
+
 	it("is refused outside its bounds, the bound itself too where the schema leaves it out", () => {
 		assert.equal(read("alpha.count", "2"), "range");
 		assert.deepEqual(read("alpha.count", "3"), ["3", "3"]);

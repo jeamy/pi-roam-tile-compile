@@ -6,7 +6,7 @@ import type { Param } from "./catalog.ts";
 export type Written = { readonly json: string; readonly source: string };
 export type Refusal =
 	| { readonly kind: "number" | "integer" | "boolean" | "list" | "control" }
-	| { readonly kind: "choice" | "pattern" | "range" | "items"; readonly allowed: string };
+	| { readonly kind: "ambiguous" | "choice" | "pattern" | "range" | "items"; readonly allowed: string };
 export type Read = { readonly ok: true; readonly value: Written } | { readonly ok: false; readonly why: Refusal };
 
 const no = (why: Refusal): Read => ({ ok: false, why });
@@ -17,6 +17,8 @@ const yes = (value: unknown, source = JSON.stringify(value)): Read => ({
 
 /** A number as YAML and people write it: `5`, `5.0`, `1e-2`, `.5`. */
 const NUMBER = /^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/;
+/** One group of thousands or three decimals: `1,000`, `12,500`, `1.000`. `2.125` is how the file writes decimals. */
+const AMBIGUOUS = /^[-+]?[1-9]\d{0,2}(,\d{3}|\.000)$/;
 const LONGEST = 4000;
 
 /** `typed` as a value of `param`, or why it is none. A list is JSON (`[-3, 3]`). */
@@ -25,16 +27,23 @@ export function readValue(param: Param, typed: string): Read {
 	switch (param.type) {
 		case "boolean":
 			return text === "true" || text === "false" ? yes(text === "true") : no({ kind: "boolean" });
-		case "integer":
+		case "integer": {
+			// No separators at all: `1.000` is a thousand to one person and one to another.
+			const value = Number(text);
+			if (!/^[-+]?\d+$/.test(text) || !Number.isSafeInteger(value)) return no({ kind: "integer" });
+			return outside(param, value) ? no({ kind: "range", allowed: rangeOf(param) }) : yes(value, String(value));
+		}
 		case "number": {
+			if (AMBIGUOUS.test(text)) {
+				const readings = [Number(text.replace(",", ".")), Number(text.replace(/[.,]/, ""))];
+				return no({ kind: "ambiguous", allowed: readings.join(" / ") });
+			}
 			// A decimal comma, where nothing else can be meant.
 			const plain = /^[-+]?\d+,\d+$/.test(text) ? text.replace(",", ".") : text;
 			const value = Number(plain);
 			if (!NUMBER.test(plain) || !Number.isFinite(value)) return no({ kind: param.type });
-			if (param.type === "integer" && !Number.isSafeInteger(value)) return no({ kind: "integer" });
 			if (outside(param, value)) return no({ kind: "range", allowed: rangeOf(param) });
-			// An integer is written as one; `1e2` and `5.0` stay what they are elsewhere.
-			return yes(value, param.type === "integer" ? String(value) : plain.replace(/^\+/, ""));
+			return yes(value, plain.replace(/^\+/, ""));
 		}
 		case "string": {
 			// biome-ignore lint/suspicious/noControlCharactersInRegex: those are what is looked for

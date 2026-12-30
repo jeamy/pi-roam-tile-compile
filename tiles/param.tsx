@@ -21,12 +21,11 @@ export function useLabel() {
 	return (path: string) => help[path]?.label || path;
 }
 
-/** A value as people read it. */
+/** A value as it can be typed again: exact, a decimal point, no separators for thousands. */
 export function shownValue(t: Words, json: string | null | undefined): string {
 	if (json === null || json === undefined) return "–";
 	const value: unknown = JSON.parse(json);
 	if (typeof value === "boolean") return t(value ? "on" : "off");
-	if (typeof value === "number") return t("number", value, 12);
 	return value === "" ? t("emptyText") : typedOf(json);
 }
 

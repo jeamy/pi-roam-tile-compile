@@ -17,7 +17,8 @@ const refusal = {
 	en: (why: string, allowed: string): string => {
 		if (why === "range" || why === "choice" || why === "items") return `allowed is ${allowed}.`;
 		if (why === "pattern") return `it has to match ${allowed}.`;
-		if (why === "integer") return "a whole number is needed.";
+		if (why === "integer") return "whole number without point or comma, e.g. 1000.";
+		if (why === "ambiguous") return `ambiguous separator, write ${allowed}.`;
 		if (why === "number") return "a number is needed.";
 		if (why === "boolean") return "only on or off.";
 		if (why === "list") return "a list like [1, 2] is needed.";
@@ -27,7 +28,8 @@ const refusal = {
 	de: (why: string, allowed: string): string => {
 		if (why === "range" || why === "choice" || why === "items") return `erlaubt ist ${allowed}.`;
 		if (why === "pattern") return `muss zu ${allowed} passen.`;
-		if (why === "integer") return "braucht eine ganze Zahl.";
+		if (why === "integer") return "ganze Zahl ohne Punkt und Komma, z. B. 1000.";
+		if (why === "ambiguous") return `Trennzeichen mehrdeutig, ${allowed} schreiben.`;
 		if (why === "number") return "braucht eine Zahl.";
 		if (why === "boolean") return "nur an oder aus.";
 		if (why === "list") return "braucht eine Liste wie [1, 2].";
