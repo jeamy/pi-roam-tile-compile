@@ -117,17 +117,21 @@ export async function readStatus(address: string, run: RunRef, signal: AbortSign
 	return read;
 }
 
+/** The payload's status. A phase the backend leaves running in a run that is over broke off with it. */
 function statusOf(payload: Readonly<Record<string, unknown>>): RunStatus {
+	const runStatus = textOf(payload.status, 40).toLowerCase() || "unknown";
+	const over = isOver(runStatus) && runStatus !== "unknown";
 	const phases = listOf(payload.phases).flatMap((item): Phase[] => {
 		const phase = fieldsAt(item);
 		const name = textOf(phase.phase, 80);
 		if (name === "") return [];
-		const status = textOf(phase.status, 40).toLowerCase() || "pending";
+		const said = textOf(phase.status, 40).toLowerCase() || "pending";
+		const status = over && said === "running" ? "aborted" : said;
 		const seconds = numberOf(phase.duration_s);
 		return [{ name, status, progress: share(phase.pct), seconds: seconds !== null && seconds >= 0 ? seconds : null }];
 	});
 	return {
-		status: textOf(payload.status, 40).toLowerCase() || "unknown",
+		status: runStatus,
 		phase: textOf(payload.current_phase, 80),
 		progress: share(payload.progress),
 		phases: orderPhases(phases, listOf(payload.events)),

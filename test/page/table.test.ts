@@ -211,6 +211,18 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await clean();
 	});
 
+	it("says where a stopped run broke off, and turns nothing any more", async () => {
+		const run = runningRun("night-3");
+		run.status = "cancelled";
+		run.modified = "2031-01-01T00:00:00Z";
+		backend.runs.unshift(run);
+		const { browser } = await open();
+		await says("[data-phase=REGISTRATION]", "broken off");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-phases] [role=progressbar]').length"), 0);
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-phases] [data-tone=going]').length"), 0);
+		await clean();
+	});
+
 	it("gives a Viewer the same to see, and nothing to change", async () => {
 		const { browser } = await open({ role: "viewer" });
 		await says("[data-tile=statistics]", "2.75 px");

@@ -126,6 +126,18 @@ describe("a running run", () => {
 	});
 });
 
+for (const status of ["cancelled", "failed"]) {
+	it(`shows the phase a ${status} run was in as broken off, not as running`, async () => {
+		const run = runningRun("night-2");
+		run.status = status; // the backend leaves the phase as it was
+		run.current = null;
+		const { until } = follow(await backendWith(run));
+		const { monitor } = await until(({ monitor }) => monitor?.state === "ended");
+		assert.equal(monitor?.status, status);
+		assert.deepEqual(monitor.phases[3], { name: "REGISTRATION", status: "aborted", progress: 0.4, seconds: null });
+	});
+}
+
 describe("a run that died without a word", () => {
 	/** The list says for good that it runs; only its connection knows better. */
 	const died = () => {

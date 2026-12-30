@@ -28,8 +28,9 @@ export function statusWord(t: Words, status: string): string {
 			return t("statusPending");
 		case "failed":
 		case "error":
-		case "aborted":
 			return t("statusFailed");
+		case "aborted":
+			return t("statusAborted");
 		case "cancelled":
 		case "stopped":
 			return t("statusCancelled");
