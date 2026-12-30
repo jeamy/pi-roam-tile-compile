@@ -7,7 +7,9 @@ import { Feed, NO_AGAINST, NOTHING, type Pace, type Told } from "../feed.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun, USUAL, withStacking } from "./fake-backend.ts";
 import { CLOUDS, framesFiles } from "./fake-frames.ts";
 
-const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 30, unknownMs: 100 };
+// Pings as rare as no test waits for one: backend and feed share this process, and work that holds it up for longer than
+// the time between two pings makes a living connection look dead.
+const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 60_000, unknownMs: 100 };
 
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
@@ -275,7 +277,7 @@ describe("a run's connection", () => {
 		backend.pongs = false;
 		await backend.up();
 		closing.push(() => backend.down());
-		const { until, now } = follow(backend);
+		const { until, now } = follow(backend, undefined, { ...PACE, pingMs: 30 });
 		await until(({ monitor }) => monitor?.problem === "timeout");
 		assert.equal(now().monitor?.phases.length, 15);
 		await until(({ monitor }) => monitor?.problem === "none");
@@ -284,8 +286,9 @@ describe("a run's connection", () => {
 
 	it("is kept while the backend answers its pings", async () => {
 		const backend = await backendWith(runningRun("night-2"));
-		await follow(backend).until(({ monitor }) => monitor?.state === "live");
-		await new Promise((resolve) => setTimeout(resolve, PACE.pingMs * 8));
+		const pingMs = 250;
+		await follow(backend, undefined, { ...PACE, pingMs }).until(({ monitor }) => monitor?.state === "live");
+		await new Promise((resolve) => setTimeout(resolve, pingMs * 4));
 		assert.equal(lives(backend), 1);
 	});
 });
