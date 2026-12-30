@@ -119,7 +119,6 @@ export function StatisticsLarge(props: {
 						{t(TITLES[one])}
 					</Tabs.Tab>
 				))}
-				<Tabs.Indicator />
 			</Tabs.List>
 			{PARTS.map((one) => (
 				<Tabs.Panel className={styles.part} data-shows={one} key={one} value={one}>
@@ -202,7 +201,7 @@ function KeyFigures({ measures, monitor, against: { run } }: Shown) {
 	];
 	return (
 		<div className={shared.wide}>
-			<table data-key-figures="">
+			<table className={styles.figures} data-key-figures="">
 				<thead>
 					<tr>
 						<td />

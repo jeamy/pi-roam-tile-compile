@@ -5,7 +5,25 @@
 }
 
 .tabList {
-	flex-wrap: wrap;
+	overflow-x: auto;
+}
+
+.tabList [role="tab"] {
+	flex: none;
+}
+
+@media (width < 48rem) {
+	.tabList {
+		gap: 10px;
+	}
+
+	.tabList [role="tab"] {
+		font: var(--semantic-typography-ui-tertiary);
+	}
+
+	.figures :is(th, td) {
+		padding-inline: 3px;
+	}
 }
 
 .tabList [aria-selected="true"] {
