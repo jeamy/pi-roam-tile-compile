@@ -130,7 +130,11 @@ export const protocolMessages = tileCompilePlugin.messages(
 			factSilent: "No reason in",
 			code: (n: number) => code(n),
 			silentList: (which: readonly string[]) => which.map((one) => silent.en[one] ?? one).join(", "),
-			noCode: (which: readonly string[]) => `not available, ${which.map((one) => silent.en[one] ?? one).join(", ")}`,
+			noCode: (gone: boolean): string =>
+				gone
+					? "not available (job no longer in the backend, e.g. after a restart)"
+					: "not available (job not readable)",
+			exitCodeNone: (why: string) => `exit code ${why}`,
 			stderr: "stderr",
 			stderrEnd: "stderr, end",
 			stderrHead: "stderr, first part only: the backend keeps no more",
@@ -199,8 +203,11 @@ export const protocolMessages = tileCompilePlugin.messages(
 			factSilent: "Kein Grund in",
 			code: (n: number) => code(n),
 			silentList: (which: readonly string[]) => which.map((one) => silent.de[one] ?? one).join(", "),
-			noCode: (which: readonly string[]) =>
-				`nicht verfügbar, ${which.map((one) => silent.de[one] ?? one).join(", ")}`,
+			noCode: (gone: boolean): string =>
+				gone
+					? "nicht verfügbar (Job im Backend nicht mehr vorhanden, z. B. nach Neustart)"
+					: "nicht verfügbar (Job nicht lesbar)",
+			exitCodeNone: (why: string) => `Exit-Code ${why}`,
 			stderr: "stderr",
 			stderrEnd: "stderr, Ende",
 			stderrHead: "stderr, nur erster Teil: Mehr speichert das Backend nicht",

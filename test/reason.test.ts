@@ -82,6 +82,14 @@ describe("a stopped run", () => {
 		assert.deepEqual([found?.kind, found?.at, found?.exitCode, found?.source], ["stopped", at(4), null, "stopEvent"]);
 	});
 
+	it("isn't told as stopped once the same run was started or resumed again after the request", () => {
+		for (const kind of ["start", "resume"] as const) {
+			const [first, stop, again] = [asked("start", 0), asked("stop", 4), asked(kind, 6)];
+			const found = ending({ trace: trace([first, again], [stop]) });
+			assert.deepEqual([found?.kind, found?.stopAt], ["vanished", ""], kind);
+		}
+	});
+
 	it("is told by its job alone when the requests can't be read", () => {
 		const found = ending({ trace: undefined, job: job({ state: "cancelled" }) });
 		assert.deepEqual([found?.kind, found?.source, found?.at, found?.stopAt], ["stopped", "job", at(5), ""]);

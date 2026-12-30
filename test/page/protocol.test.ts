@@ -157,6 +157,21 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		assert.deepEqual([browser.errors, page!.server.errors], [[], []]);
 	});
 
+	it("says so without an exit code once the backend forgot the job, and never that the run goes on", async () => {
+		backend.runs.push(Object.assign(stoppedRun("night-1"), { status: "aborted" }));
+		backend.jobs.clear();
+		await open();
+		for (const place of ["[data-tile=monitor]", "[data-tile=protocol]", "[data-run=night-1]"]) {
+			await says(
+				`${place} [data-ending=stopped]`,
+				"stop request to the backend, exit code not available (job no longer",
+			);
+		}
+		await says("[data-run=night-1] [data-tone]", "stopped");
+		assert.equal(await count("[data-tone=going]"), 0);
+		await shot("restarted");
+	});
+
 	it("says that no reason is to be had, and what was looked at", async () => {
 		const run = runningRun("night-1");
 		Object.assign(run, { status: "aborted", listed: "running", current: null });

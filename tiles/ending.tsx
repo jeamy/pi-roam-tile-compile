@@ -20,6 +20,10 @@ function reasonOf(p: ProtocolWords, { reason, source, kind, stopAt }: Ending): s
 	return p(source === "job" ? "jobCancelled" : "statusCancelled");
 }
 
+/** Why there is no exit code, `""` when the job was read. */
+const noCodeOf = (p: ProtocolWords, { silent }: Ending): string =>
+	silent.includes("jobNone") ? p("noCode", true) : silent.includes("jobUnread") ? p("noCode", false) : "";
+
 /** Kind, time, phase with its progress, reason with its source, exit code. */
 export function endingLine(p: ProtocolWords, t: Words, ending: Ending): string {
 	const { at, atLast, phase, between, progress, reason, stopAt, exitCode, last, silent } = ending;
@@ -31,7 +35,11 @@ export function endingLine(p: ProtocolWords, t: Words, ending: Ending): string {
 		phase === "" || between || progress === null ? "" : t("percent", progress),
 		why,
 		reason !== "" && stopAt !== "" ? p("stopRequestAt", clock(stopAt)) : "",
-		exitCode === null ? "" : p("exitCode", exitCode),
+		exitCode !== null
+			? p("exitCode", exitCode)
+			: ending.kind === "stopped" && noCodeOf(p, ending) !== ""
+				? p("exitCodeNone", noCodeOf(p, ending))
+				: "",
 	];
 	// A signal's name is all there is to say of a process that was killed.
 	if (why === "" && exitCode !== null) parts[parts.length - 1] += ` (${p("source", "job")})`;
@@ -64,7 +72,7 @@ export function EndingFacts({ ending }: { readonly ending: Ending }) {
 	const { at, atLast, phase, between, progress, reason, source, stopAt, exitCode, stderr, stderrPart, last, silent } =
 		ending;
 	const known = reasonOf(p, ending) !== "" || exitCode !== null;
-	const noJob = silent.filter((one) => one === "jobNone" || one === "jobUnread");
+	const noCode = noCodeOf(p, ending);
 	const rows: (readonly [string, string])[] = [
 		[p("factKind"), kindOf(p, ending)],
 		[p(atLast ? "factLastEntry" : "factTime"), fullTime(at)],
@@ -75,8 +83,8 @@ export function EndingFacts({ ending }: { readonly ending: Ending }) {
 		...(stopAt === "" ? [] : [[p("factStop"), fullTime(stopAt)] as const]),
 		...(exitCode !== null
 			? [[p("factExit"), p("code", exitCode)] as const]
-			: known && noJob.length > 0
-				? [[p("factExit"), p("noCode", noJob)] as const]
+			: known && noCode !== ""
+				? [[p("factExit"), noCode] as const]
 				: []),
 		...(last === null || atLast
 			? []

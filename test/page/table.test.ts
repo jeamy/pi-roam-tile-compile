@@ -99,6 +99,14 @@ const press = async (key: string, times = 1) => {
 	}
 };
 
+/** Until every tile has its content: the view fits itself to them as they grow, and a press would miss. */
+async function filled() {
+	for (const tile of ["calibration", "parameters"]) await shows(`[data-tile=${tile}] [data-field]`);
+	await shows("[data-tile=statistics] svg[role=img]");
+	await shows("[data-tile=protocol] [data-count]");
+	await page!.browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+}
+
 async function shot(name: string) {
 	await mkdir(SHOTS, { recursive: true });
 	await page!.browser.screenshot(join(SHOTS, `tile-compile-${name}.png`));
@@ -179,6 +187,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("compares two runs, and shows another one, everything from the tiles", async () => {
 		const { browser } = await open();
 		await browser.wait("document.querySelectorAll('[data-run]').length === 2");
+		await filled();
 		await browser.click("[data-run=night-1] input");
 		await browser.wait(`${find("[data-run=night-1] input")}.checked`);
 		await browser.click("[data-run=night-2] input");
@@ -289,6 +298,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		const { browser } = await open();
 		await says("[data-tile=statistics]", "Could not be read: global_registration.json");
 		await says("[data-tile=statistics]", "2.75 px");
+		await filled();
 		for (const run of ["night-1", "night-2"]) await browser.click(`[data-run=${run}] input`);
 		await browser.click("[data-tile-compile] [data-view=statistics]");
 		await says("[data-large]", "night-1: Could not be read: global_registration.json");
