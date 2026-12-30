@@ -429,3 +429,7 @@ button.runWords:focus-visible {
 	display: block;
 	margin-block-end: 8px;
 }
+
+.unread {
+	margin-block-end: 10px;
+}

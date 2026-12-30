@@ -67,6 +67,7 @@ export const messages = tileCompilePlugin.messages({
 		waiting: "Waiting for the backend.",
 		readingRun: "Reading the run.",
 		runProblem: "The run's connection was lost and is tried again. What you see may be old.",
+		runUnread: "The run's log or results could not be read.",
 		runFailed: "The backend can't read this run. It is tried again.",
 		runOtherFolder:
 			"The backend answers with a run of the same id from another folder, so nothing is shown here instead of the wrong run.",
@@ -229,6 +230,7 @@ export const messages = tileCompilePlugin.messages({
 		waiting: "Wartet auf das Backend.",
 		readingRun: "Der Lauf wird gelesen.",
 		runProblem: "Die Verbindung zum Lauf ist abgerissen und wird neu versucht. Der Stand kann alt sein.",
+		runUnread: "Protokoll oder Ergebnisse des Laufs ließen sich nicht lesen.",
 		runFailed: "Das Backend kann diesen Lauf nicht lesen. Es wird weiter versucht.",
 		runOtherFolder:
 			"Das Backend antwortet mit einem Lauf gleicher Kennung aus einem anderen Ordner. Damit hier nicht der falsche steht, bleibt es leer.",

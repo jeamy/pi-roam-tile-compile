@@ -384,6 +384,40 @@ describe("a backend that breaks off while it is read", () => {
 });
 
 describe("an answer that can't be used", () => {
+	for (const end of ["/logs", "/artifacts"]) {
+		it(`is not asked for without end when a finished run's ${end} is refused each time`, async () => {
+			const run = finishedRun("night-1");
+			const backend = await backendWith(run);
+			backend.instead.set(end, (_request, response) => response.writeHead(500).end());
+			const calls = () =>
+				backend.asked.filter((request) => new URL(request.slice(4), "http://x").pathname.endsWith(end)).length;
+			const { until, feed } = follow(backend);
+			await until(({ monitor }) => monitor?.unread === "refused");
+			const lists = () => backend.asked.filter((request) => request === "GET /api/runs").length;
+			const [before, listed] = [calls(), lists()];
+			await settled(() => lists() >= listed + 5);
+			assert.equal(calls(), before);
+			// Someone asks again, and it is there.
+			backend.instead.clear();
+			feed.retry();
+			const { monitor } = await until(
+				({ monitor, measures }) => monitor?.unread === "none" && monitor.log.length && measures,
+			);
+			assert.notEqual(monitor?.picture, null);
+		});
+
+		it(`is asked for again when the run whose ${end} was refused has changed`, async () => {
+			const run = finishedRun("night-1");
+			const backend = await backendWith(run);
+			backend.instead.set(end, (_request, response) => response.writeHead(500).end());
+			const { until } = follow(backend);
+			await until(({ monitor }) => monitor?.unread === "refused");
+			backend.instead.clear();
+			run.modified = "2030-01-09T00:00:00Z";
+			await until(({ monitor, measures }) => monitor?.unread === "none" && monitor.log.length && measures);
+		});
+	}
+
 	it("is refused when it isn't as expected, too large or an error", async () => {
 		const backend = await backendWith(finishedRun("night-1"));
 		const { until } = follow(backend);

@@ -5,7 +5,7 @@ import { useContext, useEffect, useEffectEvent, useState } from "react";
 import type { LogLine, Measures, Monitor, Phase } from "../contract.ts";
 import type { Reading } from "../table-view.tsx";
 import { candidateName, clock, failureOf, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
-import { Facts, NotYet, Panel, RunIsOver } from "./parts.tsx";
+import { AskAgainButton, Facts, NotYet, Panel, RunIsOver } from "./parts.tsx";
 import styles from "./tiles.module.css";
 
 export function MonitorTile({ monitor }: { readonly monitor: Monitor }) {
@@ -84,11 +84,19 @@ function resultRows(t: Words, { picture, run }: Monitor, measures: Measures | nu
 }
 
 /** What is wrong with what the monitor shows, if anything. */
-function RunNote({ monitor: { state, problem, phases } }: { readonly monitor: Monitor }) {
+function RunNote({ monitor: { state, problem, unread, phases } }: { readonly monitor: Monitor }) {
 	const t = useWords();
 	if (problem === "otherFolder") return <p role="alert">{t("runOtherFolder")}</p>;
 	if (problem !== "none") {
 		return <output className={styles.warning}>{t(state === "failed" ? "runFailed" : "runProblem")}</output>;
+	}
+	if (unread !== "none") {
+		return (
+			<div className={styles.unread}>
+				<output className={styles.warning}>{t("runUnread")}</output>
+				<AskAgainButton />
+			</div>
+		);
 	}
 	if (phases.length > 0) return null;
 	return <p className={styles.quiet}>{t(state === "reading" ? "readingRun" : "noPhases")}</p>;

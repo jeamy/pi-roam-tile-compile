@@ -265,6 +265,19 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await clean();
 	});
 
+	it("says that a run's log could not be read, and reads it when asked again", async () => {
+		backend.instead.set("/logs", (_request, response) => response.writeHead(500).end());
+		const { browser } = await open();
+		await shows("[data-tile=monitor] [data-ask-again]");
+		await browser.click("[data-tile=monitor] [aria-label='Open Run monitor large']");
+		await shows("[data-large] [data-ask-again]");
+		backend.instead.clear();
+		await browser.click("[data-large] [data-ask-again]");
+		await says("[data-large]", "an invented warning");
+		await gone("[data-ask-again]");
+		await clean();
+	});
+
 	it("says where a stopped run broke off, and turns nothing any more", async () => {
 		const run = runningRun("night-3");
 		run.status = "cancelled";

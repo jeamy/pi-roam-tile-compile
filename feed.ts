@@ -19,6 +19,7 @@ import {
 	type Measures,
 	type Monitor,
 	type Phase,
+	type Problem,
 	type Run,
 	type RunRef,
 	sameRun,
@@ -254,6 +255,9 @@ const keyOf = ({ id, dir }: RunRef): string => JSON.stringify([id, dir]);
 /** What a watch tells its feed: its connection broke off, or its run is over. */
 type WatchHeard = { readonly lost: () => void; readonly ended: (run: Run, status: string) => void };
 
+/** Why the log and the results could not be read, `none` when they were. */
+type Went = { readonly log: Problem; readonly results: Problem };
+
 /** The run the table shows, followed until `stop` or until it is over. */
 class Watch {
 	run: Run;
@@ -268,6 +272,7 @@ class Watch {
 	#overAt: string | undefined;
 	#log: { readonly events: readonly unknown[] } = { events: [] };
 	#picture: { readonly shown: Picture; bytes?: Promise<Uint8Array> } | undefined;
+	#went: Went = { log: "none", results: "none" };
 	readonly #readLog: Latest;
 	readonly #readResults: Latest;
 
@@ -277,11 +282,30 @@ class Watch {
 		this.#tell = tell;
 		this.#pace = pace;
 		this.#feed = feed;
-		const empty = { status: run.status, phase: "", reason: "", progress: 0, phases: [], log: [], picture: null };
+		const empty = {
+			status: run.status,
+			phase: "",
+			reason: "",
+			progress: 0,
+			phases: [],
+			log: [],
+			unread: "none" as const,
+			picture: null,
+		};
 		this.#monitor = { run, state: "reading", problem: "none", ...empty };
 		tell({ monitor: this.#monitor, measures: null });
-		this.#readLog = new Latest(() => this.#logs(), pace.logMs, this.#life.signal);
-		this.#readResults = new Latest(() => this.#results(), pace.logMs, this.#life.signal);
+		this.#readLog = new Latest(
+			() => this.#logs(),
+			pace.logMs,
+			this.#life.signal,
+			(problem) => this.#unread({ log: problem }),
+		);
+		this.#readResults = new Latest(
+			() => this.#results(),
+			pace.logMs,
+			this.#life.signal,
+			(problem) => this.#unread({ results: problem }),
+		);
 		void this.#follow();
 	}
 
@@ -293,8 +317,8 @@ class Watch {
 	retry(): void {
 		this.#wake();
 		if (this.#monitor.phases.length === 0) return; // its first status asks for both
-		this.#readLog.ask();
-		this.#readResults.ask();
+		this.#readLog.askNow();
+		this.#readResults.askNow();
 	}
 
 	/** The list's newest word on the run: one that was over and changed since is followed again (someone resumed it). */
@@ -399,6 +423,13 @@ class Watch {
 		if (again || ended || before !== finished(phases)) this.#readResults.ask();
 	}
 
+	/** Takes in how the last reads of the log and the results went. */
+	#unread(part: Partial<Went>): void {
+		this.#went = { ...this.#went, ...part };
+		const unread = this.#went.log === "none" ? this.#went.results : this.#went.log;
+		if (unread !== this.#monitor.unread) this.#set({ unread });
+	}
+
 	async #logs(): Promise<void> {
 		const events = await readLog(this.#address, this.run, this.#life.signal);
 		this.#log = { events };
@@ -428,20 +459,29 @@ const finished = (phases: readonly Phase[]): string =>
 
 /**
  * Runs `read` when asked, one at a time and at most every `ms`: asks meanwhile become one more. A read that failed a few
- * times in a row is owed: `askOwed` tries it again.
+ * times in a row because the backend was away is owed: `askOwed` tries it again.
  */
 class Latest {
 	readonly #read: () => Promise<void>;
 	readonly #ms: number;
 	readonly #signal: AbortSignal;
+	readonly #went: (problem: Problem) => void;
 	#running = false;
 	#asked = false;
+	#wake: () => void = () => {};
 	#owed = false;
 
-	constructor(read: () => Promise<void>, ms: number, signal: AbortSignal) {
+	constructor(read: () => Promise<void>, ms: number, signal: AbortSignal, went: (problem: Problem) => void) {
 		this.#read = read;
 		this.#ms = ms;
 		this.#signal = signal;
+		this.#went = went;
+	}
+
+	/** Asks without waiting out the time since the last read. */
+	askNow(): void {
+		this.ask();
+		this.#wake();
 	}
 
 	askOwed(): void {
@@ -462,11 +502,16 @@ class Latest {
 				await this.#read();
 				failures = 0;
 				this.#owed = false;
-			} catch {
-				this.#owed = true;
+				this.#went("none");
+			} catch (error) {
+				// Refused or not as expected, it will be so again: until the run changes or someone asks.
+				this.#owed = isAway(error);
 				if (++failures <= 3) this.#asked = true;
+				else this.#went(problemOf(error));
 			}
-			await sleep(this.#ms * 2 ** Math.min(failures, 3), this.#signal);
+			await sleep(this.#ms * 2 ** Math.max(0, Math.min(failures, 3) - 1), this.#signal, (wake) => {
+				this.#wake = wake;
+			});
 		}
 		this.#running = false;
 	}

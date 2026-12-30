@@ -95,6 +95,8 @@ export const Monitor = obj({
 	progress: num(),
 	phases: arr(Phase),
 	log: arr(LogLine),
+	/** Why the log or the results could not be read, after some tries; `none` while all is well or still tried. */
+	unread: Problem,
 	/** The result picture: `key` changes with the file. */
 	picture: union([obj({ key: str(), file: str() }), nul()]),
 });
