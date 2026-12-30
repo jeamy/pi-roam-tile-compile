@@ -6,7 +6,7 @@ import type { Measures, Monitor, Phase } from "../contract.ts";
 import type { Ending, Protocol } from "../protocol.ts";
 import type { Reading } from "../table-view.tsx";
 import { candidateName, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
-import { EndingNote } from "./ending.tsx";
+import { EndingNote, statusWith } from "./ending.tsx";
 import { AskAgainButton, Facts, NotYet, Panel, RunIsOver } from "./parts.tsx";
 import { ProtocolLink } from "./protocol.tsx";
 import styles from "./tiles.module.css";
@@ -16,7 +16,7 @@ export function MonitorTile({ monitor, ending }: { readonly monitor: Monitor; re
 		<>
 			<p className={styles.runName}>{monitor.run.name}</p>
 			<RunNote monitor={monitor} />
-			<Phases phases={monitor.phases} />
+			<Phases phases={phasesWith(monitor.phases, ending)} />
 			<Failure ending={ending} />
 			<Overall monitor={monitor} />
 		</>
@@ -41,8 +41,10 @@ export function MonitorLarge(props: {
 			<RunNote monitor={monitor} />
 			<div className={styles.monitorColumns}>
 				<Panel title={t("phases")}>
-					<Phases phases={monitor.phases} />
-					<p className={styles.after}>{runWord(t, monitor)}</p>
+					<Phases phases={phasesWith(monitor.phases, protocol?.ending)} />
+					<p className={styles.after}>
+						{runWord(t, { ...monitor, status: statusWith(monitor.status, protocol?.ending) })}
+					</p>
 					<Failure ending={protocol?.ending ?? null} />
 				</Panel>
 				<div className={styles.stack}>
@@ -120,6 +122,12 @@ function Overall({ monitor: { status, progress, phases } }: { readonly monitor: 
 	if (status !== "running" || phases.length === 0) return null;
 	return <p className={styles.after}>{t("overall", t("percent", progress))}</p>;
 }
+
+/** The phase a run was in that may still run elsewhere hasn't broken off for certain. */
+const phasesWith = (phases: readonly Phase[], ending: Ending | null | undefined): readonly Phase[] =>
+	ending?.kind !== "unseen"
+		? phases
+		: phases.map((phase) => (phase.status === "aborted" ? { ...phase, status: "unknown" } : phase));
 
 function Phases({ phases }: { readonly phases: readonly Phase[] }) {
 	const t = useWords();

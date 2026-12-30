@@ -4,13 +4,17 @@ import type { RunRef } from "../contract.ts";
 import type { Case, Ending, Group, Protocol, Step } from "../protocol.ts";
 import { errorOf, isBadEnd, isBadPhase, timeOf } from "../reason.ts";
 import { type Item, idOf, type Log } from "./event-log.ts";
-import { fieldsAt, numberOf, textOf } from "./parse.ts";
+import { type Fields, fieldsAt, numberOf, textOf } from "./parse.ts";
+import { plain } from "./plain.ts";
 import type { Asked, RunTrace } from "./traces.ts";
 
 /** The most cases sent of one kind, kinds, and steps: the last ones. Their numbers stay whole. */
 const CASES = 200;
 const KINDS = 200;
 const STEPS = 1000;
+
+/** A text of an event as plain text: what a run writes isn't checked by anyone. */
+const said = (event: Fields, key: string, max: number): string => plain(textOf(event[key], max));
 
 /** What `rawEvent` finds an event of the backend by. */
 export const askedId = ({ seq }: Asked): string => `asked-${seq}`;
@@ -33,7 +37,7 @@ export function protocolOf(props: {
 		if (type === "phase_start") running = phase;
 		const failed = type === "error" || isBadEnd(item) || isBadPhase(item) || isBadDownstream(item);
 		if (failed || type === "warning") {
-			const text = errorOf(event) || textOf(event.status, 200) || type;
+			const text = errorOf(event) || said(event, "status", 200) || type;
 			(failed ? errors : warnings).push({ raw: idOf(raw), at: textOf(event.ts, 40), phase: phase || running, text });
 		}
 		if (type === "phase_end" && phase === running) running = "";
@@ -102,8 +106,8 @@ function stepsOf(log: Log, trace: RunTrace | undefined, over: boolean, ending: E
 		return one;
 	};
 	/** Phases still open when something new begins broke off. */
-	const breakOff = () => {
-		for (const one of open.values()) one.step = { ...one.step, status: "aborted" };
+	const breakOff = (status = "aborted") => {
+		for (const one of open.values()) one.step = { ...one.step, status };
 		open.clear();
 	};
 	const resumes = (trace?.began ?? []).filter(({ kind }) => kind === "resume").map(({ at }) => timeOf(at));
@@ -120,14 +124,14 @@ function stepsOf(log: Log, trace: RunTrace | undefined, over: boolean, ending: E
 		} else if (type === "resume_start") {
 			breakOff();
 			// The backend's own event of it tells more.
-			if (resumes.length === 0) add({ ...blank(id, "resume"), at, phase: textOf(event.from_phase, 80) });
+			if (resumes.length === 0) add({ ...blank(id, "resume"), at, phase: said(event, "from_phase", 80) });
 		} else if (type === "run_end" || type === "resume_end") {
-			const status = textOf(event.status, 80);
+			const status = said(event, "status", 80);
 			const good = event.success === true || fieldsAt(event.payload).success === true;
 			add({
 				...blank(id, "end"),
 				at,
-				phase: textOf(event.resume_from, 80),
+				phase: said(event, "resume_from", 80),
 				status: good ? "ok" : "error",
 				text: errorOf(event) || (["ok", "error"].includes(status) ? "" : status),
 			});
@@ -143,7 +147,7 @@ function stepsOf(log: Log, trace: RunTrace | undefined, over: boolean, ending: E
 				...one.step,
 				raw: id,
 				progress: progress === null ? null : Math.min(1, Math.max(0, progress)),
-				substep: textOf(event.substep, 300),
+				substep: said(event, "substep", 300),
 			};
 		} else if (type === "phase_end") {
 			const one = open.get(phase) ?? add({ ...blank(id, "phase"), phase });
@@ -154,19 +158,20 @@ function stepsOf(log: Log, trace: RunTrace | undefined, over: boolean, ending: E
 				...one.step,
 				raw: id,
 				end: at,
-				status: textOf(event.status, 60).toLowerCase(),
+				status: said(event, "status", 60).toLowerCase(),
 				seconds: began > 0 && ended >= began ? (ended - began) / 1000 : null,
 				text: errorOf(event),
 			};
 		} else if (type !== "warning" && type !== "error") {
-			const step: Step = { ...blank(id, "other"), at, phase, status: textOf(event.status, 60), text: type };
+			const step: Step = { ...blank(id, "other"), at, phase, status: said(event, "status", 60), text: type };
 			// One that comes for each frame would push out the rest.
 			const last = placed.at(-1);
 			if (last?.step.kind === "other" && last.step.text === type) placed.pop();
 			add(step);
 		}
 	}
-	if (over) breakOff();
+	// The phase may still go on where the backend finds no process.
+	if (over) breakOff(ending?.kind === "unseen" ? "unknown" : "aborted");
 	for (const asked of [...(trace?.began ?? []), ...(trace?.stops ?? [])]) {
 		const step = askedStep(asked, placed);
 		if (step !== undefined) insert(placed, { step, time: timeOf(asked.at) });

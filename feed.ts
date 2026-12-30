@@ -9,8 +9,8 @@ import { readConfig, readFiles, readLog, readPicture, readRuns } from "./backend
 import { readMeasures } from "./backend/measures.ts";
 import { brokenOff } from "./backend/phases.ts";
 import { type Picture, pictureOf } from "./backend/picture.ts";
-import { Records } from "./backend/records.ts";
-import { followRun, isOver, type RunStatus, readStatus } from "./backend/socket.ts";
+import { type AskedNow, Records } from "./backend/records.ts";
+import { followRun, isOver, type RunStatus, readStatus, revived } from "./backend/socket.ts";
 import {
 	type Choice,
 	type Compared,
@@ -65,6 +65,8 @@ export type Pace = {
 	readonly pingMs: number;
 	/** How long a run may stay of unknown state before it counts as over. */
 	readonly unknownMs: number;
+	/** How long after its last entry the log of a run the backend finds no process of still counts as one that grows. */
+	readonly quietMs: number;
 };
 const PACE: Pace = {
 	listMs: 15_000,
@@ -72,6 +74,7 @@ const PACE: Pace = {
 	logMs: 3000,
 	pingMs: 30_000,
 	unknownMs: 60_000,
+	quietMs: 120_000,
 };
 
 /** The run the table shows: the one chosen, else the newest that runs, else the newest. */
@@ -123,7 +126,11 @@ export class Feed {
 			this.#tell({ connection: { state: "offline", problem: "badDefault", seenAt: "", nextAt: "" } });
 			return;
 		}
-		this.#records = new Records(address, ({ id }) => this.#listing.filter((run) => run.id === id).length <= 1);
+		this.#records = new Records(
+			address,
+			this.#pace.quietMs,
+			({ id }) => this.#listing.filter((run) => run.id === id).length <= 1,
+		);
 		this.#endings = new Endings(address, this.#records, this.#pace.unknownMs, {
 			told: (endings) => this.#tell({ endings }),
 			over: (run, status) => this.#ended(run, status),
@@ -190,7 +197,7 @@ export class Feed {
 				});
 				if (back) this.#watch?.retry();
 				this.#follow();
-				void this.#endings?.look(this.#runs, this.#watch?.run);
+				void this.#lookUp(signal);
 			} catch (error) {
 				if (signal.aborted) return;
 				wait = delayOf(this.#pace, failures++);
@@ -199,6 +206,18 @@ export class Feed {
 				this.#tell({ connection: { state: "offline", problem: problemOf(error), seenAt: this.#seenAt, nextAt } });
 			}
 			await this.#sleep(wait, signal);
+		}
+	}
+
+	/** Reads what was asked of the backend, once for all runs, and looks up those that ended. */
+	async #lookUp(signal: AbortSignal): Promise<void> {
+		try {
+			const asked = await this.#records?.asked(signal);
+			if (signal.aborted) return;
+			void this.#watch?.asked(asked);
+			await this.#endings?.look(this.#runs, this.#watch?.run, asked);
+		} catch {
+			// The backend is away: the next list asks again.
 		}
 	}
 
@@ -309,8 +328,8 @@ class Watch {
 	/** The protocol told last. */
 	#protocol = "";
 	#exitTries = 0;
-	/** The last resume that was followed though the log told nothing of it. */
-	#resumed = "";
+	/** The number of the last thing asked of the run that its protocol knows; undefined before it was read. */
+	#seq: number | undefined;
 	#picture: { readonly shown: Picture; bytes?: Promise<Uint8Array> } | undefined;
 	#went: Went = { log: "none", results: "none" };
 	readonly #readLog: Latest;
@@ -377,19 +396,22 @@ class Watch {
 		this.run = run;
 		if (changed) this.#set({ run });
 		if (this.#overAt !== undefined && this.#overAt !== run.modified) this.#followAgain();
-		else if (this.#overAt !== undefined) void this.#lookForResume(run);
 	}
 
 	#followAgain(): void {
 		this.#overAt = undefined;
+		this.#seq = undefined;
 		void this.#follow();
 	}
 
-	/** A resume that ends before it writes to the log leaves the list as it was: only the backend's events tell it. */
-	async #lookForResume(run: Run): Promise<void> {
-		const resumed = await this.#records.resumedSince(run, run.modified, this.#life.signal).catch(() => "");
-		if (resumed === "" || resumed === this.#resumed || this.#overAt === undefined) return;
-		this.#resumed = resumed;
+	/**
+	 * Takes in what was asked of the backend: a resume that ends before it writes to the log, or a stop of a process
+	 * the backend didn't know, leaves the list as it was.
+	 */
+	async asked(asked: AskedNow): Promise<void> {
+		if (this.#overAt === undefined || this.#seq === undefined) return;
+		const last = await this.#records.lastAsked(this.run, asked, this.#life.signal).catch(() => undefined);
+		if (last === undefined || this.#overAt === undefined || this.#seq === undefined || last.seq <= this.#seq) return;
 		this.#followAgain();
 	}
 
@@ -416,10 +438,25 @@ class Watch {
 		while (!signal.aborted) {
 			const over = new AbortController();
 			let ended = false;
-			let unknown: ReturnType<typeof setTimeout> | undefined;
-			const finish = (status: RunStatus) => {
-				this.#heard({ ...status, phases: brokenOff(status.phases) }, true);
-				over.abort();
+			/** Whether this connection is still the one listened to. */
+			let open = true;
+			let later: ReturnType<typeof setTimeout> | undefined;
+			/** The last status that calls the run over, and what is done with it. */
+			let last: RunStatus | undefined;
+			let state: "asked" | "goesOn" | undefined;
+			/** Ends with `last`, unless the log grows though the backend finds no process: then it is looked at again. */
+			const conclude = async () => {
+				state = "asked";
+				const goesOn = await this.#goesOn(last!);
+				if (!open || last === undefined) return;
+				if (!goesOn) {
+					ended = true;
+					this.#heard({ ...last, phases: brokenOff(last.phases) }, true);
+					return over.abort();
+				}
+				state = "goesOn";
+				this.#heard(revived(last), false);
+				later = setTimeout(() => void conclude(), this.#pace.listMs);
 			};
 			try {
 				await followRun(
@@ -428,13 +465,25 @@ class Watch {
 					{
 						status: (status) => {
 							failures = 0;
-							clearTimeout(unknown);
-							ended = isOver(status.status);
-							// Between two phases the backend can't tell the state of a run it has no job of.
-							const waits = status.status === "unknown";
-							if (waits) unknown = setTimeout(() => finish(status), this.#pace.unknownMs);
-							this.#heard(status, ended && !waits);
-							if (ended && !waits) over.abort();
+							const word = status.status;
+							if (isOver(word) && word !== "completed" && state !== undefined) {
+								last = status;
+								if (state === "goesOn") this.#heard(revived(status), false);
+								return;
+							}
+							clearTimeout(later);
+							state = undefined;
+							last = isOver(word) ? status : undefined;
+							if (word === "completed") {
+								ended = true;
+								this.#heard(status, true);
+								over.abort();
+							} else if (word === "unknown") {
+								// Between two phases the backend can't tell the state of a run it has no job of.
+								this.#heard(status, false);
+								later = setTimeout(() => void conclude(), this.#pace.unknownMs);
+							} else if (isOver(word)) void conclude();
+							else this.#heard(status, false);
 						},
 						event: () => this.#readLog.ask(),
 					},
@@ -456,12 +505,24 @@ class Watch {
 				});
 				if (failures === 0) this.#feed.lost();
 			} finally {
-				clearTimeout(unknown);
+				open = false;
+				clearTimeout(later);
 			}
 			if (signal.aborted) return;
 			await sleep(delayOf(this.#pace, failures++), signal, (wake) => {
 				this.#wake = wake;
 			});
+		}
+	}
+
+	/** Whether the run is written to though the backend calls it over. What can't be read says no. */
+	async #goesOn(status: RunStatus): Promise<boolean> {
+		const { signal } = this.#life;
+		try {
+			await this.#log.read(signal);
+			return (await this.#records.of(this.run, this.#log, status, true, signal)).goesOn;
+		} catch {
+			return false;
 		}
 	}
 
@@ -497,7 +558,10 @@ class Watch {
 		const over = state === "ended";
 		const found = await this.#records.of(this.run, this.#log, { status, reason }, over, signal);
 		if (signal.aborted) return;
-		const { protocol, ending, away, pending } = found;
+		const { protocol, ending, goesOn, seq, away, pending } = found;
+		// It has written since it was found over.
+		if (goesOn && this.#overAt !== undefined) return this.#followAgain();
+		this.#seq = seq;
 		const text = JSON.stringify(protocol);
 		if (text !== this.#protocol) this.#tell({ protocol });
 		this.#protocol = text;
@@ -508,7 +572,7 @@ class Watch {
 	}
 
 	raw(id: string): Promise<string> {
-		return this.#records.raw(id, this.#log, this.#life.signal);
+		return this.#records.raw(this.run, id, this.#log, this.#life.signal);
 	}
 
 	async #results(): Promise<void> {

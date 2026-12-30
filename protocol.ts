@@ -22,8 +22,12 @@ export const Silent = oneOf(
 	"logNoEnd",
 	"logUnread",
 	"jobNone",
+	/** Its last job is of an earlier attempt: the log went on after it. */
+	"jobOld",
 	"jobUnread",
 	"stopNone",
+	/** The run went on after each stop, or had ended before. */
+	"stopOld",
 	"stopUnread",
 	"statusNone",
 	"statusUnread",
@@ -33,8 +37,11 @@ export type Silent = Static<typeof Silent>;
 /** How a run ended that has no success to tell. */
 export const Ending = obj({
 	run: Ref,
-	/** `vanished`: its process ended without an end in the log. */
-	kind: oneOf("stopped", "failed", "vanished", "unknown"),
+	/**
+	 * `vanished`: its process ended without an end in the log, as its job tells. `unseen`: the backend finds no process
+	 * of it, which may run where the backend doesn't look.
+	 */
+	kind: oneOf("stopped", "failed", "vanished", "unseen", "unknown"),
 	/** Whether it is a resume that ended so. */
 	resumed: bool(),
 	/** ISO, `""` when nothing tells it. With `atLast` it is only the log's last entry: the end came later. */
@@ -51,9 +58,12 @@ export const Ending = obj({
 	/** When a stop was asked for, `""` when none is known. */
 	stopAt: str(),
 	exitCode: MaybeNumber,
-	/** The end of the process's stderr, or with `head` the end of the beginning: the backend kept no more. */
+	/**
+	 * The end of the process's stderr, or with `head` the end of the beginning: the backend kept no more. `start`: its
+	 * first characters, which are all the backend tells. Never a reason: it often starts with harmless lines.
+	 */
 	stderr: str(),
-	stderrPart: oneOf("whole", "end", "head"),
+	stderrPart: oneOf("whole", "end", "head", "start"),
 	/** The log's last entry. */
 	last: union([obj({ at: str(), type: str(), phase: str() }), nul()]),
 	silent: arr(Silent),

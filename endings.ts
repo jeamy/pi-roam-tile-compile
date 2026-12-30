@@ -2,10 +2,11 @@
 // is followed by its own watch, which tells its ending here.
 import { EventLog } from "./backend/event-log.ts";
 import { isAway } from "./backend/failure.ts";
-import type { Records } from "./backend/records.ts";
+import type { AskedNow, Records } from "./backend/records.ts";
 import { isOver, type RunStatus, readStatus } from "./backend/socket.ts";
 import type { Run, RunRef } from "./contract.ts";
 import type { Ending } from "./protocol.ts";
+import { timeOf } from "./reason.ts";
 
 export const keyOf = ({ id, dir }: RunRef): string => JSON.stringify([id, dir]);
 
@@ -49,15 +50,18 @@ export class Endings {
 		this.#tell();
 	}
 
-	/** Looks up those of `runs` that are new or changed, one after the other, but for the one `watched`. */
-	async look(runs: readonly Run[], watched: RunRef | undefined): Promise<void> {
+	/**
+	 * Looks up those of `runs` that are new or changed, one after the other, but for the one `watched`. `asked`: what was
+	 * asked of the backend, read once for all of them.
+	 */
+	async look(runs: readonly Run[], watched: RunRef | undefined, asked: AskedNow): Promise<void> {
 		if (this.#looking) return; // the list comes again soon
 		this.#looking = true;
 		try {
 			this.#forget(runs);
 			for (const run of runs) {
 				if (this.#life.signal.aborted) return;
-				if (watched === undefined || keyOf(run) !== keyOf(watched)) await this.#lookUp(run);
+				if (watched === undefined || keyOf(run) !== keyOf(watched)) await this.#lookUp(run, asked);
 			}
 		} catch {
 			// The backend is away or the table went: the next list asks again.
@@ -80,31 +84,31 @@ export class Endings {
 		if (gone.length > 0) this.#tell();
 	}
 
-	async #lookUp(run: Run): Promise<void> {
+	async #lookUp(run: Run, asked: AskedNow): Promise<void> {
 		const { signal } = this.#life;
 		const key = keyOf(run);
-		const resumed = await this.#records.resumedSince(run, run.modified, signal);
+		const { seq, resumedAt } = await this.#records.lastAsked(run, asked, signal);
 		// A run with a result has nothing to tell, unless a later resume of it came to nothing.
-		if (run.status === "completed" && resumed === "") return this.set(run, null);
-		const stamp = `${run.modified} ${resumed}`;
+		if (run.status === "completed" && timeOf(resumedAt) <= timeOf(run.modified)) return this.set(run, null);
+		const stamp = `${run.modified} ${seq}`;
 		if (this.#looked.get(key) === stamp) return;
 
 		const status = await this.#status(run);
 		const word = status?.status ?? run.status;
 		if (!isOver(word)) return this.set(run, null);
 		if (word === "unknown" && !this.#stays(run)) return;
-		if (!isOver(run.status)) this.#heard.over(run, word);
-
 		const log = new EventLog(this.#address, run);
 		const read = await log.read(signal).then(
-			() => true,
+			() => log,
 			(error) => {
 				if (isAway(error) || signal.aborted) throw error;
-				return false;
+				return undefined;
 			},
 		);
-		const { ending, away, pending } = await this.#records.of(run, read ? log : undefined, status, true, signal);
+		const { ending, goesOn, away, pending } = await this.#records.of(run, read, status, true, signal, { asked });
 		if (away !== undefined) throw away;
+		if (goesOn) return this.set(run, null);
+		if (!isOver(run.status)) this.#heard.over(run, word);
 		if (!pending) this.#looked.set(key, stamp);
 		this.set(run, ending);
 	}
