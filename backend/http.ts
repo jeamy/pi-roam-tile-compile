@@ -6,12 +6,12 @@
 
 import type { Run, RunRef } from "../contract.ts";
 import { BackendFailure } from "./failure.ts";
-import { isFields, listOf, numberOf, textOf } from "./parse.ts";
+import { type Fields, isFields, listOf, numberOf, textOf } from "./parse.ts";
 
 const KIB = 1024;
-const MIB = 1024 * KIB;
+export const MIB = 1024 * KIB;
 
-type Limits = { readonly ms: number; readonly bytes: number };
+export type Limits = { readonly ms: number; readonly bytes: number };
 const LIST: Limits = { ms: 20_000, bytes: 2 * MIB };
 const LOG: Limits = { ms: 20_000, bytes: 16 * MIB };
 const FILES: Limits = { ms: 20_000, bytes: 16 * MIB };
@@ -101,8 +101,14 @@ function runPath(run: RunRef, call: string, query: Readonly<Record<string, strin
 
 const bad = (what: string) => new BackendFailure("badAnswer", `the backend's answer for ${what} is not as expected`);
 
-async function json(address: string, path: string, limits: Limits, signal: AbortSignal): Promise<unknown> {
-	const bytes = await body(address, path, limits, signal);
+export async function json(
+	address: string,
+	path: string,
+	limits: Limits,
+	signal: AbortSignal,
+	post?: Fields,
+): Promise<unknown> {
+	const bytes = await body(address, path, limits, signal, post);
 	try {
 		return JSON.parse(new TextDecoder().decode(bytes));
 	} catch {
@@ -110,32 +116,60 @@ async function json(address: string, path: string, limits: Limits, signal: Abort
 	}
 }
 
-/** The body of `GET address/path`, read up to `limits`; the read stops at the first byte too many. */
-async function body(address: string, path: string, limits: Limits, signal: AbortSignal): Promise<Uint8Array> {
+/**
+ * The body of `GET address/path`, or of a `POST` of `post`, read up to `limits`; the read stops at the first byte too
+ * many. Nothing is ever sent twice: a `POST` that broke off may have been carried out.
+ */
+async function body(
+	address: string,
+	path: string,
+	limits: Limits,
+	signal: AbortSignal,
+	post?: Fields,
+): Promise<Uint8Array> {
 	const late = AbortSignal.timeout(limits.ms);
 	try {
 		// Never followed elsewhere: only the address an owner set is asked.
 		const answer = await fetch(new URL(path, address), {
 			redirect: "error",
+			...(post === undefined
+				? {}
+				: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(post) }),
 			signal: AbortSignal.any([signal, late]),
 		});
 		if (!answer.ok) {
-			await answer.body?.cancel();
-			throw new BackendFailure("refused", `the backend answered ${answer.status}`);
+			const said = await bounded(answer, 64 * KIB).catch(() => undefined);
+			throw new BackendFailure("refused", `the backend answered ${answer.status}`, refusalOf(answer.status, said));
 		}
-		const chunks: Uint8Array[] = [];
-		let size = 0;
-		// Leaving the loop by a throw cancels the stream.
-		for await (const chunk of answer.body ?? []) {
-			size += chunk.byteLength;
-			if (size > limits.bytes)
-				throw new BackendFailure("tooLarge", `an answer is larger than ${limits.bytes} bytes`);
-			chunks.push(chunk);
-		}
-		return Buffer.concat(chunks);
+		return await bounded(answer, limits.bytes);
 	} catch (error) {
 		if (error instanceof BackendFailure || signal.aborted) throw error;
 		if (late.aborted) throw new BackendFailure("timeout", `no answer within ${limits.ms} ms`);
 		throw new BackendFailure("unreachable", `${address} can't be reached`);
 	}
+}
+
+/** The whole body of `answer`, or a `tooLarge` past `most` bytes. */
+async function bounded(answer: Response, most: number): Promise<Uint8Array> {
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	// Leaving the loop by a throw cancels the stream.
+	for await (const chunk of answer.body ?? []) {
+		size += chunk.byteLength;
+		if (size > most) throw new BackendFailure("tooLarge", `an answer is larger than ${most} bytes`);
+		chunks.push(chunk);
+	}
+	return Buffer.concat(chunks);
+}
+
+/** What an error answer says: `{ code, message }`, or `{ error }` with the words alone. */
+function refusalOf(status: number, body: Uint8Array | undefined) {
+	let said: unknown;
+	try {
+		said = JSON.parse(new TextDecoder().decode(body));
+	} catch {
+		said = undefined;
+	}
+	const fields = isFields(said) ? said : {};
+	return { status, code: textOf(fields.code, 80), words: textOf(fields.message, 600) || textOf(fields.error, 600) };
 }

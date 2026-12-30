@@ -7,15 +7,20 @@ import {
 	useMessages,
 	useNarrowViewport,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import type { Connection, TableKind, TileName } from "./contract.ts";
+import { DeskProvider, useDesk, useDeskOf } from "./desk.tsx";
 import { linksOf } from "./flow.ts";
-import type { Camera } from "./grid/geometry.ts";
+import { type Camera, TILE_NAMES } from "./grid/geometry.ts";
 import { type Arranging, Stage, type Tile } from "./grid/stage.tsx";
 import { messages } from "./messages.ts";
 import styles from "./table.module.css";
 import type { Shown } from "./table-route.ts";
+import { CalibrationTile, calibrationWords } from "./tiles/calibration.tsx";
+import { LightsLarge, LightsTile } from "./tiles/lights.tsx";
 import { MonitorLarge, MonitorTile } from "./tiles/monitor.tsx";
+import { useLabel } from "./tiles/param.tsx";
+import { ParametersLarge, ParametersTile } from "./tiles/parameters.tsx";
 import { AskAgain, RunIsOver } from "./tiles/parts.tsx";
 import { type Choosing, Runs } from "./tiles/runs.tsx";
 import { NoMeasures, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
@@ -23,18 +28,22 @@ import { candidateName, clock, dayTime, runWord, useWords } from "./words.ts";
 
 export const TABLE_READ = [
 	...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
+	...(["config", "draft", "lights", "scan"] as const),
 ] as const;
 
 type Props = ThingViewProps<typeof TableKind, typeof TABLE_READ, Shown>;
 /** What Read lets a page call. */
 export type Reading = NonNullable<Props["held"]["can"]["read"]>;
+/** What Arrange lets a page call. */
+export type Arranger = NonNullable<Props["held"]["can"]["arrange"]>;
 
 /** The tiles in the order of the work: the phone's. */
-const ORDER: readonly TileName[] = ["monitor", "statistics", "runs"];
+const ORDER: readonly TileName[] = TILE_NAMES;
 
 export function TableScreen({ held, route }: Props) {
 	const { t } = useMessages(messages);
 	const { address, layout, choice, connection, runs, monitor, measures, comparison } = held.data;
+	const { config, draft, lights, scan } = held.data;
 	const { read, arrange } = held.can;
 	const narrow = useNarrowViewport();
 	const [camera, setCamera] = useState<Camera>();
@@ -43,6 +52,22 @@ export function TableScreen({ held, route }: Props) {
 	const shown = route.value;
 	const asking = useAction(read);
 	const askAgain = read && (() => void asking.overlap((ctx) => read.askAgain(ctx)));
+
+	// The parameter the large view begins with: `""` for the open changes, undefined for the search.
+	const [start, setStart] = useState<string>();
+	const { go } = route;
+	const openParameters = useCallback(
+		(path?: string) => {
+			setStart(path);
+			go("parameters");
+		},
+		[go],
+	);
+	const desk = useDeskOf({
+		...{ config, draft, lights, scan, address, read, arrange },
+		runGoesOn: runs.some(({ status }) => status === "running"),
+		open: openParameters,
+	});
 
 	const arranging = useMemo<Arranging | undefined>(
 		() =>
@@ -82,7 +107,27 @@ export function TableScreen({ held, route }: Props) {
 		</>
 	);
 	const selected = measures?.selected ?? null;
+	const deviating = desk.deviations?.length ?? 0;
+	const edits = Object.keys(draft.edits).length;
 	const tiles: Readonly<Record<TileName, Tile>> = {
+		lights: {
+			title: t("lights"),
+			status: desk.found === null ? "" : t("framesCount", t("number", desk.found.frames, 0)),
+			glance: [lights.object, lights.input].filter(Boolean).join(", ") || t("noInput"),
+			body: <LightsTile />,
+		},
+		calibration: {
+			title: t("calibration"),
+			status: desk.params.length === 0 ? "" : calibrationWords(t, desk),
+			glance: calibrationWords(t, desk),
+			body: <CalibrationTile />,
+		},
+		parameters: {
+			title: t("parameters"),
+			status: desk.params.length === 0 ? "" : t("changesCount", edits),
+			glance: edits === 0 ? t("noChanges") : <ChangedNames />,
+			body: <ParametersTile onSearch={() => openParameters()} />,
+		},
 		monitor: {
 			title: t("monitor"),
 			status: monitor === null ? "" : runWord(t, monitor),
@@ -92,7 +137,19 @@ export function TableScreen({ held, route }: Props) {
 					: selected === null
 						? monitor.run.name
 						: `${monitor.run.name}, ${candidateName(t, selected)} ${t("chosen")}`,
-			body: monitor === null ? nothing : <MonitorTile monitor={monitor} />,
+			body:
+				monitor === null ? (
+					nothing
+				) : (
+					<>
+						<MonitorTile monitor={monitor} />
+						{deviating > 0 && (
+							<p className={styles.deviates} data-deviates="">
+								{t("deviates", deviating)} {t("deviatesWhen")}
+							</p>
+						)}
+					</>
+				),
 		},
 		runs: {
 			title: t("runs"),
@@ -113,6 +170,13 @@ export function TableScreen({ held, route }: Props) {
 		},
 	};
 	const large: Readonly<Record<TileName, () => ReactNode>> = {
+		lights: () => <LightsLarge />,
+		calibration: () => (
+			<div className={styles.narrowed}>
+				<CalibrationTile />
+			</div>
+		),
+		parameters: () => <ParametersLarge start={start} />,
 		monitor: () =>
 			monitor === null ? (
 				nothing
@@ -124,70 +188,93 @@ export function TableScreen({ held, route }: Props) {
 	};
 
 	return (
-		<AskAgain value={askAgain}>
-			<RunIsOver value={monitor?.state === "ended" && measures !== null}>
-				<div className={styles.table} data-tile-compile="">
-					{!narrow && (
-						<nav aria-label={t("views")} className={styles.bar}>
-							{(["table", "monitor", "statistics", "runs"] as const).map((view) => (
-								<button
-									aria-current={view === shown ? "page" : undefined}
-									key={view}
-									onClick={() => view !== shown && route.go(view)}
-									type="button"
-								>
-									{t(view)}
-								</button>
-							))}
-							<ConnectionWord connection={connection} />
-						</nav>
-					)}
-					<Offline address={address} connection={connection} read={read} />
-					{shown !== "table" ? (
-						<main className={styles.large} data-large={shown} key={shown}>
-							<header>
-								<h2>{t(shown)}</h2>
-								{shown !== "runs" && <span className={styles.quiet}>{monitor?.run.name}</span>}
-								<Button hierarchy="secondary" onClick={() => route.go("table")}>
-									{t("back")}
-								</Button>
-							</header>
-							{large[shown]()}
-						</main>
-					) : narrow ? (
-						<div className={styles.phone}>
-							{ORDER.map((name, at) => (
-								<button
-									className={styles.card}
-									data-carries={at > 0 ? "" : undefined}
-									key={name}
-									onClick={() => route.go(name)}
-									type="button"
-								>
-									<span className={styles.cardHead}>
-										<b>{tiles[name].title}</b>
-										<span className={styles.quiet}>{tiles[name].status}</span>
-									</span>
-									<span className={styles.glance}>{tiles[name].glance}</span>
-								</button>
-							))}
-						</div>
-					) : (
-						<Stage
-							arranging={arranging}
-							camera={camera}
-							layout={layout}
-							links={linksOf(t, { measures, monitor, comparison, connection })}
-							onCamera={setCamera}
-							onOpen={(tile) => route.go(tile)}
-							tiles={tiles}
-						/>
-					)}
-				</div>
-			</RunIsOver>
-		</AskAgain>
+		<DeskProvider desk={desk}>
+			<AskAgain value={askAgain}>
+				<RunIsOver value={monitor?.state === "ended" && measures !== null}>
+					<div className={styles.table} data-tile-compile="">
+						{!narrow && (
+							<nav aria-label={t("views")} className={styles.bar}>
+								{(["table", ...TILE_NAMES] as const).map((view) => (
+									<button
+										aria-current={view === shown ? "page" : undefined}
+										key={view}
+										onClick={() => {
+											if (view === "parameters") openParameters();
+											else if (view !== shown) route.go(view);
+										}}
+										type="button"
+									>
+										{t(view)}
+									</button>
+								))}
+								<ConnectionWord connection={connection} />
+							</nav>
+						)}
+						<Offline address={address} connection={connection} read={read} />
+						{shown !== "table" ? (
+							<main className={styles.large} data-large={shown} key={shown}>
+								<header>
+									<h2>{t(shown)}</h2>
+									{(shown === "monitor" || shown === "statistics") && (
+										<span className={styles.quiet}>{monitor?.run.name}</span>
+									)}
+									<Button hierarchy="secondary" onClick={() => route.go("table")}>
+										{t("back")}
+									</Button>
+								</header>
+								{large[shown]()}
+							</main>
+						) : narrow ? (
+							<div className={styles.phone}>
+								{ORDER.map((name, at) => (
+									<button
+										className={styles.card}
+										data-carries={at > 0 ? CARRIES[name] : undefined}
+										key={name}
+										onClick={() => (name === "parameters" ? openParameters("") : route.go(name))}
+										type="button"
+									>
+										<span className={styles.cardHead}>
+											<b>{tiles[name].title}</b>
+											<span className={styles.quiet}>{tiles[name].status}</span>
+										</span>
+										<span className={styles.glance}>{tiles[name].glance}</span>
+									</button>
+								))}
+							</div>
+						) : (
+							<Stage
+								arranging={arranging}
+								camera={camera}
+								layout={layout}
+								links={linksOf(t, { measures, monitor, comparison, connection }, desk)}
+								onCamera={setCamera}
+								onOpen={(tile) => (tile === "parameters" ? openParameters() : route.go(tile))}
+								tiles={tiles}
+							/>
+						)}
+					</div>
+				</RunIsOver>
+			</AskAgain>
+		</DeskProvider>
 	);
 }
+
+/** The names of the changed parameters. */
+function ChangedNames() {
+	const label = useLabel();
+	return Object.keys(useDesk().draft.edits).map(label).join(", ");
+}
+
+/** What a tile on the phone gets from the one above it. */
+const CARRIES: Readonly<Record<TileName, string>> = {
+	lights: "frames",
+	calibration: "frames",
+	parameters: "config",
+	monitor: "config",
+	statistics: "run",
+	runs: "run",
+};
 
 function Glance({
 	measures: { starWidth, framesUsed, framesTotal },

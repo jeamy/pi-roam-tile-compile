@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import {
 	BROWSER_SKIP,
 	DESKTOP,
@@ -18,9 +18,11 @@ import {
 	targetPath,
 	thingsStore,
 	type Viewport,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { TableKind } from "../../contract.ts";
-import { FakeBackend, finishedRun, runningRun, USUAL, withStacking } from "../fake-backend.ts";
+import { type TableId, TableKind } from "../../contract.ts";
+import { FakeBackend, finishedRun, runningRun, scanResult, USUAL, withStacking } from "../fake-backend.ts";
+import { CONFIG } from "../fake-config.ts";
 import { installed } from "./installed.ts";
 
 const PLUGIN = installed();
@@ -122,7 +124,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-tile=statistics]", "2.75 px");
 		await says("[data-tile=statistics]", "270 of 300");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-run]').length"), 2);
-		assert.equal(await browser.evaluate("document.querySelectorAll('[data-wire]').length"), 2);
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-wire]').length"), 6);
 		await shot("desktop");
 		await browser.click("[data-wire=measures] text");
 		await says("[data-told]", "Last passed on: night-2");
@@ -183,7 +185,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`${find("[data-run=night-2] input")}.checked`);
 		await browser.click("[data-run=night-1] button");
 		await says("[data-tile=monitor]", "night-1");
-		await browser.click("[data-tile-compile] nav button:nth-of-type(3)");
+		await browser.click("[data-tile-compile] nav button:nth-of-type(6)");
 		await says("[data-comparison]", "15:00 min");
 		await says("[data-config-changes]", "registration.star_topk");
 		assert.deepEqual(
@@ -286,7 +288,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-tile=statistics]", "Could not be read: global_registration.json");
 		await says("[data-tile=statistics]", "2.75 px");
 		for (const run of ["night-1", "night-2"]) await browser.click(`[data-run=${run}] input`);
-		await browser.click("[data-tile-compile] nav button:nth-of-type(3)");
+		await browser.click("[data-tile-compile] nav button:nth-of-type(6)");
 		await says("[data-large]", "night-1: Could not be read: global_registration.json");
 		backend.instead.clear();
 		await browser.click("[data-large] [data-ask-again]");
@@ -351,6 +353,209 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 	});
 });
 
+describe("the desk", { skip: BROWSER_SKIP }, () => {
+	const field = (path: string) => `[data-tile-compile] [data-field="${path}"]`;
+	/** Types `text` into a field in the place of what is there, and takes it with Enter. */
+	const fill = async (selector: string, text: string) => {
+		await shows(selector);
+		await page!.browser.evaluate(`(() => { const e = ${find(selector)}; e.focus(); e.select(); })()`);
+		await page!.browser.call("Input.insertText", { text });
+		await press("Enter");
+	};
+	const pick = (selector: string, value: string) =>
+		page!.browser.evaluate(
+			`(() => { const e = ${find(selector)}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event("change", { bubbles: true })); })()`,
+		);
+	const count = (selector: string) =>
+		page!.browser.evaluate<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+
+	const large = async (tile: string) => {
+		await shows(`[data-tile=${tile.toLowerCase()}]`);
+		await page!.browser.evaluate(
+			`[...document.querySelectorAll("[data-tile-compile] nav button")].find((b) => b.textContent === ${JSON.stringify(tile)}).click()`,
+		);
+	};
+	const WIDE: Viewport = { ...DESKTOP, width: 1700, height: 1000 };
+
+	it("edits a value as typed, says at once what isn't allowed, and takes a change back", async () => {
+		const { browser } = await open({ viewport: WIDE });
+		const stars = `[data-tile=parameters] ${field("registration.star_topk").split(" ")[1]}`;
+		await fill(stars, "2");
+		await says("[data-tile=parameters]", "allowed is ≥ 3.");
+		assert.equal(await browser.evaluate(`${find(stars)}.value`), "2", "what was typed stays to be put right");
+		await fill(stars, "120");
+		await says("[data-tile=parameters]", "1 change");
+		await gone("[data-tile=parameters] [role=alert]");
+		await browser.click("[data-tile=parameters] [data-undo]");
+		await says("[data-tile=parameters]", "no open changes");
+		assert.equal(await browser.evaluate(`${find(stars)}.value`), "80");
+		await browser.click("[data-tile=parameters] [data-param='registration.star_topk'] button");
+		await says("[data-help]", "How many invented stars.");
+		await browser.click("[data-tile=parameters] [data-suggestion='150']");
+		await browser.wait(`${find(stars)}.value === "150"`);
+		assert.deepEqual(backend.posts, []);
+		await clean();
+	});
+
+	it("shows every parameter by group, finds one by its help, and draws help texts as text", async () => {
+		const { browser } = await open({ viewport: WIDE });
+		await shows(field("bge.method"));
+		await large("Parameters");
+		const groups = await browser.evaluate<string[]>(
+			"[...document.querySelectorAll('[data-group]:not([data-group^=group])')].map((b) => b.dataset.group)",
+		);
+		let drawn = 0;
+		for (const group of groups) {
+			await browser.click(`[data-group="${group}"]`);
+			await browser.wait(`${find(`[data-group="${group}"]`)}.ariaPressed === "true"`);
+			if ((await count("[data-show-hidden]")) > 0) await browser.click("[data-show-hidden]");
+			await gone("[data-show-hidden]");
+			drawn += await count("[data-param-list] [data-param]");
+		}
+		assert.equal(drawn, 25);
+		await browser.click("[data-group=groupKey]");
+		await browser.type("[data-search]", "long invented");
+		await browser.wait("document.querySelectorAll('[data-param-list] [data-param]').length === 1");
+		await says("[data-help]", "<img src=x onerror=alert(1)>");
+		assert.equal(await count("[data-help] img"), 0);
+		assert.equal(await browser.evaluate(`${find("[data-help] b")}.textContent`), "invented");
+		await clean();
+	});
+
+	it("shows the schema's words where the backend has no help text", async () => {
+		backend.help = undefined;
+		const { browser } = await open({ viewport: WIDE });
+		await browser.click("[data-tile=parameters] [data-param='registration.star_topk'] button");
+		await says("[data-help]", "The backend has no help text for this one.");
+		await says("[data-help]", "An invented number of stars.");
+	});
+
+	it("shows what a save changes before it saves, and says what it counts for", async () => {
+		const { browser } = await open({ role: "admin", viewport: WIDE });
+		await fill(`[data-tile=parameters] [data-field="registration.star_topk"]`, "120");
+		await says("[data-tile=parameters]", "1 change");
+		await browser.click("[data-to-save]");
+		await browser.click("[data-review]");
+		await says("[data-looked=ready] [data-change='registration.star_topk']", "80 → 120");
+		await says("[data-save-panel]", "for the next run, also one started from tile_compile's own page");
+		assert.equal(backend.config, CONFIG);
+		await shot("desk-review");
+		await browser.click("[data-save]");
+		await says("[data-saved=saved]", "Saved.");
+		assert.equal(backend.config, CONFIG.replace("star_topk: 80 ", "star_topk: 120 "));
+		await clean();
+	});
+
+	it("shows both versions when someone else saved, and goes on with the values chosen", async () => {
+		const { browser } = await open({ role: "admin", viewport: WIDE });
+		await fill(`[data-tile=parameters] [data-field="registration.star_topk"]`, "120");
+		await says("[data-tile=parameters]", "1 change");
+		await fill(`[data-tile=parameters] [data-field="pcc.k_max"]`, "2.4");
+		await says("[data-tile=parameters]", "2 changes");
+		await browser.click("[data-to-save]");
+		backend.config = CONFIG.replace("star_topk: 80", "star_topk: 99").replace("use_dark: false", "use_dark: true");
+		await browser.click("[data-review]");
+		await says("[data-foreign] [data-change='registration.star_topk']", "80 → 99");
+		await says("[data-foreign] [data-change='calibration.use_dark']", "off → on");
+		await shot("desk-foreign");
+		await browser.click("[data-foreign] input[value=theirs]");
+		await browser.click("[data-rebase]");
+		await gone("[data-foreign]");
+		await browser.click("[data-review]");
+		await shows("[data-looked=ready] [data-change='pcc.k_max']");
+		assert.equal(await count("[data-looked] [data-change]"), 1);
+		await clean();
+	});
+
+	it("keeps the machine to an Admin of the Pi, and lets an Editor work on the draft", async () => {
+		const { browser } = await open({ viewport: WIDE });
+		await fill(field("input"), "/made-up/lights");
+		await browser.wait(`${find(field("input"))}.value === "/made-up/lights"`);
+		assert.equal(await count("[data-choose], [data-scan]"), 0);
+		await large("Parameters");
+		await shows("[data-save-who]");
+		assert.equal(await count("[data-review], [data-save]"), 0);
+		await clean();
+	});
+
+	it("chooses a folder, asks before a scan beside a run, and compares the dark by what names and headers say", async () => {
+		backend.runs.unshift({ ...runningRun("night-3"), modified: "2031-01-01T00:00:00Z" });
+		const { browser } = await open({ role: "admin", viewport: WIDE });
+		await shows(field("bge.method"));
+		await browser.click("[data-tile=lights] [data-choose]");
+		await browser.click("[data-folder-picker] li button");
+		await says("[data-folder-picker]", "darks/");
+		await browser.click("[data-folder-picker] li:nth-child(1) button");
+		backend.folders["/made-up/lights"] = [];
+		await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+		if ((await count("[data-folder-picker] [role=alert]")) > 0) {
+			await says("[data-folder-picker]", "Allow it in tile_compile's own page");
+			await browser.click("[data-folder-picker] [data-button], [data-folder-picker] button:not([data-take-folder])");
+			await browser.click("[data-folder-picker] li button");
+			await browser.click("[data-folder-picker] li:nth-child(1) button");
+		}
+		await browser.click("[data-take-folder]");
+		await browser.wait(`${find(field("input"))}.value === "/made-up/lights"`);
+		await browser.click("[data-scan]");
+		await shows("[data-scan-beside]");
+		assert.deepEqual(backend.posts, []);
+		await browser.click("[data-scan-beside]");
+		await browser.wait(`${find("[data-tile=lights]")}.textContent.includes("reading the files")`);
+		backend.jobs.set("job_1", { type: "scan", state: "ok", data: { result: scanResult("/made-up/lights") } });
+		await says("[data-scan-result]", "5 s");
+		await says("[data-tile=parameters] [data-suggest=fewFrames]", "Only 40 frames");
+
+		await browser.click(`[data-tile=calibration] [data-field="calibration.use_dark"]`);
+		await says("[data-tile=calibration]", "without a source");
+		await pick(`[data-tile=calibration] [data-field="calibration.dark_use_master"]`, "true");
+		await fill(
+			`[data-tile=calibration] [data-field="calibration.dark_master"]`,
+			"/made-up/darks/dark_exp_5.0_gain_80.fits",
+		);
+		await says("[data-dark-match]", "Exposure matches the lights");
+		await says("[data-dark-match]", "Gain differs from the lights");
+		await says("[data-dark-match]", "Sensor temperature: the lights don't tell");
+		await browser.click("[data-suggest=dark_scale] button");
+		await browser.wait(`${find(`[data-tile=calibration] [data-field="calibration.dark_scale"]`)}.checked`);
+		await says("[data-tile=parameters]", "4 changes");
+		await shot("desk-work");
+		await browser.click("[data-wire=headers] text");
+		await says("[data-told]", "40 frames, 5 s, Gain 60, RGGB");
+		await clean();
+	});
+
+	it("shows where the situations chosen contradict each other instead of picking one", async () => {
+		const { browser } = await open({ viewport: WIDE });
+		await browser.click("[data-situation=altaz]");
+		await says("[data-tile=parameters]", "2 changes");
+		await browser.click("[data-situation=wideField]");
+		await says("[data-conflict='registration.star_topk']", "180");
+		await says("[data-conflict='registration.star_topk']", "300");
+		await browser.click("[data-conflict='registration.star_topk'] button:nth-of-type(2)");
+		await browser.wait(`${find(`[data-tile=parameters] [data-field="registration.star_topk"]`)}.value === "300"`);
+		await clean();
+	});
+
+	it("shows one person what the other just changed", async () => {
+		const { browser } = await open({ viewport: WIDE });
+		await shows(field("bge.method"));
+		const things = await thingsStore(page!.server.host, context);
+		const thing = decodeURIComponent(
+			await browser.evaluate<string>("location.pathname.split('/t/')[1].split('/')[0]"),
+		);
+		await page!.server.host.root(
+			async (ctx) => {
+				const ref = await ctx.get(TableKind.contract, { workspace: things.pi, thing: thing as TableId });
+				await until(ref.config!, ({ state }) => state === "ready", within("the config", ctx));
+				await ref.editParams!({ changes: [{ path: "bge.method", typed: "classic" }], from: "hand" }, ctx);
+			},
+			context,
+			{ principal: await person(page!.server, { name: "Ben", in: [things.pi], role: "editor" }, context) },
+		);
+		await browser.wait(`${find(`[data-tile=parameters] [data-field="bge.method"]`)}.value === '"classic"'`);
+	});
+});
+
 describe("the table on a phone", { skip: BROWSER_SKIP }, () => {
 	it("draws a tile without content as valid HTML: no paragraph in a button", async () => {
 		backend.runs = [];
@@ -365,7 +570,7 @@ describe("the table on a phone", { skip: BROWSER_SKIP }, () => {
 		await says("[data-tile-compile]", "2.75 px");
 		await gone("[data-stage]");
 		await shot("phone");
-		for (const n of [1, 2, 3]) {
+		for (const n of [1, 2, 3, 4, 5, 6]) {
 			await browser.click(`[data-tile-compile] button:nth-of-type(${n}):has(b)`);
 			await shows("[data-large]");
 			await shot(`phone-${n}`);

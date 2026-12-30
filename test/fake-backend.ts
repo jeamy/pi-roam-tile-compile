@@ -2,6 +2,7 @@
 // away and come back on its port, and it writes down every request.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
+import { CONFIG, DEFAULTS, HELP, PRESET, SCHEMA, sha } from "./fake-config.ts";
 
 export type FakePhase = { phase: string; status: string; pct: number; duration_s?: number };
 export type FakeRun = {
@@ -153,7 +154,31 @@ const PNG = Buffer.from(
 export const USUAL = Symbol("usual");
 type Answer = (request: IncomingMessage, response: ServerResponse) => unknown;
 
+export type FakeJob = { type: string; state: string; data: object; error?: string };
+
 export class FakeBackend {
+	/** The config file's text, and what is made of a save: carried out, refused, or carried out without an answer. */
+	config = CONFIG;
+	onSave: "save" | "refuse" | "vanish" | "lose" = "save";
+	schema: unknown = SCHEMA;
+	help: object | undefined = HELP;
+	/** What the check says of any text. */
+	check: { ok: boolean; errors: unknown[]; warnings: unknown[]; path_issues: unknown[] } = {
+		ok: true,
+		errors: [],
+		warnings: [],
+		path_issues: [],
+	};
+	readonly jobs = new Map<string, FakeJob>();
+	/** Every POST with its body. */
+	readonly posts: { path: string; body: Record<string, unknown> }[] = [];
+	folders: Record<string, { name: string; type: "dir" | "file" }[]> = {
+		"/made-up": [
+			{ name: "lights", type: "dir" },
+			{ name: "darks", type: "dir" },
+		],
+		"/made-up/darks": [{ name: "dark_exp_5.0_gain_60.fits", type: "file" }],
+	};
 	runs: FakeRun[] = [];
 	/** Every request as `GET /path?query`, `WS /path` for a WebSocket. */
 	readonly asked: string[] = [];
@@ -208,6 +233,63 @@ export class FakeBackend {
 		this.#server = undefined;
 	}
 
+	/** The config, folders and jobs, as far as a GET asks for them. */
+	#desk({ pathname, searchParams }: URL): { value: unknown; code?: number } | undefined {
+		const path = searchParams.get("path");
+		if (pathname === "/api/config/schema") return { value: this.schema };
+		if (pathname === "/api/config/defaults") return { value: DEFAULTS };
+		if (pathname === "/api/config/current") {
+			const config = path === null ? this.config : path === "/made-up/presets/wide.yaml" ? PRESET : undefined;
+			if (config === undefined) return { value: { error: true, code: "PATH_NOT_ALLOWED" }, code: 403 };
+			return { value: { config, source: path ?? "/made-up/config.yaml", source_sha256: sha(config) } };
+		}
+		if (pathname === "/api/config/presets") {
+			return { value: { items: [{ name: "wide.yaml", path: "/made-up/presets/wide.yaml", is_dir: false }] } };
+		}
+		if (pathname.startsWith("/ui/i18n/"))
+			return this.help === undefined ? { value: {}, code: 404 } : { value: this.help };
+		if (pathname === "/api/fs/roots") return { value: { items: ["/made-up"] } };
+		if (pathname === "/api/fs/list") {
+			const items = this.folders[path ?? ""];
+			if (items === undefined) return { value: { error: true, code: "PATH_NOT_ALLOWED" }, code: 403 };
+			const shown = items.filter(({ type }) => type === "dir" || searchParams.has("include_files"));
+			const parent = path === "/made-up" ? "/" : "/made-up";
+			const listed = shown.map(({ name, type }) => ({ name, type, path: `${path}/${name}` }));
+			return { value: { path, parent, parent_allowed: path !== "/made-up", items: listed } };
+		}
+		const job = /^\/api\/jobs\/(.+)$/.exec(pathname)?.[1];
+		if (job === undefined) return undefined;
+		const found = this.jobs.get(job);
+		return found === undefined ? { value: { code: "NOT_FOUND" }, code: 404 } : { value: { job_id: job, ...found } };
+	}
+
+	#post(
+		path: string,
+		body: Record<string, unknown>,
+		json: (value: unknown, code?: number) => unknown,
+		response: ServerResponse,
+	): unknown {
+		if (path === "/api/config/validate") return json(this.check);
+		if (path === "/api/config/save") {
+			if (this.onSave === "lose") return response.destroy();
+			if (this.onSave === "refuse")
+				return json({ error: true, code: "PATH_NOT_ALLOWED", message: "invented no" }, 403);
+			if (body.expected_source_sha256 !== sha(this.config)) {
+				return json({ error: true, code: "CONFIG_SOURCE_CHANGED", message: "config changed" }, 409);
+			}
+			this.config = String(body.yaml);
+			if (this.onSave === "vanish") return response.destroy();
+			return json({ saved: true, path: "/made-up/config.yaml", source_sha256: sha(this.config) });
+		}
+		if (path === "/api/scan") {
+			const id = `job_${this.jobs.size + 1}`;
+			const input = body.input_dir;
+			this.jobs.set(id, { type: "scan", state: "running", data: { input_path: input } });
+			return json({ job_id: id, state: "running" });
+		}
+		return json({ error: "no such call" }, 404);
+	}
+
 	/** Tells everyone following a run how `run` stands now. */
 	tell(run: FakeRun): void {
 		for (const socket of this.#sockets?.clients ?? [])
@@ -228,7 +310,7 @@ export class FakeBackend {
 		return same.find((run) => run.dir === dir) ?? same[0];
 	}
 
-	#answer(request: IncomingMessage, response: ServerResponse): unknown {
+	async #answer(request: IncomingMessage, response: ServerResponse): Promise<unknown> {
 		this.asked.push(`${request.method} ${request.url}`);
 		const url = new URL(request.url!, "http://x");
 		const json = (value: unknown, code = 200) => {
@@ -238,6 +320,15 @@ export class FakeBackend {
 		for (const [end, answer] of this.instead) {
 			if (url.pathname.endsWith(end) && answer(request, response) !== USUAL) return;
 		}
+		if (request.method === "POST") {
+			const chunks: Buffer[] = [];
+			for await (const chunk of request) chunks.push(chunk as Buffer);
+			const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
+			this.posts.push({ path: url.pathname, body });
+			return this.#post(url.pathname, body, json, response);
+		}
+		const other = this.#desk(url);
+		if (other !== undefined) return json(other.value, other.code);
 		if (url.pathname === "/api/runs") {
 			const items = this.runs.map(({ id, dir, status, listed = status, modified }) => ({
 				run_id: id,
@@ -283,3 +374,20 @@ const status = (run: FakeRun) =>
 			events: run.events.slice(-200),
 		},
 	});
+
+/** What a scan of 40 made-up lights answers; `frame`: what each file's header says besides. */
+export function scanResult(input: string, frame: object = { exposure_seconds: 5, gain: 60 }) {
+	const frames = Array.from({ length: 40 }, (_, at) => ({ file_name: `light_5s_${at}.fits`, ...frame }));
+	return {
+		ok: true,
+		input_path: input,
+		frames_detected: 40,
+		image_width: 1000,
+		image_height: 500,
+		color_mode: "OSC",
+		bayer_pattern: "RGGB",
+		frames,
+		errors: [],
+		warnings: [],
+	};
+}

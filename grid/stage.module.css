@@ -4,7 +4,18 @@
 	display: flex;
 	flex: 1;
 	min-block-size: 0;
-	--carries-run: var(--semantic-color-text-positive);
+}
+
+.frame [data-carries="run"] {
+	--carries: var(--semantic-color-text-positive);
+}
+
+.frame [data-carries="config"] {
+	--carries: var(--semantic-color-text-warning);
+}
+
+.frame [data-carries="frames"] {
+	--carries: var(--semantic-color-text-information);
 }
 
 .stage {
@@ -109,7 +120,7 @@
 	inset-block-start: 14px;
 	inline-size: 12px;
 	block-size: 12px;
-	border: 2.5px solid var(--carries-run);
+	border: 2.5px solid var(--carries);
 	border-radius: 50%;
 	background: var(--semantic-color-background-canvas);
 }
@@ -132,7 +143,7 @@
 }
 
 .wires g {
-	color: var(--carries-run);
+	color: var(--carries);
 	cursor: pointer;
 	outline: none;
 }
@@ -290,7 +301,7 @@
 	block-size: 3px;
 	margin-inline-end: 6px;
 	border-radius: 2px;
-	background: var(--carries-run);
+	background: var(--carries);
 	vertical-align: middle;
 }
 

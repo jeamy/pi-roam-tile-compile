@@ -1,0 +1,357 @@
+// The desk as an object of the server: the config and its draft, the scan of the lights, and the ways to the backend for
+// them. Who may ask for what is `server.ts`'s to say.
+import { type Context, type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { defaultAddress } from "./backend/address.ts";
+import { type Preset, readCurrent, readHelp } from "./backend/config.ts";
+import { BackendFailure, isAway } from "./backend/failure.ts";
+import { readConfig } from "./backend/http.ts";
+import { readFolder, readScan, startScan } from "./backend/scan.ts";
+import {
+	afterSave,
+	basisOf,
+	cleared,
+	DraftRefusal,
+	edited,
+	foreignChanges,
+	type Ground,
+	rebased,
+	type StoredDraft,
+	withSituation,
+	withValues,
+} from "./config/draft.ts";
+import { scanned } from "./config/lights.ts";
+import { configValues } from "./config/yaml.ts";
+import { ConfigWatch, type Known, NOTHING_KNOWN } from "./config-watch.ts";
+import { type Config, type HelpText, type Monitor, type RunRef, sameRun } from "./contract.ts";
+import { messages } from "./messages.ts";
+import {
+	AddressValue,
+	DraftValue,
+	type KeptDraft,
+	LightsValue,
+	ScanValue,
+	TableDesk,
+	TableFeed,
+} from "./own.server.ts";
+import { reviewDraft, saveDraft } from "./save.ts";
+import { sleep } from "./sleep.ts";
+
+const LINGER_MS = 10_000;
+const SCAN_MS = 1500;
+const HELP_MS = 10 * 60_000;
+
+type RunConfig = Config["run"];
+
+export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(
+		TableDesk,
+		({ table }, self) => {
+			const address = AddressValue.at(self, table);
+			const draft = DraftValue.at(self, table);
+			const lights = LightsValue.at(self, table);
+			const scan = ScanValue.at(self, table);
+			const feed = self.get(TableFeed, { table });
+			const known = self.writable<Known>(NOTHING_KNOWN);
+			const runConfig = self.writable<RunConfig>(null);
+			const addressNow = () => address.value.value || defaultAddress();
+			const watch = self.open(
+				async () => {
+					const opened = new ConfigWatch((now) => known.set(now));
+					opened.setAddress(addressNow());
+					return opened;
+				},
+				(opened) => opened.stop(),
+			);
+			self.on(address.value, () => watch.value.setAddress(addressNow()));
+
+			let wakeScan: () => void = () => {};
+			self.on(scan.value, () => wakeScan());
+			self.onLive(async (ctx) => {
+				const signal = ctx.abortSignal ?? new AbortController().signal;
+				await Promise.all([followScan(ctx, signal), followRunConfig(signal)]);
+			});
+
+			/** Asks after the table's scan while it goes on; the job is kept, so a restart of the Pi loses nothing. */
+			async function followScan(ctx: Ctx<PiRoamPrincipal>, signal: AbortSignal) {
+				while (!signal.aborted) {
+					const { job, scan: now } = scan.value.value;
+					const at = addressNow();
+					if (now.state === "running" && job !== "" && at !== undefined) {
+						// Away, it is asked again: the scan goes on without us.
+						const found = await readScan(at, job, signal).catch(() => undefined);
+						if (signal.aborted) return;
+						if (found !== undefined && found.kind !== "running") {
+							await scan.update((stored) => {
+								if (stored.job !== job) return stored; // another one was begun meanwhile
+								const message = found.kind === "failed" ? found.message : "";
+								const result = found.kind === "done" ? found.result : null;
+								return { job: "", scan: { ...stored.scan, state: found.kind, message, result } };
+							}, ctx);
+						}
+					}
+					await sleep(now.state === "running" ? SCAN_MS : 60_000, signal, (wake) => {
+						wakeScan = wake;
+					});
+				}
+			}
+
+			let starting = false;
+			async function beginScan(at: string, what: Parameters<typeof startScan>[1], ctx: Ctx<PiRoamPrincipal>) {
+				const begun = {
+					folders: [...what.folders],
+					startedAt: new Date().toISOString(),
+					message: "",
+					result: null,
+				};
+				// Said before it is asked: should the Pi stop now, nobody takes the last scan for this one.
+				await scan.update(() => ({ job: "", scan: { ...begun, state: "unclear" } }), ctx);
+				try {
+					const job = await startScan(at, what, AbortSignal.timeout(30_000));
+					await scan.update(() => ({ job, scan: { ...begun, state: "running" } }), ctx);
+				} catch (error) {
+					const refused = error instanceof BackendFailure ? error.answer : undefined;
+					// Without an answer it may have begun: it isn't sent again.
+					if (refused === undefined) return;
+					const message = refused.words || refused.code || String(refused.status);
+					await scan.update(() => ({ job: "", scan: { ...begun, state: "failed", message } }), ctx);
+				}
+			}
+
+			/** Reads the config of the run the table shows, once per run and again until it answered. */
+			async function followRunConfig(signal: AbortSignal) {
+				let read: RunRef | null = null;
+				while (!signal.aborted) {
+					const monitor: Monitor | null = feed.monitor.value;
+					const at = addressNow();
+					if (monitor === null || at === undefined) {
+						read = null;
+						if (runConfig.value !== null) runConfig.set(null);
+					} else if (!sameRun(read, monitor.run)) {
+						const { id, dir, name } = monitor.run;
+						const yaml = await readConfig(at, { id, dir }, signal).catch((error) =>
+							isAway(error) ? undefined : "",
+						);
+						if (signal.aborted) return;
+						if (yaml !== undefined) {
+							read = { id, dir };
+							const values = configValues(yaml);
+							runConfig.set(
+								values === undefined || values.size === 0
+									? null
+									: { run: { id, dir }, name, values: Object.fromEntries(values) },
+							);
+						}
+					}
+					await sleep(2000, signal);
+				}
+			}
+
+			/** What the draft is worked on with; refuses while the backend's config was never read. */
+			const ground = (): Ground => {
+				const { ground } = known.value;
+				if (ground !== undefined) return ground;
+				throw invalid("args", "tile-compile: the backend's config has not been read yet", {
+					message: messages.message("configNotRead"),
+				});
+			};
+			const reachable = (): string => {
+				const at = addressNow();
+				if (at !== undefined) return at;
+				throw invalid("args", "tile-compile: there is no backend to ask", {
+					message: messages.message("noBackend"),
+				});
+			};
+			/** Changes the stored draft by its rules, a refused value in words for the person. */
+			const change = async (by: (now: StoredDraft) => StoredDraft, ctx: Parameters<typeof draft.update>[1]) => {
+				try {
+					await draft.update((now) => stored(by(now)), ctx);
+				} catch (error) {
+					throw inWords(error);
+				}
+				return null;
+			};
+			const help = new Map<string, { readonly at: number; readonly texts: Promise<Record<string, HelpText>> }>();
+			// One save at a time: a second press waits, and finds the draft saved.
+			let saving: Promise<unknown> = Promise.resolve();
+			const within = (ctx: Context) => ctx.abortSignal ?? AbortSignal.timeout(180_000);
+
+			return {
+				config: self.derive([known, draft.value, runConfig], ([now, kept, run]) => configOf(now, kept, run)),
+				draft: self.derive([draft.value], ([{ rev, edits, situations }]) => ({ rev, edits, situations })),
+				scan: self.derive([scan.value], ([{ scan }]) => scan),
+				askAgain: async () => {
+					watch.value.retry();
+					wakeScan();
+					return null;
+				},
+				catalog: async () => {
+					const { ground } = known.value;
+					return { stamp: ground?.stamp ?? "", params: [...(ground?.list ?? [])] };
+				},
+				help: async ({ language }) => {
+					const at = addressNow();
+					if (at === undefined) return {};
+					const key = `${language} ${at}`;
+					const kept = help.get(key);
+					if (kept !== undefined && Date.now() - kept.at < HELP_MS) return kept.texts;
+					// Not the caller's signal: others may wait for the same read.
+					const texts = readHelp(at, language, AbortSignal.timeout(30_000)).catch(() => {
+						help.delete(key);
+						return {};
+					});
+					help.set(key, { at: Date.now(), texts });
+					return texts;
+				},
+				editParams: ({ changes, from }, ctx) => {
+					const on = ground();
+					return change((now) => edited(now, on, changes, from), ctx);
+				},
+				clearDraft: (ctx) => {
+					const { current } = ground();
+					return change((now) => cleared(now, current), ctx);
+				},
+				setSituation: ({ situation, on: chosen }, ctx) => {
+					const on = ground();
+					return change((now) => withSituation(now, on, situation, chosen), ctx);
+				},
+				loadValues: async ({ preset }, ctx) => {
+					const on = ground();
+					const yaml = await valuesToLoad(
+						preset,
+						reachable(),
+						known.value.presets,
+						feed.monitor.value,
+						within(ctx),
+					);
+					let loaded: ReturnType<typeof withValues>;
+					await change((now) => {
+						loaded = withValues(now, on, yaml, preset === null ? "run" : "preset");
+						return loaded?.draft ?? now;
+					}, ctx);
+					if (loaded === undefined) throw notRead();
+					return { changed: loaded.changed, unknown: loaded.unknown };
+				},
+				rebase: ({ theirs }, ctx) => {
+					const on = ground();
+					return change((now) => rebased(now, on, theirs), ctx);
+				},
+				browse: async ({ path, files }, ctx) => {
+					try {
+						return await readFolder(reachable(), path, files, within(ctx));
+					} catch (error) {
+						if (!(error instanceof BackendFailure)) throw error;
+						return { kind: "failed", path: path ?? "", parent: null, items: [] };
+					}
+				},
+				scanLights: async ({ besideRun }, ctx) => {
+					const at = reachable();
+					if (!besideRun && feed.runs.value.some(({ status }) => status === "running")) {
+						throw invalid("args", "tile-compile: a run goes on; a scan beside it slows both", {
+							message: messages.message("runGoesOn"),
+						});
+					}
+					if (starting || scan.value.value.scan.state === "running") {
+						throw invalid("args", "tile-compile: a scan goes on", { message: messages.message("scanGoesOn") });
+					}
+					const { input, filters, object, framesMin } = lights.value.value;
+					const folders = scanned(input, filters, modeOf(known.value, draft.value.value));
+					if (folders.length === 0) {
+						throw invalid("args", "tile-compile: no folder to scan", { message: messages.message("noInput") });
+					}
+					starting = true;
+					try {
+						await beginScan(at, { folders, object, framesMin }, ctx);
+					} finally {
+						starting = false;
+					}
+					return null;
+				},
+				review: (ctx) => reviewDraft(reachable(), watch.value, () => draft.value.value, within(ctx)),
+				saveConfig: ({ rev }, ctx) => {
+					const at = reachable();
+					const save = saving.then(() =>
+						saveDraft(
+							at,
+							watch.value,
+							() => draft.value.value,
+							rev,
+							(written, basis) => draft.update((now) => stored(afterSave(now, written, basis)), ctx),
+							// Once begun it is seen through, whoever asked for it.
+							AbortSignal.timeout(240_000),
+						),
+					);
+					saving = save.catch(() => {});
+					return save;
+				},
+			};
+		},
+		{ linger: LINGER_MS },
+	);
+}
+
+/** Cast: the rules hand out read-only values, the store's type has none; it takes them as they are. */
+const stored = (draft: StoredDraft) => draft as KeptDraft;
+
+const notRead = () =>
+	invalid("args", "tile-compile: these values could not be read", { message: messages.message("valuesNotRead") });
+
+function inWords(error: unknown): unknown {
+	if (!(error instanceof DraftRefusal)) return error;
+	const { path, why } = error;
+	const allowed = "allowed" in why ? why.allowed : "";
+	return invalid("args", error.message, { message: messages.message("valueRefused", path, why.kind, allowed) });
+}
+
+/** The YAML of a preset the backend listed, or of the shown run. */
+async function valuesToLoad(
+	preset: string | null,
+	address: string,
+	presets: readonly Preset[],
+	monitor: Monitor | null,
+	signal: AbortSignal,
+): Promise<string> {
+	try {
+		if (preset === null) {
+			if (monitor === null) throw notRead();
+			return await readConfig(address, { id: monitor.run.id, dir: monitor.run.dir }, signal);
+		}
+		// By its name alone: the backend reads any file it is given the path of.
+		const listed = presets.find(({ name }) => name === preset);
+		if (listed === undefined) throw notRead();
+		return (await readCurrent(address, signal, listed.path)).yaml;
+	} catch (error) {
+		throw error instanceof BackendFailure ? notRead() : error;
+	}
+}
+
+function modeOf({ ground }: Known, draft: StoredDraft): string {
+	const path = "data.color_mode";
+	const param = ground?.params.get(path);
+	if (ground === undefined || param === undefined) return "";
+	const json =
+		draft.edits[path]?.json ?? configValues(basisOf(draft, ground.current).yaml)?.get(path) ?? param.fallback;
+	return String(JSON.parse(json));
+}
+
+function configOf(known: Known, draft: StoredDraft, run: RunConfig): Config {
+	const { state, problem, ground, presets } = known;
+	const names = presets.map(({ name }) => name);
+	if (ground === undefined) {
+		return { state, problem, source: "", stamp: "", values: {}, unknown: [], foreign: null, presets: names, run };
+	}
+	const foreign = foreignChanges(draft, ground.current);
+	const values = configValues(basisOf(draft, ground.current).yaml);
+	const mine = [...(values ?? [])];
+	return {
+		// A file that is no config can't be edited value by value.
+		state: values === undefined ? "failed" : state,
+		problem: values === undefined && problem === "none" ? "badAnswer" : problem,
+		source: ground.current.source,
+		stamp: ground.stamp,
+		values: Object.fromEntries(mine.filter(([path]) => ground.params.has(path))),
+		unknown: mine.flatMap(([path]) => (ground.params.has(path) ? [] : [path])),
+		foreign: foreign.length === 0 ? null : foreign,
+		presets: names,
+		run,
+	};
+}

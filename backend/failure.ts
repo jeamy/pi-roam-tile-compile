@@ -3,9 +3,12 @@ import type { Problem } from "../contract.ts";
 /** Why the backend's answer can't be used, as the table shows it. */
 export class BackendFailure extends Error {
 	readonly problem: Exclude<Problem, "none">;
-	constructor(problem: Exclude<Problem, "none">, message: string) {
+	/** What a backend that refused said: its HTTP status, its code (`CONFIG_SOURCE_CHANGED`) and its words. */
+	readonly answer: { readonly status: number; readonly code: string; readonly words: string } | undefined;
+	constructor(problem: Exclude<Problem, "none">, message: string, answer?: BackendFailure["answer"]) {
 		super(`tile-compile: ${message}`);
 		this.problem = problem;
+		this.answer = answer;
 	}
 }
 

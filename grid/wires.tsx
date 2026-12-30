@@ -12,6 +12,8 @@ export type Link = {
 	readonly id: string;
 	readonly from: TileName;
 	readonly to: TileName;
+	/** What it carries: its colour. */
+	readonly carries: "frames" | "config" | "run";
 	/** The names of its two tiles, `A → B`. */
 	readonly title: string;
 	readonly label: string;
@@ -61,6 +63,7 @@ export function Wires(props: {
 						<g
 							aria-expanded={open?.id === link.id}
 							aria-label={`${link.label}: ${link.title}`}
+							data-carries={link.carries}
 							data-idle={link.idle ? "" : undefined}
 							data-open={open?.id === link.id ? "" : undefined}
 							data-still=""

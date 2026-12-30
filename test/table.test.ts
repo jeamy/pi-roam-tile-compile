@@ -76,5 +76,5 @@ it("reads a tile's piece of the address and no other", () => {
 	assert.equal(TableRoute.parse([])?.value, "table");
 	assert.equal(TableRoute.parse(["monitor"])?.value, "monitor");
 	assert.equal(TableRoute.parse(["monitor", "x"]), undefined);
-	assert.equal(TableRoute.parse(["lights"]), undefined);
+	assert.equal(TableRoute.parse(["elsewhere"]), undefined);
 });

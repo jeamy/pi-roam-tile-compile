@@ -1,14 +1,59 @@
 // The canvas's geometry, without a page: where tiles start, where the wires between them run, and the camera.
-import type { Layout, TileName } from "../contract.ts";
+import type { Layout, Place, TileName } from "../contract.ts";
 
-export const TILE_NAMES: readonly TileName[] = ["monitor", "runs", "statistics"];
-export const TILE_WIDTH: Readonly<Record<TileName, number>> = { monitor: 390, runs: 390, statistics: 430 };
-
-export const START_LAYOUT: Layout = {
-	monitor: { x: 0, y: 0, folded: false },
-	runs: { x: 0, y: 620, folded: false },
-	statistics: { x: 510, y: 160, folded: false },
+export const TILE_NAMES: readonly TileName[] = ["lights", "calibration", "parameters", "monitor", "statistics", "runs"];
+export const TILE_WIDTH: Readonly<Record<TileName, number>> = {
+	lights: 350,
+	calibration: 350,
+	parameters: 400,
+	monitor: 390,
+	runs: 390,
+	statistics: 430,
 };
+
+const at = (x: number, y: number): Place => ({ x, y, folded: false });
+export const START_LAYOUT: Layout = {
+	lights: at(0, 0),
+	calibration: at(0, 640),
+	parameters: at(470, 0),
+	monitor: at(990, 0),
+	runs: at(990, 640),
+	statistics: at(1500, 160),
+};
+
+/** Where the first version put its tiles. */
+const FIRST_LAYOUT: Readonly<Record<string, Place>> = {
+	monitor: at(0, 0),
+	runs: at(0, 620),
+	statistics: at(510, 160),
+};
+const isPlace = (value: unknown): value is Place => {
+	const { x, y, folded } = (typeof value === "object" && value !== null ? value : {}) as Partial<Place>;
+	return Number.isInteger(x) && Number.isInteger(y) && typeof folded === "boolean";
+};
+
+/**
+ * A layout stored by the first version with the tiles that came since. One nobody arranged gets the new start; in an
+ * arranged one the old tiles stay where they are and the new ones stand to their left.
+ */
+export function layoutOf(old: unknown): Layout {
+	const stored = (typeof old === "object" && old !== null ? old : {}) as Readonly<Record<string, unknown>>;
+	const kept = Object.keys(FIRST_LAYOUT).filter((name) => isPlace(stored[name]));
+	const places = Object.fromEntries(kept.map((name) => [name, stored[name] as Place]));
+	const untouched = kept.every((name) => JSON.stringify(places[name]) === JSON.stringify(FIRST_LAYOUT[name]));
+	if (kept.length === 0 || untouched) return START_LAYOUT;
+	const left = Math.min(...kept.map((name) => places[name]!.x));
+	const top = Math.min(...kept.map((name) => places[name]!.y));
+	const beside = ({ x, y }: Place): Place => at(snap(left - 990 + x), snap(top + y));
+	const { lights, calibration, parameters } = START_LAYOUT;
+	return {
+		...START_LAYOUT,
+		...places,
+		lights: beside(lights),
+		calibration: beside(calibration),
+		parameters: beside(parameters),
+	};
+}
 
 /** The steps a tile moves in. */
 export const STEP = 10;

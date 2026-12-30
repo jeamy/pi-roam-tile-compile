@@ -36,6 +36,8 @@ export type Arranging = {
 	readonly error: string;
 };
 
+const KINDS = { frames: "kindFrames", config: "kindConfig", run: "kindRun" } as const;
+
 type Spot = { readonly x: number; readonly y: number };
 type Sizes = Readonly<Partial<Record<TileName, { readonly width: number; readonly height: number }>>>;
 type Drag = { readonly from: Spot; readonly at: Spot; readonly tile: TileName | undefined };
@@ -73,7 +75,8 @@ export function Stage(props: {
 			const { x, y } = moved[name] ?? layout[name];
 			return { x, y, width: TILE_WIDTH[name], height: sizes[name]?.height ?? 0 };
 		};
-		return { monitor: boxOf("monitor"), runs: boxOf("runs"), statistics: boxOf("statistics") };
+		// Cast: `TILE_NAMES` has the name of every tile.
+		return Object.fromEntries(TILE_NAMES.map((name) => [name, boxOf(name)])) as Record<TileName, Box>;
 	}, [layout, moved, sizes]);
 	const measured = TILE_NAMES.every((name) => sizes[name] !== undefined) && size.width > 0;
 	const camera = kept ?? fit(Object.values(boxes), size);
@@ -203,6 +206,7 @@ export function Stage(props: {
 							onOpen={onOpen}
 							onPut={(spot) => put(name, spot)}
 							onSettle={(spot) => void settle(name, spot)}
+							ports={portsOf(name, links)}
 							spot={boxes[name]}
 							tile={tiles[name]}
 						/>
@@ -230,10 +234,12 @@ export function Stage(props: {
 				)}
 			</div>
 			<ul aria-label={t("legend")} className={styles.legend}>
-				<li>
-					<i aria-hidden="true" data-carries="run" />
-					{t("kindRun")}
-				</li>
+				{(["frames", "config", "run"] as const).map((kind) => (
+					<li data-carries={kind} key={kind}>
+						<i aria-hidden="true" />
+						{t(KINDS[kind])}
+					</li>
+				))}
 			</ul>
 			{arranging !== undefined && arranging.error !== "" && (
 				<div className={styles.error}>
@@ -244,9 +250,22 @@ export function Stage(props: {
 	);
 }
 
+type Port = { readonly side: "in" | "out"; readonly carries: Link["carries"] };
+
+/** Where wires end at a tile, in the colour of the first one there. */
+function portsOf(name: TileName, links: readonly Link[]): Port[] {
+	const into = links.find(({ to }) => to === name);
+	const out = links.find(({ from }) => from === name);
+	return [
+		...(into === undefined ? [] : [{ side: "in" as const, carries: into.carries }]),
+		...(out === undefined ? [] : [{ side: "out" as const, carries: out.carries }]),
+	];
+}
+
 function TileFrame(props: {
 	readonly name: TileName;
 	readonly tile: Tile;
+	readonly ports: readonly Port[];
 	readonly spot: Spot;
 	readonly folded: boolean;
 	readonly arranging: Arranging | undefined;
@@ -254,7 +273,7 @@ function TileFrame(props: {
 	readonly onPut: (spot: Spot) => void;
 	readonly onSettle: (spot: Spot) => void;
 }) {
-	const { name, tile, spot, folded, arranging, onOpen, onPut, onSettle } = props;
+	const { name, tile, ports, spot, folded, arranging, onOpen, onPut, onSettle } = props;
 	const t = useWords();
 	const { title, status, glance, body } = tile;
 	// Keys pressed on end in one save, when they are let go.
@@ -312,7 +331,9 @@ function TileFrame(props: {
 				</span>
 			</header>
 			<div className={styles.body}>{folded ? glance : body}</div>
-			<span aria-hidden="true" className={styles.port} data-side={name === "statistics" ? "in" : "out"} />
+			{ports.map(({ side, carries }) => (
+				<span aria-hidden="true" className={styles.port} data-carries={carries} data-side={side} key={side} />
+			))}
 		</article>
 	);
 }

@@ -6,6 +6,7 @@ import { BACKGROUND_CONTEXT as context, memberNames, until } from "@earendil-wor
 import { ids, type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { defaultAddress, readAddress } from "../backend/address.ts";
 import { type TableId, TableKind } from "../contract.ts";
+import { START_LAYOUT } from "../grid/geometry.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import tableServer from "../server.ts";
 import { FakeBackend, finishedRun, runningRun } from "./fake-backend.ts";
@@ -59,15 +60,15 @@ it("lets an Editor arrange and choose, but not set the address", async () => {
 		await until(ref.layout!, ({ runs }) => runs.x === 700 && runs.folded, within("the layout", ctx));
 		assert.deepEqual(ref.layout!.value.monitor, { x: 50, y: 60, folded: false });
 		await ref.tidy!(ctx);
-		await until(ref.layout!, ({ monitor }) => monitor.x === 0, within("the first layout", ctx));
+		await until(ref.layout!, ({ monitor }) => monitor.x === START_LAYOUT.monitor.x, within("the first layout", ctx));
 	});
 });
 
-it("offers no way to start, stop, resume, save or delete", () => {
+it("offers no way to start, stop, resume or delete", () => {
 	const { state, methods, events } = memberNames(TableKind.contract);
 	const members = [...state, ...methods, ...events];
 	assert.ok(members.includes("watchRun"));
-	assert.ok(members.every((name) => !/start|stop|resume|save|delete/i.test(name)));
+	assert.ok(members.every((name) => !/start|stop|resume|delete/i.test(name)));
 });
 
 it("shows a chosen run after a restart too, and takes at most two into the comparison", async () => {
