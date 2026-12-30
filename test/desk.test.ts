@@ -65,7 +65,7 @@ describe("the draft", () => {
 	it("holds the changes alone, each refused that the schema doesn't allow", async () => {
 		await atTable(async (table, ctx) => {
 			const { params } = await table.catalog!(ctx);
-			assert.equal(params.length, 27);
+			assert.equal(params.length, 29);
 			assert.equal(params.find(({ path }) => path === "pcc.k_max")?.fallback, "3.5", "the runner's default");
 			await table.editParams!(hand("registration.star_topk", "120"), ctx);
 			assert.deepEqual(edits(table), { "registration.star_topk": "120" });

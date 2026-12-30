@@ -22,3 +22,22 @@ export function fitsWithin(lights: Range, dark: number, tolerance: number): bool
 /** The exposure's tolerance in seconds: a share of the lights' exposure. */
 export const exposureTolerance = ({ low, high }: Range, percent: number): number =>
 	(Math.abs(low + high) / 2) * (percent / 100);
+
+/**
+ * The parameter by which a run leaves `what` of the darks unchecked, and how it stands; undefined where it checks it.
+ * It picks the fitting darks of a folder by exposure, and by temperature where told to; a master is taken as it is.
+ * Gains it always compares.
+ */
+export function uncheckedBy(
+	what: "exposure" | "gain" | "temperature",
+	valueAt: (path: string) => string | undefined,
+): { readonly path: string; readonly on: boolean } | undefined {
+	if (what === "gain") return undefined;
+	const at = (key: string, on: boolean) => ({ path: `calibration.${key}`, on });
+	const reasons = [
+		at("dark_use_master", true),
+		at("dark_auto_select", false),
+		...(what === "temperature" ? [at("dark_match_use_temp", false)] : []),
+	];
+	return reasons.find(({ path, on }) => valueAt(path) === String(on));
+}

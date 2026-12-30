@@ -47,6 +47,8 @@ export const SCHEMA = {
 				dark_use_master: { type: "boolean", default: false },
 				flat_use_master: { type: "boolean", default: false },
 				dark_scale: { type: "boolean", default: false },
+				dark_auto_select: { type: "boolean", default: true },
+				dark_match_use_temp: { type: "boolean", default: false },
 				dark_match_exposure_tolerance_percent: { type: "number", minimum: 0, default: 5 },
 				dark_match_temp_tolerance_c: { type: "number", minimum: 0, default: 2 },
 			},

@@ -196,7 +196,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 			const before = await place();
 			assert.equal(await browser.evaluate(`${find("[data-tile=parameters] [data-param]")} === null`), true);
 			release();
-			await says("[data-tile=parameters]", "Search 27 parameters");
+			await says("[data-tile=parameters]", "Search 29 parameters");
 			await says("[data-tile=monitor]", "differ from this run");
 			await says("[data-tile=statistics]", "FWHM per frame");
 			assert.deepEqual(await place(), before);
@@ -207,7 +207,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		const { browser } = await open();
 		await browser.wait("document.querySelectorAll('[data-run]').length === 2");
 		// Tiles that fill up move the ones below: a click aimed before that would miss.
-		await says("[data-tile=parameters]", "Search 27 parameters");
+		await says("[data-tile=parameters]", "Search 29 parameters");
 		await says("[data-tile=monitor]", "differ from this run");
 		await says("[data-tile=statistics]", "FWHM per frame");
 		await browser.click("[data-run=night-1] input");
@@ -456,7 +456,7 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 			await gone("[data-show-hidden]");
 			drawn += await count("[data-param-list] [data-param]");
 		}
-		assert.equal(drawn, 27);
+		assert.equal(drawn, 29);
 		await browser.click("[data-group=groupKey]");
 		await browser.type("[data-search]", "long invented");
 		await browser.wait("document.querySelectorAll('[data-param-list] [data-param]').length === 1");
@@ -595,6 +595,28 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await fill(field("calibration.dark_master"), "/made-up/darks/dark_exp_5.1_temp_-20.fits");
 		await says("[data-dark-match]", "Sensor temperature: outside tolerance");
 		await shows("[data-suggest=dark_scale]");
+		await clean();
+	});
+
+	it("says which comparisons with the dark the run itself doesn't make", async () => {
+		backend.config = CONFIG.replace("use_dark: false", "use_dark: true").replace(
+			'dark_master: ""',
+			"darks_dir: /made-up/dark_exp_5.0_gain_60_temp_-10",
+		);
+		const { browser } = await open({ role: "admin", viewport: WIDE });
+		await fill(field("input"), "/made-up/lights");
+		await browser.wait(`${find("[data-scan]")}?.disabled === false`);
+		await browser.click("[data-scan]");
+		await browser.wait(`${find("[data-tile=lights]")}.textContent.includes("reading the files")`);
+		const result = scanResult("/made-up/lights", { exposure_seconds: 5, temperature_c: -10 });
+		backend.jobs.set("job_1", { type: "scan", state: "ok", data: { result } });
+		await says("[data-match=temperature]", "Not checked by the run (calibration.dark_match_use_temp: off).");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-unchecked]').length"), 1);
+		await pick(field("calibration.dark_use_master"), "true");
+		await fill(field("calibration.dark_master"), "/made-up/dark_exp_5.0_gain_60_temp_-10.fits");
+		await says("[data-match=exposure]", "Not checked by the run (calibration.dark_use_master: on).");
+		await says("[data-match=temperature]", "Not checked by the run (calibration.dark_use_master: on).");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-unchecked]').length"), 2);
 		await clean();
 	});
 

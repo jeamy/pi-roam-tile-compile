@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type Param, paramsOf } from "../config/catalog.ts";
-import { exposureTolerance, fitsWithin } from "../config/match.ts";
+import { exposureTolerance, fitsWithin, uncheckedBy } from "../config/match.ts";
 import { readValue } from "../config/values.ts";
 import { configValues, type Splice, withChanges } from "../config/yaml.ts";
 
@@ -209,6 +209,25 @@ describe("a change to a config's text", () => {
 });
 
 describe("a dark and the lights", () => {
+	it("are compared by the run only as the config says", () => {
+		const by = (what: "exposure" | "gain" | "temperature", values: Record<string, boolean>) =>
+			uncheckedBy(what, (path) => (path in values ? String(values[path]) : undefined));
+		const [master, select, temp] = [
+			"calibration.dark_use_master",
+			"calibration.dark_auto_select",
+			"calibration.dark_match_use_temp",
+		] as const;
+		const all = { [master]: false, [select]: true, [temp]: true };
+		for (const what of ["exposure", "gain", "temperature"] as const) assert.equal(by(what, all), undefined);
+		assert.deepEqual(by("temperature", { ...all, [temp]: false }), { path: temp, on: false });
+		assert.equal(by("exposure", { ...all, [temp]: false }), undefined);
+		assert.deepEqual(by("exposure", { ...all, [select]: false }), { path: select, on: false });
+		assert.deepEqual(by("temperature", { ...all, [master]: true }), { path: master, on: true });
+		// The gain is always compared.
+		assert.equal(by("gain", { [master]: true, [select]: false, [temp]: false }), undefined);
+		assert.equal(by("temperature", {}), undefined, "a backend without these parameters tells nothing");
+	});
+
 	const at = (value: number) => ({ low: value, high: value });
 	it("fit by a fixed distance in degrees, below zero, at zero and above it", () => {
 		assert.equal(fitsWithin(at(-10), -10, 2), true);

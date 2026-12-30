@@ -8,6 +8,7 @@ import {
 	type Range,
 	TOLERANCES,
 	type Tolerances,
+	uncheckedBy,
 } from "../config/match.ts";
 import { namedIn } from "../config/named.ts";
 import type { ScanResult } from "../contract.ts";
@@ -103,7 +104,7 @@ function tolerancesOf({ valueAt }: Desk): Tolerances {
 }
 
 /** What lights and dark say of themselves, side by side. */
-function matchOf(t: Words, desk: Desk, found: ScanResult, source: string): Fact[] {
+function matchOf(t: Words, desk: Desk, found: ScanResult, source: string): readonly [Fact, Fact, Fact] {
 	const { exposurePercent, temperature } = tolerancesOf(desk);
 	const dark = namedIn(source.split(/[\\/]/).filter(Boolean).at(-1) ?? "");
 	const fact = (
@@ -163,8 +164,8 @@ function DarkMatch({ source }: { readonly source: string }) {
 	if (found === null) return <p className={styles.quiet}>{t("scanForMatch")}</p>;
 	return (
 		<ul className={styles.plain} data-dark-match="">
-			{matchOf(t, desk, found, source).map(({ what, lights, dark, fits, tolerance }) => (
-				<li data-fits={fits} key={what}>
+			{matchOf(t, desk, found, source).map(({ what, lights, dark, fits, tolerance }, at) => (
+				<li data-fits={fits} data-match={MATCHED[at]} key={what}>
 					{fits === undefined || lights === null || dark === null ? (
 						<span className={styles.quiet}>
 							{[lights === null && t("missingLights", what), dark === null && t("missingDark", what)]
@@ -175,11 +176,28 @@ function DarkMatch({ source }: { readonly source: string }) {
 						<>
 							{what}: <b className={fits ? styles.good : styles.warning}>{t(fits ? "matches" : "differs")}</b>.{" "}
 							{t("compared", lights, dark, tolerance)}
+							<Unchecked what={MATCHED[at]!} />
 						</>
 					)}
 				</li>
 			))}
 		</ul>
+	);
+}
+
+/** What `matchOf` compares, in its order. */
+const MATCHED = ["exposure", "gain", "temperature"] as const;
+
+/** Says so where the run itself doesn't make this comparison. */
+function Unchecked({ what }: { readonly what: (typeof MATCHED)[number] }) {
+	const t = useWords();
+	const by = uncheckedBy(what, useDesk().valueAt);
+	if (by === undefined) return null;
+	return (
+		<span className={styles.quiet} data-unchecked="">
+			{" "}
+			{t("unchecked", by.path, t(by.on ? "on" : "off"))}
+		</span>
 	);
 }
 
@@ -193,7 +211,7 @@ function DarkScale() {
 	const on = isOn(desk, "dark_scale");
 	const source = sourceOf(desk, "dark");
 	const temperature =
-		found === null || source === "" || !isOn(desk, "use_dark") ? undefined : matchOf(t, desk, found, source)[2]!;
+		found === null || source === "" || !isOn(desk, "use_dark") ? undefined : matchOf(t, desk, found, source)[2];
 	const suggest = !on && temperature !== undefined && temperature.fits !== true;
 	return (
 		<>

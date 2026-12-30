@@ -307,6 +307,7 @@ export const messages = tileCompilePlugin.messages({
 		differs: "outside tolerance",
 		compared: (lights: string, dark: string, tolerance: string) =>
 			`lights ${lights}, dark ${dark}, tolerance ±${tolerance}`,
+		unchecked: (path: string, state: string) => `Not checked by the run (${path}: ${state}).`,
 		missingLights: (what: string) => `${what}: lights not specified`,
 		missingDark: (what: string) => `${what}: dark not specified in the file name`,
 		scanForMatch: "Comparison with the lights: scan required.",
@@ -671,6 +672,7 @@ export const messages = tileCompilePlugin.messages({
 		differs: "außerhalb der Toleranz",
 		compared: (lights: string, dark: string, tolerance: string) =>
 			`Lights ${lights}, Dark ${dark}, Toleranz ±${tolerance}`,
+		unchecked: (path: string, state: string) => `Der Lauf prüft das nicht (${path}: ${state}).`,
 		missingLights: (what: string) => `${what}: Lights ohne Angabe`,
 		missingDark: (what: string) => `${what}: Dark ohne Angabe im Dateinamen`,
 		scanForMatch: "Abgleich mit den Lights: Scan erforderlich.",
