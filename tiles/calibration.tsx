@@ -1,6 +1,14 @@
 // The calibration: Bias, Dark and Flat, each a folder or a master, in the same draft the parameters edit. The dark is
 // compared with the lights by what headers and names say; what neither says is named, never assumed.
 import { Button } from "@earendil-works/elanor-react";
+import {
+	exposureTolerance,
+	fitsWithin,
+	GAIN_TOLERANCE,
+	type Range,
+	TOLERANCES,
+	type Tolerances,
+} from "../config/match.ts";
 import { namedIn } from "../config/named.ts";
 import type { ScanResult } from "../contract.ts";
 import { type Desk, useDesk } from "../desk.tsx";
@@ -80,8 +88,21 @@ type Fact = {
 	readonly fits?: boolean;
 };
 
+/** The tolerances the draft sets. */
+function tolerancesOf({ valueAt }: Desk): Tolerances {
+	const number = (key: string, otherwise: number) => {
+		const value: unknown = JSON.parse(valueAt(at(key)) ?? "null");
+		return typeof value === "number" ? value : otherwise;
+	};
+	return {
+		exposurePercent: number("dark_match_exposure_tolerance_percent", TOLERANCES.exposurePercent),
+		temperature: number("dark_match_temp_tolerance_c", TOLERANCES.temperature),
+	};
+}
+
 /** What lights and dark say of themselves, side by side. */
-function matchOf(t: Words, found: ScanResult, source: string): Fact[] {
+function matchOf(t: Words, desk: Desk, found: ScanResult, source: string): Fact[] {
+	const { exposurePercent, temperature } = tolerancesOf(desk);
 	const dark = namedIn(source.split(/[\\/]/).filter(Boolean).at(-1) ?? "");
 	const fact = (
 		what: string,
@@ -89,6 +110,7 @@ function matchOf(t: Words, found: ScanResult, source: string): Fact[] {
 		name: number | null,
 		of: number | null,
 		unit: (n: string) => string,
+		tolerance: (lights: Range) => number,
 	): Fact => {
 		const range = header ?? (name === null ? null : { low: name, high: name });
 		const from = header === null ? t("fromName") : headersWords(t, found);
@@ -96,26 +118,45 @@ function matchOf(t: Words, found: ScanResult, source: string): Fact[] {
 			what,
 			lights: range === null ? null : `${rangeWords(t, range, unit)} (${from})`,
 			dark: of === null ? null : `${unit(t("number", of, 2))} (${t("fromName")})`,
-			// A hundredth: names and headers round differently.
-			...(range === null || of === null
-				? {}
-				: { fits: Math.abs(range.low - of) <= 0.01 * of && Math.abs(range.high - of) <= 0.01 * of }),
+			...(range === null || of === null ? {} : { fits: fitsWithin(range, of, tolerance(range)) }),
 		};
 	};
 	return [
-		fact(t("exposure"), found.exposure, found.namedExposure, dark.exposure, (n) => t("seconds", n)),
-		fact(t("gain"), found.gain, found.namedGain, dark.gain, (n) => n),
-		fact(t("temperature"), found.temperature, null, dark.temperature, (n) => t("celsius", n)),
+		fact(
+			t("exposure"),
+			found.exposure,
+			found.namedExposure,
+			dark.exposure,
+			(n) => t("seconds", n),
+			(lights) => exposureTolerance(lights, exposurePercent),
+		),
+		fact(
+			t("gain"),
+			found.gain,
+			found.namedGain,
+			dark.gain,
+			(n) => n,
+			() => GAIN_TOLERANCE,
+		),
+		fact(
+			t("temperature"),
+			found.temperature,
+			null,
+			dark.temperature,
+			(n) => t("celsius", n),
+			() => temperature,
+		),
 	];
 }
 
 function DarkMatch({ source }: { readonly source: string }) {
 	const t = useWords();
-	const { found } = useDesk();
+	const desk = useDesk();
+	const { found } = desk;
 	if (found === null) return <p className={styles.quiet}>{t("scanForMatch")}</p>;
 	return (
 		<ul className={styles.plain} data-dark-match="">
-			{matchOf(t, found, source).map(({ what, lights, dark, fits }) => (
+			{matchOf(t, desk, found, source).map(({ what, lights, dark, fits }) => (
 				<li data-fits={fits} key={what}>
 					{fits === undefined || lights === null || dark === null ? (
 						<span className={styles.quiet}>
@@ -145,7 +186,7 @@ function DarkScale() {
 	const on = isOn(desk, "dark_scale");
 	const source = sourceOf(desk, "dark");
 	const temperature =
-		found === null || source === "" || !isOn(desk, "use_dark") ? undefined : matchOf(t, found, source)[2]!;
+		found === null || source === "" || !isOn(desk, "use_dark") ? undefined : matchOf(t, desk, found, source)[2]!;
 	const suggest = !on && temperature !== undefined && temperature.fits !== true;
 	return (
 		<>

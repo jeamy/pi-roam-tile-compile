@@ -418,7 +418,7 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 			await gone("[data-show-hidden]");
 			drawn += await count("[data-param-list] [data-param]");
 		}
-		assert.equal(drawn, 25);
+		assert.equal(drawn, 27);
 		await browser.click("[data-group=groupKey]");
 		await browser.type("[data-search]", "long invented");
 		await browser.wait("document.querySelectorAll('[data-param-list] [data-param]').length === 1");
@@ -527,6 +527,27 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await shot("desk-work");
 		await browser.click("[data-wire=headers] text");
 		await says("[data-told]", "40 frames, 5 s, Gain 60, RGGB");
+		await clean();
+	});
+
+	it("compares sensor temperatures below zero by the config's own tolerance", async () => {
+		backend.config = CONFIG.replace("use_dark: false", "use_dark: true\n  dark_use_master: true").replace(
+			'dark_master: ""',
+			"dark_master: /made-up/darks/dark_exp_5.1_temp_-10.fits",
+		);
+		const { browser } = await open({ role: "admin", viewport: WIDE });
+		await fill(field("input"), "/made-up/lights");
+		await browser.wait(`${find("[data-scan]")}?.disabled === false`);
+		await browser.click("[data-scan]");
+		await browser.wait(`${find("[data-tile=lights]")}.textContent.includes("reading the files")`);
+		const result = scanResult("/made-up/lights", { exposure_seconds: 5, temperature_c: -10 });
+		backend.jobs.set("job_1", { type: "scan", state: "ok", data: { result } });
+		await says("[data-dark-match]", "Sensor temperature matches the lights");
+		await says("[data-dark-match]", "Exposure matches the lights");
+		await gone("[data-suggest=dark_scale]");
+		await fill(field("calibration.dark_master"), "/made-up/darks/dark_exp_5.1_temp_-20.fits");
+		await says("[data-dark-match]", "Sensor temperature differs from the lights");
+		await shows("[data-suggest=dark_scale]");
 		await clean();
 	});
 

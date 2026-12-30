@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type Param, paramsOf } from "../config/catalog.ts";
+import { exposureTolerance, fitsWithin } from "../config/match.ts";
 import { readValue } from "../config/values.ts";
 import { configValues, type Splice, withChanges } from "../config/yaml.ts";
 
@@ -152,5 +153,21 @@ describe("a change to a config's text", () => {
 		const after = withChanges(TEXT, all)!;
 		for (const note of ["# how many", "# a note between", "# in one line", "# the end of last"])
 			assert.ok(after.includes(note));
+	});
+});
+
+describe("a dark and the lights", () => {
+	const at = (value: number) => ({ low: value, high: value });
+	it("fit by a fixed distance in degrees, below zero, at zero and above it", () => {
+		assert.equal(fitsWithin(at(-10), -10, 2), true);
+		assert.equal(fitsWithin(at(-10), -20, 2), false);
+		assert.equal(fitsWithin(at(0), 0, 2), true);
+		assert.equal(fitsWithin(at(0), 2, 2), true);
+		assert.equal(fitsWithin(at(0), -2.1, 2), false);
+		assert.equal(fitsWithin({ low: -12, high: -5 }, -10, 2), false, "each of the lights");
+	});
+	it("fit by a share of the lights' exposure", () => {
+		assert.equal(fitsWithin(at(20), 21, exposureTolerance(at(20), 5)), true);
+		assert.equal(fitsWithin(at(20), 21.1, exposureTolerance(at(20), 5)), false);
 	});
 });
