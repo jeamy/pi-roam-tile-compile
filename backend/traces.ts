@@ -155,7 +155,8 @@ export function jobAmong(answers: readonly unknown[], run: RunRef): Job | "none"
 export class Traces {
 	readonly #address: string;
 	#asked: Asked[] = [];
-	#seq = 0;
+	/** The last event read; undefined before the first read. */
+	#seq: number | undefined;
 	#reading: Promise<readonly Asked[]> | undefined;
 	#jobs: { readonly at: number; readonly items: readonly unknown[] } | undefined;
 
@@ -173,19 +174,20 @@ export class Traces {
 	}
 
 	async #read(signal: AbortSignal): Promise<readonly Asked[]> {
-		if (this.#seq === 0) {
+		if (this.#seq === undefined) {
 			// Counted from the first event ever: without this the answer would be the oldest ones.
 			const { latest } = await this.#events(0, 1, signal);
 			this.#seq = Math.max(0, latest - EVENTS_KEPT);
 		}
-		const { items, latest } = await this.#events(this.#seq, EVENTS_KEPT, signal);
+		const { items, latest, last } = await this.#events(this.#seq, EVENTS_KEPT, signal);
 		if (latest < this.#seq) {
 			// Its file was removed: it counts from the start again.
-			this.#seq = 0;
+			this.#seq = undefined;
 			this.#asked = [];
 			return this.#asked;
 		}
-		this.#seq = latest;
+		// Not `latest`: what the backend noted as it answered isn't in the answer.
+		this.#seq = Math.max(this.#seq, last);
 		const news = items.flatMap((item) => askedOf(item) ?? []);
 		if (news.length > 0) this.#asked = [...this.#asked, ...news].slice(-EVENTS_KEPT);
 		return this.#asked;
@@ -198,7 +200,8 @@ export class Traces {
 		if (latest === null || !Array.isArray(answer.items)) {
 			throw new BackendFailure("badAnswer", "the backend's events are not as expected");
 		}
-		return { items: answer.items as unknown[], latest };
+		const items = answer.items as unknown[];
+		return { items, latest, last: numberOf(fieldsAt(items.at(-1)).seq) ?? 0 };
 	}
 
 	/** The job of the run's last attempt. Throws only when the backend is away. */
