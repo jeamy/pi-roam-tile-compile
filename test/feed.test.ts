@@ -52,13 +52,13 @@ describe("a finished run", () => {
 	it("tells its phases, log, picture and measures, and lets go of its connection", async () => {
 		const backend = await backendWith(finishedRun("night-1"));
 		const { until } = follow(backend);
-		const { monitor, measures } = await until(({ measures, monitor }) => measures !== null && monitor?.log.length);
+		const { monitor, measures, protocol } = await until(({ measures, protocol }) => measures && protocol);
 		assert.equal(monitor?.state, "ended");
 		assert.equal(monitor.phases.length, 15);
 		assert.deepEqual(monitor.phases[0], { name: "SCAN_INPUT", status: "ok", progress: 1, seconds: 60 });
 		assert.equal(monitor.picture?.file, "outputs/stacked_rgb_hms.fits");
-		assert.equal(monitor.log.filter(({ kind }) => kind === "progress").length, 15, "one progress line per phase");
-		assert.equal(monitor.log.find(({ kind }) => kind === "warning")?.text, "an invented warning");
+		assert.equal(protocol?.steps.filter(({ kind }) => kind === "phase").length, 15, "one step per phase");
+		assert.equal(protocol.warnings[0]?.title, "an invented warning");
 		assert.equal(measures?.starWidth, 2.75);
 		assert.deepEqual([measures.framesUsed, measures.framesTotal], [270, 300]);
 		assert.deepEqual([measures.pccResidual, measures.pccStars], [0.05, 12]);
@@ -160,14 +160,13 @@ it("tells why a run failed: what the status, its phase and its end say", async (
 		{ type: "run_end", status: "error", success: false, message: "stopped at REGISTRATION" },
 	);
 	const { until } = follow(await backendWith(run));
-	const { monitor } = await until(({ monitor }) => monitor?.state === "ended" && monitor.log.length);
+	const { monitor, protocol } = await until(({ protocol }) => protocol?.ending);
 	assert.equal(monitor?.reason, "exit code 3: an invented reason");
+	const { kind, reason, source, phase } = protocol!.ending!;
+	assert.deepEqual([kind, reason, source, phase], ["failed", "stopped at REGISTRATION", "runEnd", "REGISTRATION"]);
 	assert.deepEqual(
-		monitor.log.slice(-2).map(({ kind, text }) => [kind, text]),
-		[
-			["end", "too few invented stars"],
-			["runEnd", "stopped at REGISTRATION"],
-		],
+		protocol!.errors.map(({ title }) => title),
+		["too few invented stars", "stopped at REGISTRATION"],
 	);
 });
 
@@ -347,7 +346,7 @@ describe("a backend that breaks off while it is read", () => {
 			const { now, until } = followed!;
 			assert.deepEqual(now().measures?.unreadable ?? [], [], "away is not unreadable");
 			backend.instead.clear();
-			const { monitor, measures } = await until(({ monitor, measures }) => monitor?.log.length && measures);
+			const { monitor, measures } = await until(({ protocol, measures }) => protocol && measures);
 			assert.notEqual(monitor?.picture, null);
 			assert.deepEqual([measures?.unreadable, measures?.starWidth, measures?.pccStars], [[], 2.75, 12]);
 		});
@@ -418,7 +417,7 @@ describe("a backend that breaks off while it is read", () => {
 		backend.instead.clear();
 		// Whatever was still being tried has given up by now or read it; asked, it is read in any case.
 		followed!.feed.retry();
-		await followed!.until(({ monitor, measures }) => monitor?.log.length && measures);
+		await followed!.until(({ protocol, measures }) => protocol && measures);
 	});
 
 	for (const end of ["/logs", "/config"]) {
@@ -457,7 +456,7 @@ describe("an answer that can't be used", () => {
 			backend.instead.clear();
 			feed.retry();
 			const { monitor } = await until(
-				({ monitor, measures }) => monitor?.unread === "none" && monitor.log.length && measures,
+				({ monitor, protocol, measures }) => monitor?.unread === "none" && protocol && measures,
 			);
 			assert.notEqual(monitor?.picture, null);
 		});
@@ -470,7 +469,7 @@ describe("an answer that can't be used", () => {
 			await until(({ monitor }) => monitor?.unread === "refused");
 			backend.instead.clear();
 			run.modified = "2030-01-09T00:00:00Z";
-			await until(({ monitor, measures }) => monitor?.unread === "none" && monitor.log.length && measures);
+			await until(({ monitor, protocol, measures }) => monitor?.unread === "none" && protocol && measures);
 		});
 	}
 

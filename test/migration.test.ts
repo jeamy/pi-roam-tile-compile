@@ -1,6 +1,6 @@
 // A table made with the first version opens with this one: what it stored is taken over, what came since starts empty.
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	arr,
@@ -21,8 +21,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { Choice, Place, type TableId, TableKind } from "../contract.ts";
-import { layoutOf, START_LAYOUT } from "../grid/geometry.ts";
+import { Choice, type Layout, Place, type TableId, TableKind } from "../contract.ts";
+import { layoutOf, START_LAYOUT, TILE_NAMES, TILE_WIDTH } from "../grid/geometry.ts";
 import { messages } from "../messages.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import tableServer from "../server.ts";
@@ -125,18 +125,25 @@ it("opens a table the first version stored, its tiles, address and choice kept",
 	}
 });
 
-/** What version 0.2.0 stored first for the desk: written out here, so that a change of today's shapes shows. */
+/** What version 0.2.0 stored for the desk: written out here, so that a change of today's shapes shows. */
+const FirstEdit = obj({
+	json: str(),
+	source: str(),
+	from: oneOf("hand", "default", "run", "situation", "preset", "match"),
+});
 const FirstDraft = obj({
 	rev: int(),
 	basis: union([obj({ source: str(), sha: str({ max: 100 }), yaml: str() }), nul()]),
-	edits: map(
-		obj({
-			json: str(),
-			source: str(),
-			from: oneOf("hand", "default", "run", "situation", "preset", "match"),
-		}),
-	),
+	edits: map(FirstEdit),
 	situations: arr(str()),
+});
+/** The draft since it keeps the last save sent. */
+const SecondDraft = obj({
+	rev: int(),
+	basis: union([obj({ source: str(), sha: str({ max: 100 }), yaml: str() }), nul()]),
+	edits: map(FirstEdit),
+	situations: arr(str()),
+	sent: union([obj({ sha: str({ max: 100 }), edits: map(FirstEdit) }), nul()]),
 });
 const FirstLights = obj({
 	input: str(),
@@ -159,56 +166,79 @@ const FirstLayout = obj({
 	runs: FirstPlace,
 	statistics: FirstPlace,
 });
+const { protocol: _later, ...FIRST_START } = START_LAYOUT;
 const DeskKind = tileCompilePlugin.thing("table", {
 	version: 2,
 	state: { layout: FirstLayout },
 	methods: {
-		put: method(obj({ layout: FirstLayout, address: str(), draft: FirstDraft, lights: FirstLights })),
+		put: method(obj({ layout: FirstLayout, address: str(), draft: SecondDraft, lights: FirstLights })),
 	},
 	ticks: { read: { label: messages.message("tickRead"), gives: ["layout", "put"], atLeast: viewer } },
 });
 const DeskLayoutValue = tileCompilePlugin.thingValue(DeskKind, "layout", {
 	version: 2,
 	schema: FirstLayout,
-	empty: START_LAYOUT,
-	migrate: () => START_LAYOUT,
+	empty: FIRST_START,
+	migrate: () => FIRST_START,
 });
 const DeskAddressValue = tileCompilePlugin.thingValue(DeskKind, "address", { version: 1, schema: str(), empty: "" });
-const DeskDraftValue = tileCompilePlugin.thingValue(DeskKind, "draft", {
+const FirstDraftValue = tileCompilePlugin.thingValue(DeskKind, "draft", {
 	version: 1,
 	schema: FirstDraft,
 	empty: { rev: 0, basis: null, edits: {}, situations: [] },
+});
+const SecondDraftValue = tileCompilePlugin.thingValue(DeskKind, "draft", {
+	version: 2,
+	schema: SecondDraft,
+	empty: { rev: 0, basis: null, edits: {}, situations: [], sent: null },
+	migrate: () => ({ rev: 0, basis: null, edits: {}, situations: [], sent: null }),
 });
 const DeskLightsValue = tileCompilePlugin.thingValue(DeskKind, "lights", {
 	version: 1,
 	schema: FirstLights,
 	empty: { input: "", runsDir: "", runName: "", object: "", framesMin: 30, filters: [] },
 });
-const deskServer = defineFacet((host) => {
-	thingServer(host, DeskKind, {
-		values: [DeskLayoutValue, DeskAddressValue, DeskDraftValue, DeskLightsValue],
-		implement: ({ thing, self }) => {
-			const layout = DeskLayoutValue.at(self, thing);
-			const address = DeskAddressValue.at(self, thing);
-			const draft = DeskDraftValue.at(self, thing);
-			const lights = DeskLightsValue.at(self, thing);
-			return {
-				layout: () => layout.value,
-				put: async (stored, ctx) => {
-					await layout.update(() => stored.layout, ctx);
-					await address.update(() => stored.address, ctx);
-					await draft.update(() => stored.draft, ctx);
-					await lights.update(() => stored.lights, ctx);
-					return null;
-				},
-			};
-		},
+/** The server of version 0.2.0, with its draft of version `draftVersion`. */
+const deskServer = (draftVersion: 1 | 2) =>
+	defineFacet((host) => {
+		thingServer(host, DeskKind, {
+			values: [
+				DeskLayoutValue,
+				DeskAddressValue,
+				draftVersion === 1 ? FirstDraftValue : SecondDraftValue,
+				DeskLightsValue,
+			],
+			implement: ({ thing, self }) => {
+				const layout = DeskLayoutValue.at(self, thing);
+				const address = DeskAddressValue.at(self, thing);
+				const lights = DeskLightsValue.at(self, thing);
+				const first = draftVersion === 1 ? FirstDraftValue.at(self, thing) : undefined;
+				const second = draftVersion === 2 ? SecondDraftValue.at(self, thing) : undefined;
+				return {
+					layout: () => layout.value,
+					put: async (stored, ctx) => {
+						const { sent: _sent, ...before } = stored.draft;
+						await layout.update(() => stored.layout, ctx);
+						await address.update(() => stored.address, ctx);
+						await first?.update(() => before, ctx);
+						await second?.update(() => stored.draft, ctx);
+						await lights.update(() => stored.lights, ctx);
+						return null;
+					},
+				};
+			},
+		});
 	});
-});
 
-it("opens a table with a draft of the first desk, its changes, lights and situations as they were", async () => {
+for (const draftVersion of [1, 2] as const) {
+	it(`opens a table with a draft of version ${draftVersion}, its changes, lights and situations as they were`, () =>
+		opensAsItWas(draftVersion));
+}
+
+async function opensAsItWas(draftVersion: 1 | 2): Promise<void> {
 	const backend = await FakeBackend.start(finishedRun("night-1"));
-	const k = await kindServer({ name: tileCompilePlugin.name, root: ROOT, server: deskServer }, DeskKind, context);
+	const old = { name: tileCompilePlugin.name, root: ROOT, server: deskServer(draftVersion) };
+	const k = await kindServer(old, DeskKind, context);
 	try {
 		const ann = await k.person("Ann");
 		const table = await k.thingIn(k.pi, "With a draft");
@@ -217,11 +247,17 @@ it("opens a table with a draft of the first desk, its changes, lights and situat
 			"bge.method": { json: '"autobge"', source: "autobge", from: "situation" },
 			"pcc.k_max": { json: "0.01", source: "1e-2", from: "preset" },
 		} as const;
+		// A save whose answer was lost: version 1 kept nothing of it.
+		const sent = CONFIG.replace("star_topk: 80", "star_topk: 120");
 		const draft = {
 			rev: 7,
 			basis: { source: "/made-up/tile_compile.yaml", sha: sha(CONFIG), yaml: CONFIG },
 			edits,
 			situations: ["fewFrames", "gradient"],
+			sent: {
+				sha: sha(sent),
+				edits: { "registration.star_topk": { json: "120", source: "120", from: "hand" as const } },
+			},
 		};
 		const lights = {
 			input: "/made-up/lights",
@@ -231,7 +267,7 @@ it("opens a table with a draft of the first desk, its changes, lights and situat
 			framesMin: 12,
 			filters: [{ id: "f1", name: "Ha", folder: "/made-up/ha", pattern: "Ha_*.fits" }],
 		};
-		const layout = { ...START_LAYOUT, runs: { x: 700, y: -30, folded: true } };
+		const layout = { ...FIRST_START, runs: { x: 700, y: -30, folded: true } };
 		await k.holding(ann, k.pi, table, async (ref, ctx) => {
 			await ref.put!({ layout, address: backend.address, draft, lights }, ctx);
 		});
@@ -244,12 +280,20 @@ it("opens a table with a draft of the first desk, its changes, lights and situat
 				const now = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
 				assert.deepEqual(now.draft!.value, { rev: 7, edits, situations: draft.situations });
 				assert.deepEqual(now.lights!.value, lights);
-				assert.deepEqual(now.layout!.value, layout);
+				const { protocol, ...others } = now.layout!.value;
+				assert.deepEqual(others, layout);
+				assert.equal(protocol.folded, false);
 				await until(now.config!, ({ foreign }) => foreign !== null, within("the change since", ctx));
 				assert.deepEqual(now.draft!.value, { rev: 7, edits, situations: draft.situations });
 				await now.editParams!({ changes: [{ path: "bge.method", typed: null }], from: "hand" }, ctx);
-				const { "bge.method": _back, ...others } = edits;
-				assert.deepEqual(now.draft!.value.edits, others);
+				const { "bge.method": _back, ...left } = edits;
+				assert.deepEqual(now.draft!.value.edits, left);
+				if (draftVersion === 1) return;
+				// The save sent before is still known as this table's own.
+				backend.config = sent;
+				await now.askAgain!(ctx);
+				await until(now.config!, ({ foreign }) => foreign === null, within("the own save", ctx));
+				assert.deepEqual(now.draft!.value.edits, { "pcc.k_max": edits["pcc.k_max"] });
 			},
 			context,
 			{ principal: ann },
@@ -258,8 +302,109 @@ it("opens a table with a draft of the first desk, its changes, lights and situat
 		await k.close();
 		await backend.down();
 	}
-});
+}
 
 it("makes a layout of anything stored", () => {
 	for (const old of [null, 7, {}, { monitor: 1 }, []]) assert.deepEqual(layoutOf(old), START_LAYOUT);
+});
+
+describe("a layout of version 2", () => {
+	const { protocol: _protocol, ...before } = START_LAYOUT;
+	/** Whether the protocol covers a tile, taking each for as high as it may well be. */
+	const covers = (layout: Layout) =>
+		TILE_NAMES.filter((name) => name !== "protocol").filter((name) => {
+			const [a, b] = [layout.protocol, layout[name]];
+			return (
+				a.x < b.x + TILE_WIDTH[name] &&
+				b.x < a.x + TILE_WIDTH.protocol &&
+				Math.abs(a.y - b.y) < (b.folded ? 80 : 450)
+			);
+		});
+
+	it("nobody arranged becomes the start", () => {
+		assert.deepEqual(layoutOf(before, 2), START_LAYOUT);
+	});
+
+	it("keeps each tile where it is, the protocol in a free place", () => {
+		const far = { x: 20_000, y: 20_000, folded: false };
+		const arranged: Partial<Layout>[] = [
+			{ runs: { x: 1500, y: 640, folded: false } },
+			{ runs: { x: 1500, y: 640, folded: false }, calibration: { x: 1500, y: 1120, folded: true } },
+			{ statistics: { x: 1510, y: 700, folded: false }, lights: { x: 1500, y: 0, folded: false } },
+			Object.fromEntries(Object.keys(before).map((name) => [name, far])),
+			Object.fromEntries(Object.keys(before).map((name) => [name, { ...far, x: -20_000 }])),
+		];
+		for (const moved of arranged) {
+			const old = { ...before, ...moved };
+			const { protocol, ...others } = layoutOf(old, 2);
+			assert.deepEqual(others, old);
+			assert.deepEqual(covers({ protocol, ...others }), [], JSON.stringify([protocol, moved]));
+			assert.ok(Math.abs(protocol.x) <= 20_000 && Math.abs(protocol.y) <= 20_000);
+		}
+	});
+
+	it("opens with the table it is stored in, its tiles where they were", async () => {
+		const SecondLayout = obj({
+			...{ lights: Place, calibration: Place, parameters: Place },
+			...{ monitor: Place, runs: Place, statistics: Place },
+		});
+		const SecondKind = tileCompilePlugin.thing("table", {
+			version: 2,
+			state: { layout: SecondLayout },
+			methods: { put: method(obj({ layout: SecondLayout })) },
+			ticks: { read: { label: messages.message("tickRead"), gives: ["layout", "put"], atLeast: viewer } },
+		});
+		const SecondValue = tileCompilePlugin.thingValue(SecondKind, "layout", {
+			version: 2,
+			schema: SecondLayout,
+			empty: before,
+			migrate: () => before,
+		});
+		const secondServer = defineFacet((host) => {
+			thingServer(host, SecondKind, {
+				values: [SecondValue],
+				implement: ({ thing, self }) => {
+					const layout = SecondValue.at(self, thing);
+					return {
+						layout: () => layout.value,
+						put: async (stored, ctx) => {
+							await layout.update(() => stored.layout, ctx);
+							return null;
+						},
+					};
+				},
+			});
+		});
+		const backend = await FakeBackend.start(finishedRun("night-1"));
+		process.env.TILE_COMPILE_ADDRESS = backend.address;
+		const k = await kindServer(
+			{ name: tileCompilePlugin.name, root: ROOT, server: secondServer },
+			SecondKind,
+			context,
+		);
+		try {
+			const ann = await k.person("Ann");
+			const table = await k.thingIn(k.pi, "Arranged");
+			const old = { ...before, runs: { x: 1500, y: 640, folded: true } };
+			await k.holding(ann, k.pi, table, async (ref, ctx) => {
+				await ref.put!({ layout: old }, ctx);
+			});
+			await k.world.reload(tileCompilePlugin.name, context, tableServer);
+			await k.host.root(
+				async (ctx) => {
+					const ref = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
+					await until(ref.protocol!, (protocol) => protocol !== null, within("the protocol", ctx));
+					const { protocol, ...others } = ref.layout!.value;
+					assert.deepEqual(others, old);
+					assert.deepEqual(covers({ protocol, ...others }), []);
+				},
+				context,
+				{ principal: ann },
+			);
+		} finally {
+			await k.close();
+			await backend.down();
+			delete process.env.TILE_COMPILE_ADDRESS;
+		}
+	});
 });

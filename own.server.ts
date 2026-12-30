@@ -38,6 +38,7 @@ import {
 } from "./contract.ts";
 import { layoutOf, START_LAYOUT } from "./grid/geometry.ts";
 import { tileCompilePlugin } from "./plugin.ts";
+import { Ending, Protocol } from "./protocol.ts";
 
 /** The address an owner set, `""` for the default. */
 export const AddressValue = tileCompilePlugin.thingValue(TableKind, "address", {
@@ -45,12 +46,12 @@ export const AddressValue = tileCompilePlugin.thingValue(TableKind, "address", {
 	schema: str(),
 	empty: "",
 });
-/** Version 1 (0.1.0) had the tiles monitor, runs and statistics. */
+/** Version 1 (0.1.0) had the tiles monitor, runs and statistics; version 2 (0.2.0) had all but the protocol. */
 export const LayoutValue = tileCompilePlugin.thingValue(TableKind, "layout", {
-	version: 2,
+	version: 3,
 	schema: Layout,
 	empty: START_LAYOUT,
-	migrate: (old) => layoutOf(old),
+	migrate: (old, from) => layoutOf(old, from),
 });
 export const ChoiceValue = tileCompilePlugin.thingValue(TableKind, "choice", {
 	version: 1,
@@ -114,7 +115,7 @@ export const TableDesk = tileCompilePlugin.local("desk", {
 
 /** What table `table` knows of its backend: one per table, for everyone who has it open. */
 export const TableFeed = tileCompilePlugin.local("feed", {
-	version: 1,
+	version: 2,
 	params: { table: TableId },
 	members: {
 		connection: Connection,
@@ -122,6 +123,9 @@ export const TableFeed = tileCompilePlugin.local("feed", {
 		monitor: union([Monitor, nul()]),
 		measures: union([Measures, nul()]),
 		comparison: Comparison,
+		protocol: union([Protocol, nul()]),
+		endings: arr(Ending),
+		rawEvent: method(obj({ run: RunRef, event: str() }), str()),
 		askAgain: method(),
 		/** Refuses a run the backend didn't list. */
 		listed: method(obj({ run: RunRef })),

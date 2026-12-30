@@ -19,6 +19,8 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 			const monitor = self.writable(NOTHING.monitor);
 			const measures = self.writable(NOTHING.measures);
 			const comparison = self.writable(NOTHING.comparison);
+			const protocol = self.writable(NOTHING.protocol);
+			const endings = self.writable(NOTHING.endings);
 			const feed = self.open(
 				async () => {
 					// `stop` comes before the attempt ends: nothing is set after it.
@@ -28,6 +30,8 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 						if (part.monitor !== undefined) monitor.set(part.monitor);
 						if (part.measures !== undefined) measures.set(part.measures);
 						if (part.comparison !== undefined) comparison.set(part.comparison);
+						if (part.protocol !== undefined) protocol.set(part.protocol);
+						if (part.endings !== undefined) endings.set(part.endings);
 					});
 					opened.setChoice(choice.value.value);
 					opened.setAddress(address.value.value || defaultAddress());
@@ -43,6 +47,9 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 				monitor: self.derive([monitor], ([value]) => value),
 				measures: self.derive([measures], ([value]) => value),
 				comparison: self.derive([comparison], ([value]) => value),
+				protocol: self.derive([protocol], ([value]) => value),
+				endings: self.derive([endings], ([value]) => value),
+				rawEvent: ({ run, event }) => feed.value.raw(run, event),
 				askAgain: async () => {
 					feed.value.retry();
 					return null;

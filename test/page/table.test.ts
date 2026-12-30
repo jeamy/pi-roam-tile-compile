@@ -124,7 +124,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-tile=statistics]", "2.75 px");
 		await says("[data-tile=statistics]", "270 of 300");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-run]').length"), 2);
-		assert.equal(await browser.evaluate("document.querySelectorAll('[data-wire]').length"), 6);
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-wire]').length"), 7);
 		await shot("desktop");
 		await browser.click("[data-wire=measures] text");
 		await says("[data-told]", "Last passed on: night-2");
@@ -163,7 +163,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
 		const src = await browser.evaluate<string>(`${find("[data-large] img")}.src`);
 		assert.ok(src.startsWith(`${page!.origin}/x/jeamy.tile-compile/picture/`), src);
-		await says("[data-large]", "an invented warning");
+		await says("[data-large] [data-protocol-link]", "0 errors, 1 warning");
 		await shot("monitor");
 		await browser.reload();
 		await shows("[data-large=monitor] [data-phase=STACKING]");
@@ -181,12 +181,12 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		["a wide, low", { ...DESKTOP, width: 2560, height: 1000 }],
 	] as const) {
 		it(`keeps a run's box where it is while the other tiles fill, in ${size} window`, async () => {
-			// The config and the measurements come last, once the box was seen.
+			// The config, the log and the measurements come last, once the box was seen.
 			let release = () => {};
 			const held = new Promise<void>((done) => {
 				release = done;
 			});
-			backend.hold = (path) => (/config|artifacts/.test(path) ? held : undefined);
+			backend.hold = (path) => (/config|artifacts|logs|jobs|ui-events/.test(path) ? held : undefined);
 			const { browser } = await open({ viewport });
 			const place = () =>
 				browser.evaluate<number[]>(
@@ -199,6 +199,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 			await says("[data-tile=parameters]", "Search 29 parameters");
 			await says("[data-tile=monitor]", "differ from this run");
 			await says("[data-tile=statistics]", "FWHM per frame");
+			await shows("[data-tile=protocol] [data-count]");
 			assert.deepEqual(await place(), before);
 		});
 	}
@@ -206,17 +207,13 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("compares two runs, and shows another one, everything from the tiles", async () => {
 		const { browser } = await open();
 		await browser.wait("document.querySelectorAll('[data-run]').length === 2");
-		// Tiles that fill up move the ones below: a click aimed before that would miss.
-		await says("[data-tile=parameters]", "Search 29 parameters");
-		await says("[data-tile=monitor]", "differ from this run");
-		await says("[data-tile=statistics]", "FWHM per frame");
 		await browser.click("[data-run=night-1] input");
 		await browser.wait(`${find("[data-run=night-1] input")}.checked`);
 		await browser.click("[data-run=night-2] input");
 		await browser.wait(`${find("[data-run=night-2] input")}.checked`);
 		await browser.click("[data-run=night-1] button");
 		await says("[data-tile=monitor]", "night-1");
-		await browser.click("[data-tile-compile] nav button:nth-of-type(6)");
+		await browser.click("[data-tile-compile] [data-view=statistics]");
 		await says("[data-comparison]", "15:00 min");
 		await says("[data-config-changes]", "registration.star_topk");
 		assert.deepEqual(
@@ -292,9 +289,11 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		);
 		backend.runs.unshift(run);
 		const { browser } = await open();
-		await says("[data-tile=monitor]", "too few invented stars");
-		await browser.click("[data-tile=monitor] [aria-label='Open Run monitor large']");
-		await says("[data-large] [data-kind=runEnd]", "stopped early");
+		const line = "phase REGISTRATION, 40 %, stopped early (log, run_end)";
+		for (const tile of ["monitor", "protocol"]) await says(`[data-tile=${tile}] [data-ending=failed]`, line);
+		await says("[data-run=night-3] [data-ending=failed]", line);
+		await browser.click("[data-tile=protocol] [data-count=errors]");
+		await says("[data-large=protocol] [data-protocol-list]", "too few invented stars");
 		await clean();
 	});
 
@@ -306,7 +305,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await shows("[data-large] [data-ask-again]");
 		backend.instead.clear();
 		await browser.click("[data-large] [data-ask-again]");
-		await says("[data-large]", "an invented warning");
+		await says("[data-large] [data-protocol-link]", "0 errors, 1 warning");
 		await gone("[data-ask-again]");
 		await clean();
 	});
@@ -319,7 +318,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-tile=statistics]", "Could not be read: global_registration.json");
 		await says("[data-tile=statistics]", "2.75 px");
 		for (const run of ["night-1", "night-2"]) await browser.click(`[data-run=${run}] input`);
-		await browser.click("[data-tile-compile] nav button:nth-of-type(6)");
+		await browser.click("[data-tile-compile] [data-view=statistics]");
 		await says("[data-large]", "night-1: Could not be read: global_registration.json");
 		backend.instead.clear();
 		await browser.click("[data-large] [data-ask-again]");
@@ -669,7 +668,7 @@ describe("the table on a phone", { skip: BROWSER_SKIP }, () => {
 		await says("[data-tile-compile]", "2.75 px");
 		await gone("[data-stage]");
 		await shot("phone");
-		for (const n of [1, 2, 3, 4, 5, 6]) {
+		for (const n of [1, 2, 3, 4, 5, 6, 7]) {
 			await browser.click(`[data-tile-compile] button:nth-of-type(${n}):has(b)`);
 			await shows("[data-large]");
 			// The parameters: their file's long path has to break too.

@@ -33,12 +33,34 @@ Then make a table with **+ New** › Tile Compile. It asks the backend at `http:
   names, paths and help texts. Presets load as changes.
 - **Runs**: the runs the backend lists. A press shows one on the table; ticks choose two to compare. Unless you chose
   one, the table shows the run in progress, else the newest.
-- **Run monitor**: every phase with its duration, the progress of a run that goes on, its log and its result picture. A
-  phase the plugin doesn't know is shown too, where the run had it.
+- **Run monitor**: every phase with its duration, the progress of a run that goes on, and its result picture. A phase the
+  plugin doesn't know is shown too, where the run had it.
+- **Log**: the shown run's errors and warnings, counted and grouped by kind, and its course: each phase once with start,
+  end, duration and outcome, with the stops and resumes asked of the backend. Large it has a search, and each event as it
+  was written. A new error marks the tile until the log is opened.
 - **Statistics**: FWHM, weight and correlation over the frames, the choice between Raw, Uniform and Multiband with its
   reason, how long each phase took, and two runs side by side with the differences of their configs.
 
 What a run has not measured is said in words, never shown as 0.
+
+### Why a run ended
+
+A run without a result says on the run monitor, on the log and in the list of runs how it ended (stopped, failed, process
+ended without an end in the log, unknown), when, in which phase and how far, why, and where that is from. The sources
+count in this order:
+
+1. the run's log: `run_end` or `resume_end` without success, a phase that ended with an error, an `error` event. An error
+   the run went on after doesn't count;
+2. the backend's job of the last attempt (`GET /api/jobs/<id>`): its state, exit code and error;
+3. a stop asked of the backend (`GET /api/app/ui-events`);
+4. the error in the run's status.
+
+A job counts only when it names the run's id and folder. Exit codes are numbers, with the signal's name for 137, 139 and
+143. The backend doesn't note who asked for a stop, and forgets its jobs when it restarts: the exit code is gone then, a
+stop is still known. If no source tells a reason, the table says so and names what it looked at.
+
+The end of a job's stderr is shown shortened, as plain text. Of a long one the backend keeps only the first 128 KiB; the
+table says when the end is missing.
 
 ## The canvas
 
@@ -78,7 +100,7 @@ The help texts are read from the backend when they are needed. Without them the 
 
 | Role on the table | May |
 | --- | --- |
-| Viewer | see runs, measurements and pictures |
+| Viewer | see runs, measurements, logs and pictures |
 | Editor | also arrange tiles, choose runs, and edit the lights' form and the draft |
 | Admin of the Pi | also browse the backend's folders, scan, check and save the config |
 | Owner of the Pi, as Admin of the table | also set the backend's address |

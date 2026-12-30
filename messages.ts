@@ -92,6 +92,7 @@ export const messages = tileCompilePlugin.messages({
 
 		table: "Table",
 		monitor: "Run monitor",
+		protocol: "Log",
 		runs: "Runs",
 		statistics: "Statistics",
 		views: "Views",
@@ -142,8 +143,6 @@ export const messages = tileCompilePlugin.messages({
 		pictureFailed: "The picture could not be read.",
 		again: "Try again",
 		file: "File",
-		log: "Log",
-		noLog: "No log yet.",
 
 		statusCompleted: "finished",
 		statusFinishedIn: (time: string) => `finished, phases ${time}`,
@@ -155,11 +154,6 @@ export const messages = tileCompilePlugin.messages({
 		statusCancelled: "stopped",
 		statusUnknown: "state unknown",
 		statusSkipped: "skipped",
-
-		logStart: (phase: string) => `${phase} started`,
-		logEnd: (phase: string, status: string) => (status === "ok" ? `${phase} finished` : `${phase} ended: ${status}`),
-		logRunStart: "Run started",
-		logRunEnd: (status: string) => (status === "" ? "Run ended" : `Run ended (${status})`),
 
 		runsCount: (n: number) => (n === 1 ? "1 run" : `${n} runs`),
 		moreRuns: (n: number) => (n === 1 ? "Show 1 more" : `Show ${n} more`),
@@ -226,6 +220,9 @@ export const messages = tileCompilePlugin.messages({
 		wireTo: (from: string, to: string) => `${from} → ${to}`,
 		wireMeasuresLast: (run: string, time: string) => `Last passed on: ${run}, ${time}.`,
 		wireMeasuresNone: "Nothing passed on yet.",
+		wireEvents: "Events",
+		wireEventsNone: "No events read yet.",
+		wireEventsWhy: "Each event the run writes to its log, and the stops and resumes asked of the backend.",
 		wireMeasuresWhy: "Updated when a phase has written its file.",
 		wireSelectionNone: "No run is chosen.",
 		wireSelectionWhy: "Decides what the statistics compare.",
@@ -457,6 +454,7 @@ export const messages = tileCompilePlugin.messages({
 
 		table: "Tisch",
 		monitor: "Run-Monitor",
+		protocol: "Protokoll",
 		runs: "Läufe",
 		statistics: "Statistik",
 		views: "Ansichten",
@@ -508,8 +506,6 @@ export const messages = tileCompilePlugin.messages({
 		pictureFailed: "Das Bild ließ sich nicht lesen.",
 		again: "Noch einmal",
 		file: "Datei",
-		log: "Protokoll",
-		noLog: "Noch kein Protokoll.",
 
 		statusCompleted: "fertig",
 		statusFinishedIn: (time: string) => `fertig, Phasen ${time}`,
@@ -521,11 +517,6 @@ export const messages = tileCompilePlugin.messages({
 		statusCancelled: "gestoppt",
 		statusUnknown: "Zustand unbekannt",
 		statusSkipped: "übersprungen",
-
-		logStart: (phase: string) => `${phase} gestartet`,
-		logEnd: (phase: string, status: string) => (status === "ok" ? `${phase} fertig` : `${phase} beendet: ${status}`),
-		logRunStart: "Lauf gestartet",
-		logRunEnd: (status: string) => (status === "" ? "Lauf beendet" : `Lauf beendet (${status})`),
 
 		runsCount: (n: number) => (n === 1 ? "1 Lauf" : `${n} Läufe`),
 		moreRuns: (n: number) => (n === 1 ? "1 weiteren zeigen" : `${n} weitere zeigen`),
@@ -592,6 +583,10 @@ export const messages = tileCompilePlugin.messages({
 		wireTo: (from: string, to: string) => `${from} → ${to}`,
 		wireMeasuresLast: (run: string, time: string) => `Zuletzt übergeben: ${run}, ${time}.`,
 		wireMeasuresNone: "Noch nichts übergeben.",
+		wireEvents: "Ereignisse",
+		wireEventsNone: "Noch keine Ereignisse gelesen.",
+		wireEventsWhy:
+			"Alle Ereignisse, die der Lauf ins Protokoll schreibt, dazu angeforderte Stopps und Fortsetzungen.",
 		wireMeasuresWhy: "Wird aktualisiert, sobald eine Phase ihre Datei geschrieben hat.",
 		wireSelectionNone: "Kein Lauf ausgewählt.",
 		wireSelectionWhy: "Bestimmt, was die Statistik vergleicht.",
