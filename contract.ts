@@ -183,7 +183,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			gives: ["read", "move", "fold", "tidy", "watchRun", "compare"],
 			atLeast: editor,
 		},
-		// No `atLeast`: an Admin's. The server calls this address, so nobody else may point it elsewhere.
+		// No `atLeast`: an Admin's. The server asks for more in `setAddress`: only an owner of the Pi may choose what it calls.
 		manage: { label: messages.message("tickManage"), for: "people", gives: ["read", "setAddress"] },
 	},
 });

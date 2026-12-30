@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, memberNames, until } from "@earendil-works/pi-roam/v1";
-import { type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { ids, type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { defaultAddress, readAddress } from "../backend/address.ts";
 import { type TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
@@ -92,11 +92,11 @@ it("shows a chosen run after a restart too, and takes at most two into the compa
 	});
 });
 
-it("lets an Admin set another backend, which drops the runs chosen of the first", async () => {
+it("lets the owner set another backend, which drops the runs chosen of the first", async () => {
 	const other = await FakeBackend.start(finishedRun("elsewhere"));
 	try {
 		const { ann, table } = await tableWith("admin");
-		await k.role(k.pi, k.pi, { kind: "person", person: ann.person }, "admin");
+		await k.things.setOwner({ person: ann.person, owner: true }, context);
 		await k.holding(ann, k.pi, table, async (ref, ctx) => {
 			await until(ref.runs!, (runs) => runs.length === 2, within("the runs", ctx));
 			const { id, dir } = backend.runs[1]!;
@@ -112,12 +112,22 @@ it("lets an Admin set another backend, which drops the runs chosen of the first"
 	}
 });
 
-it("keeps the address from an Editor who is Admin of a table they made", async () => {
+it("keeps the address from everyone else: an Admin of the Pi, and an Editor who is Admin of a place below it", async () => {
 	const { ann, table } = await tableWith("admin");
-	await k.holding(ann, k.pi, table, async (ref, ctx) => {
-		await refused(ref.setAddress!({ address: "http://10.0.0.1" }, ctx), "forbidden", "onlyAdmin");
-		assert.equal(ref.address!.value, backend.address);
-	});
+	await k.role(k.pi, k.pi, { kind: "person", person: ann.person }, "admin");
+	const ben = await k.person("Ben");
+	const below = await k.workspace(ids.session("s1"));
+	await k.role(below, below, { kind: "person", person: ben.person }, "admin");
+	const own = await k.thingIn(below);
+	for (const [who, where, one] of [
+		[ann, k.pi, table],
+		[ben, below, own],
+	] as const) {
+		await k.holding(who, where, one, async (ref, ctx) => {
+			await refused(ref.setAddress!({ address: "http://10.0.0.1" }, ctx), "forbidden", "onlyOwner");
+			assert.equal(ref.address!.value, backend.address);
+		});
+	}
 });
 
 it("follows a run once however many have the table open", async () => {

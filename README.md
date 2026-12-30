@@ -52,13 +52,14 @@ reload. On a phone the tiles stand one below the other.
 | --- | --- |
 | Viewer | see runs, measurements and pictures |
 | Editor | also arrange tiles and choose runs |
-| Admin of the place | also set the backend's address |
+| Owner of the Pi, as Admin of the table | also set the backend's address |
 
 Whoever may see the table sees every run its backend lists, with the runs' folders.
 
 ## The backend's address
 
-An Admin sets it in the table's **Settings**. Pi's server calls it, never your browser, so the table works from a phone
+An owner of the Pi sets it in the table's **Settings**: Pi's server calls it from its own machine, so being Admin of a table,
+a session or a project is not enough. Your browser never calls it, so the table works from a phone
 and over HTTPS too. `TILE_COMPILE_ADDRESS` in the environment of Pi's process sets another default for new tables.
 
 If the backend doesn't answer, the table says so, keeps showing what it knew with its time, and tries again by itself.

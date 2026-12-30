@@ -114,7 +114,7 @@ async function json(address: string, path: string, limits: Limits, signal: Abort
 async function body(address: string, path: string, limits: Limits, signal: AbortSignal): Promise<Uint8Array> {
 	const late = AbortSignal.timeout(limits.ms);
 	try {
-		// Never followed elsewhere: only the address an Admin set is asked.
+		// Never followed elsewhere: only the address an owner set is asked.
 		const answer = await fetch(new URL(path, address), {
 			redirect: "error",
 			signal: AbortSignal.any([signal, late]),

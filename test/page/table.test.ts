@@ -11,6 +11,7 @@ import {
 	ids,
 	type OpenedPage,
 	openPage,
+	owner,
 	PHONE,
 	person,
 	SHOTS,
@@ -39,7 +40,7 @@ afterEach(async () => {
 	delete process.env.TILE_COMPILE_ADDRESS;
 });
 
-type Look = { viewport?: Viewport; colorScheme?: "light" | "dark"; role?: "viewer" | "editor" | "admin" };
+type Look = { viewport?: Viewport; colorScheme?: "light" | "dark"; role?: "viewer" | "editor" | "admin" | "owner" };
 
 /** Opens a new table as a person who is `role` in the Pi; answers the page's browser and the table's address. */
 async function open({ viewport = DESKTOP, colorScheme = "light", role = "editor" }: Look = {}) {
@@ -49,6 +50,7 @@ async function open({ viewport = DESKTOP, colorScheme = "light", role = "editor"
 			viewport,
 			colorScheme,
 			as: async (server, ctx) => {
+				if (role === "owner") return owner(server, ctx);
 				const { pi } = await thingsStore(server.host, ctx);
 				return person(server, { name: "Ann", in: [pi], role }, ctx);
 			},
@@ -218,10 +220,17 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await clean();
 	});
 
-	it("lets an Admin set the backend's address in the Settings", async () => {
+	it("shows an Admin the backend's address without a field to change it", async () => {
+		const { settings } = await open({ role: "admin" });
+		await page!.open(settings);
+		await says("main, body", backend.address);
+		await gone("[data-tile-compile-address]");
+	});
+
+	it("lets the owner set the backend's address in the Settings", async () => {
 		const other = await FakeBackend.start(finishedRun("elsewhere"));
 		try {
-			const { browser, settings, path } = await open({ role: "admin" });
+			const { browser, settings, path } = await open({ role: "owner" });
 			await page!.open(settings);
 			await shows("[data-tile-compile-address]");
 			await browser.evaluate(`${find("[data-tile-compile-address]")}.select()`);

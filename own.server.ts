@@ -15,7 +15,7 @@ import {
 import { START_LAYOUT } from "./grid/geometry.ts";
 import { tileCompilePlugin } from "./plugin.ts";
 
-/** The address an Admin set, `""` for the default. */
+/** The address an owner set, `""` for the default. */
 export const AddressValue = tileCompilePlugin.thingValue(TableKind, "address", {
 	version: 1,
 	schema: str(),

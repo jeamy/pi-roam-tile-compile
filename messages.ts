@@ -21,7 +21,7 @@ export const messages = tileCompilePlugin.messages({
 		tickManage: "Set the backend's address",
 		noSuchRun: "The backend doesn't list this run.",
 		noSignIn: "The picture needs a signed-in person.",
-		onlyAdmin: "Only an Admin of this place may set the backend's address.",
+		onlyOwner: "Only an owner of this Pi may set the backend's address.",
 		badAddress: "Give an address like http://127.0.0.1:8080, without a path.",
 
 		duration,
@@ -174,7 +174,7 @@ export const messages = tileCompilePlugin.messages({
 		tickManage: "Backend-Adresse einstellen",
 		noSuchRun: "Das Backend führt diesen Lauf nicht auf.",
 		noSignIn: "Für das Bild muss eine Person angemeldet sein.",
-		onlyAdmin: "Die Backend-Adresse darf nur ein Admin dieses Ortes einstellen.",
+		onlyOwner: "Die Backend-Adresse darf nur ein Besitzer dieses Pi einstellen.",
 		badAddress: "Bitte eine Adresse wie http://127.0.0.1:8080 angeben, ohne Pfad.",
 
 		duration,

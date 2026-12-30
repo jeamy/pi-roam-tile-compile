@@ -1,16 +1,19 @@
 import { Button, Input, Stack, Text } from "@earendil-works/elanor-react";
-import { ErrorLine, type ThingSettingsProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, type ThingSettingsProps, useAction, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useId, useState } from "react";
 import type { TableKind } from "./contract.ts";
 import { messages } from "./messages.ts";
 
 export const SETTINGS_READ = ["address"] as const;
 
-/** The backend's address: a field for an Admin, a line for everyone else. */
+/** The backend's address: a field for an owner of the Pi, a line for everyone else. */
 export function TableSettings({ held, readOnly }: ThingSettingsProps<typeof TableKind, typeof SETTINGS_READ>) {
 	const { t } = useMessages(messages);
 	const { address } = held.data;
-	const manage = readOnly ? undefined : held.can.manage;
+	// The server refuses everyone else (`checkOwner`).
+	const me = useMe();
+	const owner = me?.kind === "person" && me.owner;
+	const manage = readOnly || !owner ? undefined : held.can.manage;
 	const action = useAction(held);
 	const id = useId();
 	const [draft, setDraft] = useState<string>();

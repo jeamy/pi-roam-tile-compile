@@ -1,14 +1,14 @@
 // The table on the server: its stored values, the feed they share, and the picture route.
 import {
+	type Caller,
 	type Ctx,
+	callerKeyOf,
 	defineFacet,
 	forbidden,
 	invalid,
 	type PiRoamPrincipal,
-	Workspace,
-	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { defaultAddress, readAddress } from "./backend/address.ts";
 import { sameRun, TableKind } from "./contract.ts";
 import { serveFeed } from "./feed-object.ts";
@@ -22,7 +22,7 @@ export default defineFacet((host) => {
 	servePictures(host);
 	thingServer(host, TableKind, {
 		values: [AddressValue, LayoutValue, ChoiceValue],
-		implement: ({ thing, workspace, self }) => {
+		implement: ({ thing, workspace, caller, self }) => {
 			const address = AddressValue.at(self, thing);
 			const layout = LayoutValue.at(self, thing);
 			const choice = ChoiceValue.at(self, thing);
@@ -65,7 +65,7 @@ export default defineFacet((host) => {
 					return null;
 				},
 				setAddress: async ({ address: typed }, ctx) => {
-					await checkAdmin(workspace, ctx);
+					await checkOwner(caller, ctx);
 					const read = readAddress(typed);
 					if (read === undefined) {
 						throw invalid("args", "tile-compile: the address is no plain http or https origin", {
@@ -85,18 +85,15 @@ export default defineFacet((host) => {
 });
 
 /**
- * Refuses a caller who isn't an Admin of the place. Whoever makes a table is its Admin, and an Editor may make one: that
- * alone must not let them choose which address the Pi's server calls.
+ * Refuses a caller who isn't an owner of the Pi. The server calls the address from its own machine, so choosing it is no
+ * right of a place: whoever makes a session or a table is an Admin there.
  */
-async function checkAdmin(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	const place = await ctx.get(Workspace, { workspace });
-	try {
-		// Share is the place's Admins'.
-		if (place.setRole !== undefined) return;
-	} finally {
-		place.release();
+async function checkOwner(caller: Caller, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	if (caller.kind === "person") {
+		const access = await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) });
+		if (access.owner.value) return;
 	}
-	throw forbidden("tile-compile: only an Admin of the place may set the backend's address", {
-		message: messages.message("onlyAdmin"),
+	throw forbidden("tile-compile: only an owner of the Pi may set the backend's address", {
+		message: messages.message("onlyOwner"),
 	});
 }
