@@ -183,7 +183,11 @@ function DarkScale() {
 }
 
 /** What is switched on, for the tile's head and the wire. */
+export const calibrationState = (t: Words, desk: Desk): string =>
+	KINDS.filter((kind) => isOn(desk, `use_${kind}`))
+		.map((kind) => t(kind))
+		.join(", ") || t("off");
+
 export function calibrationWords(t: Words, desk: Desk): string {
-	const on = KINDS.filter((kind) => isOn(desk, `use_${kind}`)).map((kind) => t(kind));
-	return on.length === 0 ? t("calibrationOff") : on.join(", ");
+	return KINDS.some((kind) => isOn(desk, `use_${kind}`)) ? calibrationState(t, desk) : t("calibrationOff");
 }

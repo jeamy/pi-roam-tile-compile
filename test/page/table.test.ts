@@ -311,7 +311,13 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("gives a Viewer the same to see, and nothing to change", async () => {
 		const { browser } = await open({ role: "viewer" });
 		await says("[data-tile=statistics]", "2.75 px");
-		assert.equal(await browser.evaluate("document.querySelectorAll('[data-tile] [aria-expanded]').length"), 0);
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-head] [aria-expanded]').length"), 0);
+		await browser.wait("document.querySelectorAll('[data-tile] [data-field]').length > 10");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-tile] [data-field]:enabled').length"), 0);
+		assert.equal(
+			await browser.evaluate("document.querySelectorAll('[data-choose], [data-scan], [data-undo]').length"),
+			0,
+		);
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-run] button').length"), 0);
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-run] input:enabled').length"), 0);
 		await clean();
@@ -573,6 +579,8 @@ describe("the table on a phone", { skip: BROWSER_SKIP }, () => {
 		for (const n of [1, 2, 3, 4, 5, 6]) {
 			await browser.click(`[data-tile-compile] button:nth-of-type(${n}):has(b)`);
 			await shows("[data-large]");
+			// The parameters: their file's long path has to break too.
+			if (n === 3) await says("[data-save-panel]", "config.yaml");
 			await shot(`phone-${n}`);
 			const wide = await browser.evaluate<boolean>(
 				`(() => { const e = ${find("[data-large]")}; return e.scrollWidth > e.clientWidth || document.documentElement.scrollWidth > innerWidth; })()`,

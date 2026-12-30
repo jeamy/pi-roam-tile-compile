@@ -16,7 +16,7 @@ import { type Arranging, Stage, type Tile } from "./grid/stage.tsx";
 import { messages } from "./messages.ts";
 import styles from "./table.module.css";
 import type { Shown } from "./table-route.ts";
-import { CalibrationTile, calibrationWords } from "./tiles/calibration.tsx";
+import { CalibrationTile, calibrationState, calibrationWords } from "./tiles/calibration.tsx";
 import { LightsLarge, LightsTile } from "./tiles/lights.tsx";
 import { MonitorLarge, MonitorTile } from "./tiles/monitor.tsx";
 import { useLabel } from "./tiles/param.tsx";
@@ -118,7 +118,7 @@ export function TableScreen({ held, route }: Props) {
 		},
 		calibration: {
 			title: t("calibration"),
-			status: desk.params.length === 0 ? "" : calibrationWords(t, desk),
+			status: desk.params.length === 0 ? "" : calibrationState(t, desk),
 			glance: calibrationWords(t, desk),
 			body: <CalibrationTile />,
 		},

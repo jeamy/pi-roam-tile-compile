@@ -1,14 +1,14 @@
 # Tile Compile
 
-A table for [tile_compile](https://github.com/jeamy/tile_compile), the astronomical image stacker: watch a run's phases,
-log and result, look through its measurements and compare two runs, on a free canvas of connected tiles. A plugin for Pi
-Roam, in English and German.
+A table for [tile_compile](https://github.com/jeamy/tile_compile), the astronomical image stacker: choose and scan lights,
+edit the config with help and suggestions, watch a run's phases, log and result, and compare two runs, on a free canvas
+of connected tiles. A plugin for Pi Roam, in English and German.
 
 It needs a running **tile_compile backend** (`tile_compile_web_backend`), which you start yourself as you always do. The
 plugin never starts or stops one, and works beside tile_compile's own web page on the same backend.
 
-**This version only reads.** It starts, stops, resumes, saves and deletes nothing. Scanning lights, calibration,
-parameters, starting runs, the live editor and the tools are planned.
+**It starts, stops, resumes and deletes no run.** Two things leave the table, each on a press alone: a scan of the lights,
+and the config draft when it is saved. Starting runs, the live editor and the tools are planned.
 
 ## Install
 
@@ -24,6 +24,13 @@ Then make a table with **+ New** › Tile Compile. It asks the backend at `http:
 
 ## The tiles
 
+- **Lights**: the lights' folder, the object, the colour mode, the output folder and the run's name, and for monochrome
+  lights a folder or pattern per filter. A scan tells how many frames there are and what their headers say.
+- **Calibration**: Bias, Dark and Flat, each from a folder or a master. The dark is compared with the lights by what file
+  headers and the dark's name say, with where each figure is from. What neither tells is named, not assumed.
+- **Parameters**: every parameter the backend's schema has, with its limits, its help and suggested values: the default,
+  the shown run's value, and values for a situation such as few frames. Large, they stand in groups with a search over
+  names, paths and help texts. Presets load as changes.
 - **Runs**: the runs the backend lists. A press shows one on the table; ticks choose two to compare. Unless you chose
   one, the table shows the run in progress, else the newest.
 - **Run monitor**: every phase with its duration, the progress of a run that goes on, its log and its result picture. A
@@ -46,15 +53,40 @@ What a run has not measured is said in words, never shown as 0.
 Where tiles are and which runs are chosen belong to the table: everyone who has it open sees the same, also after a
 reload. On a phone the tiles stand one below the other.
 
+## The config draft
+
+The tiles Calibration and Parameters edit one draft, kept with the table: everyone at it sees the same, and changes made
+at the same time are merged value by value. A suggestion becomes a change only when it is pressed, and each change can be
+taken back. Where two chosen situations contradict each other, both values are shown and nobody's is taken.
+
+**Check and save** has the backend check the draft and shows each change with the value before and after. Saved, it is the
+backend's config: **for the next run, also one started from tile_compile's own page**. A run in progress has its own copy
+and doesn't change. Only the changed values are written; comments, order and all other lines stay.
+
+If someone else saved meanwhile, here or in tile_compile's own page, nothing is written over. The table shows their changes
+beside yours, and you say per value which one counts. It looks every 20 seconds, so this mostly shows before you save.
+
+tile_compile's own page saves without looking: it may write over what was saved here. The backend's list of versions has no
+texts, so older versions aren't offered.
+
+The help texts are read from the backend when they are needed. Without them the descriptions of its schema are shown.
+
 ## Who may do what
 
 | Role on the table | May |
 | --- | --- |
 | Viewer | see runs, measurements and pictures |
-| Editor | also arrange tiles and choose runs |
+| Editor | also arrange tiles, choose runs, and edit the lights' form and the draft |
+| Admin of the Pi | also browse the backend's folders, scan, check and save the config |
 | Owner of the Pi, as Admin of the table | also set the backend's address |
 
-Whoever may see the table sees every run its backend lists, with the runs' folders. An Editor of any place may make a
+Browsing, scanning and saving reach the whole machine and every table, so they follow the role at the Pi itself. Being Admin
+of a session or a project isn't enough: anyone who may make a session is an Admin there.
+
+Folders are chosen from those the backend may read. To allow another one, choose it once in a folder dialog of
+tile_compile's own page.
+
+Whoever may see the table sees every run its backend lists, with the runs' folders, and the paths in its config. An Editor of any place may make a
 table, and a new one asks the default backend. So **everyone who may make a table sees all runs of the default backend,
 with their folders**: install the plugin only where that is fine.
 
@@ -76,9 +108,12 @@ the backend writes a file into the run's folder when it answers that call.
 The backend remembers which folder belongs to a run's id for as long as it runs. With two folders of the same id it may
 refuse the second one with 409, also in tile_compile's own web page.
 
+A scan shows as the last scan in tile_compile's own page too. That page also offers a pattern, a maximum of frames and a
+sorting for a single folder: the backend uses them neither for a scan nor for a run, so they are missing here.
+
 ## For agents
 
-An agent makes a table with `jeamy__tile_compile__table__make`. Tools to read runs are planned.
+An agent makes a table with `jeamy__tile_compile__table__make`. Tools to read runs and to suggest values are planned.
 
 ## Develop
 

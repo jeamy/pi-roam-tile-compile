@@ -241,7 +241,13 @@ export class FakeBackend {
 		if (pathname === "/api/config/current") {
 			const config = path === null ? this.config : path === "/made-up/presets/wide.yaml" ? PRESET : undefined;
 			if (config === undefined) return { value: { error: true, code: "PATH_NOT_ALLOWED" }, code: 403 };
-			return { value: { config, source: path ?? "/made-up/config.yaml", source_sha256: sha(config) } };
+			return {
+				value: {
+					config,
+					source: path ?? "/made-up/an_invented_folder_with_a_long_name_that_goes_on_and_on/config.yaml",
+					source_sha256: sha(config),
+				},
+			};
 		}
 		if (pathname === "/api/config/presets") {
 			return { value: { items: [{ name: "wide.yaml", path: "/made-up/presets/wide.yaml", is_dir: false }] } };
@@ -279,7 +285,11 @@ export class FakeBackend {
 			}
 			this.config = String(body.yaml);
 			if (this.onSave === "vanish") return response.destroy();
-			return json({ saved: true, path: "/made-up/config.yaml", source_sha256: sha(this.config) });
+			return json({
+				saved: true,
+				path: "/made-up/an_invented_folder_with_a_long_name_that_goes_on_and_on/config.yaml",
+				source_sha256: sha(this.config),
+			});
 		}
 		if (path === "/api/scan") {
 			const id = `job_${this.jobs.size + 1}`;
