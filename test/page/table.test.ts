@@ -419,7 +419,7 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		backend.tell(run);
 		await says("[data-tile=statistics]", "Evaluation available");
 		await says("[data-tile=statistics]", "32 of 40");
-		await says("[data-tile=statistics]", "1 of 5 to check");
+		await says("[data-tile=statistics]", "2 of 5 to check");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-large], [role=dialog]').length"), 0);
 		await shot("evaluation-tile");
 		await large();
@@ -431,10 +431,10 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 			"[data-check=lost]",
 			"8 with a predicted position the stars don't confirm: residual not measurable for 7, above the limit of 0.7 proxy pixels for 1.",
 		);
-		await says("[data-check=lost]", "limit at most 20 % (set by the plugin)");
+		await says("[data-check=lost]", "limit at most 10 % (set by the plugin)");
 		await says("[data-check=candidate]", "threshold for Multiband: at most 0.95 (the run's config)");
 		await says("[data-check=candidate]", "Source: forward_drizzle.json, effective_config.json");
-		await says("[data-check=lost]", "Median left out / used: FWHM 9 / 4.1 px, background 7 / 2.");
+		await says("[data-check=lost]", "Median left out / used: FWHM 9 px / 4.1 px, background 7 / 2.");
 		await says(
 			"[data-check=lost]",
 			"0.7 proxy pixels (registration.model_prediction_max_residual_px, the run's config)",
@@ -554,6 +554,31 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await browser.call("Input.insertText", { text: "3211" });
 		await press("Enter");
 		await browser.wait(`${find("[data-value=fwhm]")}.innerText === "5.5 px"`);
+		await clean();
+	});
+
+	it("marks a frame whose FWHM is at the ceiling of the measurement, and says so of a whole run", async () => {
+		const night = { ...CLOUDS, fwhm: (at: number) => (at >= 20 && at < 30 ? 13.9 : 4) };
+		backend.runs = [
+			finishedRun("night-2", { day: 7, night }),
+			finishedRun("night-1", { night: { frames: 9, fwhm: () => 14.2 } }),
+		];
+		const { browser } = await open();
+		await large();
+		await says("[data-check=lost]", "FWHM 13.9 px (at the ceiling) / 4 px");
+		await openPart("frames");
+		await shows("[data-curve=fwhm] [data-ceiling]");
+		await says("[data-shows=frames]", "Dashed: from 13.5 px on at the ceiling of the FWHM measurement (14.3 px)");
+		await says("[data-readout]", "FWHM at the ceiling, no star profile measurable");
+		await browser.evaluate(`${find("[data-timeline]")}.focus()`);
+		await press("Home");
+		assert.equal((await text("[data-readout]")).includes("ceiling"), false);
+		await browser.click("[data-large] > header button");
+		await browser.click("[data-run=night-1] button");
+		await says("[data-tile=monitor]", "night-1");
+		await large();
+		await says("[data-check=fwhm]", "FWHM measurement: median at the ceiling");
+		await says("[data-check=blurred]", "Not applicable: the median of the used frames is at the ceiling");
 		await clean();
 	});
 

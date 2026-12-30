@@ -2,10 +2,11 @@
 import { Button } from "@earendil-works/elanor-react";
 import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { atCeiling, FWHM_CEILING, FWHM_UNSURE } from "../checks.ts";
 import type { FrameValues, Measures } from "../contract.ts";
 import type { Reading } from "../table-view.tsx";
 import { useWords } from "../words.ts";
-import { lineOf, rangeOf, stretchesOf } from "./course.ts";
+import { heightOf, lineOf, rangeOf, stretchesOf } from "./course.ts";
 import { NotYet } from "./parts.tsx";
 import { frameWord, lostGroups } from "./reasons.ts";
 import styles from "./statistics.module.css";
@@ -85,6 +86,7 @@ function Curves({ values }: { readonly values: FrameValues }) {
 				? frameWord(t, group)
 				: `${t("frameLost")}: ${frameWord(t, group)}`;
 
+	const ceiling = atCeiling(values.fwhm[at]) ? t("frameCeiling") : "";
 	const pointed = (event: PointerEvent<HTMLElement>) => {
 		const { left, width } = event.currentTarget.getBoundingClientRect();
 		goTo(Math.floor(((event.clientX - left) / width) * count));
@@ -143,6 +145,7 @@ function Curves({ values }: { readonly values: FrameValues }) {
 				<span className={styles.state} data-frame-state={group?.used === false ? "lost" : "used"}>
 					{state}
 				</span>
+				{ceiling !== "" && <span className={styles.ceiling}>{ceiling}</span>}
 			</div>
 			<div className={styles.timeline}>
 				<Drawn values={values} />
@@ -155,7 +158,7 @@ function Curves({ values }: { readonly values: FrameValues }) {
 				    leaves a finger's sideways drag to it. Where the pointer is counts, not where its own thumb would be. */}
 				<input
 					aria-label={t("frames")}
-					aria-valuetext={`${t("frame", at + 1)}, FWHM ${valueText(t, "fwhm", values.fwhm[at] ?? null)}, ${state}`}
+					aria-valuetext={`${t("frame", at + 1)}, FWHM ${valueText(t, "fwhm", values.fwhm[at] ?? null)}, ${[ceiling, state].filter(Boolean).join(", ")}`}
 					data-timeline=""
 					max={count}
 					min={1}
@@ -232,6 +235,7 @@ const Drawn = memo(function Drawn({ values }: { readonly values: FrameValues }) 
 		const { of, title, look } = curve;
 		const log = "log" in curve;
 		const range = rangeOf(values[of], "most" in curve ? curve.most : undefined);
+		const ceiling = of === "fwhm" && values.fwhm.some(atCeiling) && range !== null && range.high >= FWHM_UNSURE;
 		return (
 			<div className={styles.curve} key={of}>
 				<div>
@@ -261,8 +265,20 @@ const Drawn = memo(function Drawn({ values }: { readonly values: FrameValues }) 
 								y={0}
 							/>
 						))}
+						{ceiling && (
+							<path
+								d={`M0 ${heightOf(FWHM_UNSURE, range, HEIGHT).toFixed(1)}H${WIDTH}`}
+								data-ceiling=""
+								data-look="ceiling"
+							/>
+						)}
 						<path d={lineOf(values[of], range, WIDTH, HEIGHT, log)} data-look={look} />
 					</svg>
+				)}
+				{ceiling && (
+					<p className={shared.quiet}>
+						{t("ceilingLine", t("number", FWHM_UNSURE, 1), t("number", FWHM_CEILING, 1))}
+					</p>
 				)}
 			</div>
 		);

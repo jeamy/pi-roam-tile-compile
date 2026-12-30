@@ -117,6 +117,7 @@ const origins = {
 const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = {
 	en: {
 		lostShare: "Share left out",
+		fwhmMedian: "FWHM median of the used frames",
 		pccStars: "Stars used",
 		pccResidual: "Residual (RMS)",
 		candidateRatio: "FWHM, Multiband / Raw",
@@ -125,6 +126,7 @@ const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>>
 	},
 	de: {
 		lostShare: "Anteil aussortiert",
+		fwhmMedian: "FWHM-Median der verwendeten Frames",
 		pccStars: "Verwendete Sterne",
 		pccResidual: "Residuum (RMS)",
 		candidateRatio: "FWHM, Multiband / Raw",
@@ -414,7 +416,7 @@ export const messages = tileCompilePlugin.messages({
 			`Frames left out: ${lost} of ${total}${range === undefined ? "" : `, range ${range[0]} to ${range[1]}`}`,
 		checkLostNone: "Frames left out",
 		checkMedians: (fwhm: string, background: string) =>
-			`Median left out / used: FWHM ${fwhm} px, background ${background}.`,
+			`Median left out / used: FWHM ${fwhm}, background ${background}.`,
 		checkPcc: (used: string, matched: string | null, residual: string) =>
 			`PCC: ${matched === null ? `${used} stars` : `${used} of ${matched} stars`} used, residual ${residual}`,
 		checkPccAgainst: (stars: string, residual: string) =>
@@ -423,6 +425,14 @@ export const messages = tileCompilePlugin.messages({
 		runnerSays: "Reason in the file",
 		checkBlurred: (limit: string, n: string) => `Used frames with an FWHM above ${limit} px: ${n}`,
 		checkBlurredHow: (times: string, median: string) => `${times} × the median of the used frames, ${median} px.`,
+		atCeiling: "at the ceiling",
+		frameCeiling: "FWHM at the ceiling, no star profile measurable",
+		ceilingLine: (from: string, ceiling: string) =>
+			`Dashed: from ${from} px on at the ceiling of the FWHM measurement (${ceiling} px), no star profile measurable.`,
+		checkFwhm: "FWHM measurement: median at the ceiling",
+		ceilingWhy: (ceiling: string) =>
+			`The runner measures in cut-outs of 21 × 21 px. Without a star's profile that gives ${ceiling} px: values close to it are no star width.`,
+		blurredCeiling: "Not applicable: the median of the used frames is at the ceiling of the FWHM measurement.",
 		checkBlurredNone: "Used frames with a high FWHM",
 		checkPhases: (failed: number, of: number) => `Phases with an error or broken off: ${failed} of ${of}`,
 		heldName: (name: string) => heldNames.en[name] ?? name,
@@ -853,7 +863,7 @@ export const messages = tileCompilePlugin.messages({
 			`Aussortierte Frames: ${lost} von ${total}${range === undefined ? "" : `, Bereich ${range[0]} bis ${range[1]}`}`,
 		checkLostNone: "Aussortierte Frames",
 		checkMedians: (fwhm: string, background: string) =>
-			`Median aussortiert / verwendet: FWHM ${fwhm} px, Hintergrund ${background}.`,
+			`Median aussortiert / verwendet: FWHM ${fwhm}, Hintergrund ${background}.`,
 		checkPcc: (used: string, matched: string | null, residual: string) =>
 			`PCC: ${matched === null ? `${used} Sterne` : `${used} von ${matched} Sternen`} verwendet, Residuum ${residual}`,
 		checkPccAgainst: (stars: string, residual: string) =>
@@ -862,6 +872,14 @@ export const messages = tileCompilePlugin.messages({
 		runnerSays: "Grund laut Datei",
 		checkBlurred: (limit: string, n: string) => `Verwendete Frames mit FWHM über ${limit} px: ${n}`,
 		checkBlurredHow: (times: string, median: string) => `${times} × Median der verwendeten Frames, ${median} px.`,
+		atCeiling: "an der Messgrenze",
+		frameCeiling: "FWHM an der Messgrenze, kein Sternprofil messbar",
+		ceilingLine: (from: string, ceiling: string) =>
+			`Gestrichelt: ab ${from} px an der Messgrenze der FWHM (${ceiling} px), kein Sternprofil messbar.`,
+		checkFwhm: "FWHM-Messung: Median an der Messgrenze",
+		ceilingWhy: (ceiling: string) =>
+			`Der Runner misst in Ausschnitten von 21 × 21 px. Ohne Sternprofil ergibt das ${ceiling} px: Werte nahe daran sind keine Sternbreite.`,
+		blurredCeiling: "Nicht anwendbar: Der Median der verwendeten Frames liegt an der Messgrenze der FWHM.",
 		checkBlurredNone: "Verwendete Frames mit hoher FWHM",
 		checkPhases: (failed: number, of: number) => `Phasen mit Fehler oder Abbruch: ${failed} von ${of}`,
 		heldName: (name: string) => heldNames.de[name] ?? name,

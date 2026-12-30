@@ -5,7 +5,7 @@ import type { Candidate, Measures, Phase } from "./contract.ts";
 /** The plugin's own limits, all of them: no file of a run holds them. The README's table names them too. */
 export const LIMITS = {
 	/** Share of the frames left out. */
-	lostShare: 0.2,
+	lostShare: 0.1,
 	/** A used frame counts as blurred above this many times the median FWHM of the run's used frames. */
 	blurredTimes: 1.5,
 	/** Share of the used frames' weight (`g_eff`) that blurred ones hold. */
@@ -13,6 +13,16 @@ export const LIMITS = {
 	/** Phases with an error or broken off. */
 	failedPhases: 0,
 } as const;
+
+/**
+ * The widest a star can be measured, in px. The runner takes the second moments of a cut-out of 21 x 21 px around it as
+ * the FWHM of a Gaussian: one filled evenly, without a star's profile, gives this much. A value close to it is no width.
+ */
+const WINDOW_PX = 21;
+export const FWHM_CEILING = 2 * Math.sqrt(2 * Math.LN2) * Math.sqrt((WINDOW_PX ** 2 - 1) / 12);
+/** From here on a measured FWHM counts as at that ceiling. */
+export const FWHM_UNSURE = 0.95 * FWHM_CEILING;
+export const atCeiling = (fwhm: number | null | undefined): boolean => fwhm != null && fwhm >= FWHM_UNSURE;
 
 /** The parameters whose defaults are limits: the defaults are the backend's, read as it has them now. */
 export const LIMIT_PARAMS = { pccStars: "pcc.min_stars", pccResidual: "pcc.max_residual_rms" } as const;
@@ -23,13 +33,20 @@ export const NO_DEFAULTS: Defaults = { pccStars: null, pccResidual: null };
 /** `none`: there is nothing to hold against a limit, or no limit. */
 export type Level = "check" | "ok" | "none";
 
-export type CheckId = "lost" | "pcc" | "candidate" | "blurred" | "phases";
+export type CheckId = "lost" | "fwhm" | "pcc" | "candidate" | "blurred" | "phases";
 
 /** A value held against its limit. */
 export type Held = {
-	readonly name: "lostShare" | "pccStars" | "pccResidual" | "candidateRatio" | "blurredShare" | "failedPhases";
+	readonly name:
+		| "lostShare"
+		| "fwhmMedian"
+		| "pccStars"
+		| "pccResidual"
+		| "candidateRatio"
+		| "blurredShare"
+		| "failedPhases";
 	readonly value: number;
-	readonly unit: "percent" | "ratio" | "stars" | "number" | "phases";
+	readonly unit: "px" | "percent" | "ratio" | "stars" | "number" | "phases";
 	/** Null when it could not be read. */
 	readonly limit: number | null;
 	readonly side: "atMost" | "atLeast";
@@ -64,7 +81,14 @@ export type Checked = {
 
 /** The checks in a fixed order. */
 export function checksOf({ measures, phases, defaults }: Checked): Check[] {
-	return [lost(measures), pcc(measures, defaults), candidate(measures), blurred(measures), failed(phases)];
+	return [
+		lost(measures),
+		...ceiling(measures),
+		pcc(measures, defaults),
+		candidate(measures),
+		blurred(measures),
+		failed(phases),
+	];
 }
 
 /** How many of `checks` have a value beyond its limit. */
@@ -90,6 +114,14 @@ function lost({ frameStats: frames }: Measures): Check {
 	const share = frames === null || frames.total === 0 ? null : (frames.total - frames.used) / frames.total;
 	const sources = [SAMPLING, REGISTRATION, METRICS, CONFIG];
 	return judged("lost", hold("lostShare", "percent", share, plugin(LIMITS.lostShare)), sources);
+}
+
+/** Only there when the used frames' median says nothing of their stars. */
+function ceiling({ frameStats }: Measures): Check[] {
+	const median = frameStats?.fwhm.used ?? null;
+	if (!atCeiling(median)) return [];
+	const held = hold("fwhmMedian", "px", median, plugin(FWHM_UNSURE)).map((one) => ({ ...one, beyond: true }));
+	return [judged("fwhm", held, [METRICS, SAMPLING])];
 }
 
 function pcc({ pccStars, pccResidual }: Measures, defaults: Defaults): Check {

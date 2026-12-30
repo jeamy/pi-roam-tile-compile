@@ -284,6 +284,17 @@
 	stroke: var(--semantic-color-text-primary);
 }
 
+.curve path[data-look="ceiling"] {
+	stroke: var(--semantic-color-text-secondary);
+	stroke-width: 1;
+	stroke-dasharray: 5 4;
+}
+
+.ceiling {
+	grid-column: 1 / -1;
+	color: var(--semantic-color-text-warning);
+}
+
 .ends {
 	display: flex;
 	flex-wrap: wrap;

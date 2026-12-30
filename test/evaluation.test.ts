@@ -6,7 +6,17 @@ import { framesOf } from "../backend/frames.ts";
 import { condense } from "../backend/measures.ts";
 import { outcomesOf } from "../backend/outcomes.ts";
 import { inputOf, tookOf } from "../backend/run-start.ts";
-import { beyondLimit, type Check, type CheckId, checksOf, type Defaults, LIMITS, NO_DEFAULTS } from "../checks.ts";
+import {
+	atCeiling,
+	beyondLimit,
+	type Check,
+	type CheckId,
+	checksOf,
+	type Defaults,
+	FWHM_CEILING,
+	LIMITS,
+	NO_DEFAULTS,
+} from "../checks.ts";
 import type { Measures, Phase } from "../contract.ts";
 import { lineOf, rangeOf, stretchesOf } from "../tiles/course.ts";
 import { lostRange } from "../tiles/reasons.ts";
@@ -131,12 +141,12 @@ describe("the checks", () => {
 		checked(measuresOf({ frames, lost: (at) => (at < lost ? "unmeasured" : undefined) })).lost;
 
 	it("hold the frames left out against the plugin's limit, with value, limit and files", () => {
-		assert.equal(LIMITS.lostShare, 0.2);
-		const lost = lostOf(40, 9);
+		assert.equal(LIMITS.lostShare, 0.1);
+		const lost = lostOf(40, 5);
 		assert.equal(lost.level, "check");
 		assert.deepEqual(lost.held[0], {
 			name: "lostShare",
-			value: 0.225,
+			value: 0.125,
 			unit: "percent",
 			limit: LIMITS.lostShare,
 			side: "atMost",
@@ -144,7 +154,7 @@ describe("the checks", () => {
 			beyond: true,
 		});
 		assert.ok(lost.sources.includes("registration_sampling.json"));
-		assert.equal(lostOf(40, 8).level, "ok", "at the limit is within it");
+		assert.equal(lostOf(40, 4).level, "ok", "at the limit is within it");
 		assert.equal(lostOf(30, 0).level, "ok");
 	});
 
@@ -213,6 +223,20 @@ describe("the checks", () => {
 		const unweighed = measuresOf({ ...blurry, weight: () => Number.NaN });
 		assert.deepEqual(unweighed.frameStats?.blurred, { limit: 6, frames: 4, share: null });
 		assert.equal(checked(unweighed).blurred.level, "none");
+	});
+
+	it("say that a median at the ceiling of the measurement is no star width, and call no frame blurred by it", () => {
+		assert.equal(FWHM_CEILING.toFixed(2), "14.26");
+		assert.deepEqual([13.5, 13.6, 14.3, null].map(atCeiling), [false, true, true, false]);
+		const wide = measuresOf({ frames: 30, fwhm: () => 14.2 });
+		assert.equal(wide.frameStats?.blurred, null);
+		const { fwhm, blurred } = checked(wide);
+		assert.deepEqual([fwhm.level, fwhm.held[0]?.value, blurred.level], ["check", 14.2, "none"]);
+		const usual = checksOf({ measures: measuresOf({ frames: 30 }), phases: [], defaults: DEFAULTS });
+		assert.ok(
+			usual.every(({ id }) => id !== "fwhm"),
+			"no check of its own where the median is a width",
+		);
 	});
 
 	it("call no frame blurred in a run whose stars are wide throughout, nor one at the limit itself", () => {

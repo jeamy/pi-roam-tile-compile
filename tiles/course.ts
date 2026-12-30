@@ -21,14 +21,18 @@ export function rangeOf(values: Values, most?: number): Range | null {
 	return { low, high: high > low ? high : low + 1, cut: top > high };
 }
 
+const scaled = (value: number, log: boolean) => (log ? Math.log1p(Math.max(0, value)) : value);
+
+/** How far from the top `value` is drawn. */
+export function heightOf(value: number, range: Range, height: number, log = false): number {
+	const [low, high] = [scaled(range.low, log), scaled(range.high, log)];
+	return height - ((scaled(Math.min(value, range.high), log) - low) / (high - low || 1)) * height;
+}
+
 /** The line through `values`, broken where nothing was measured. `log`: heights by the logarithm of the value + 1. */
 export function lineOf(values: Values, range: Range, width: number, height: number, log = false): string {
-	const scaled = (value: number) => (log ? Math.log1p(Math.max(0, value)) : value);
-	const [low, high] = [scaled(range.low), scaled(range.high)];
-	const spot = (at: number, value: number) => {
-		const y = height - ((scaled(Math.min(value, range.high)) - low) / (high - low || 1)) * height;
-		return `${(((at + 0.5) / values.length) * width).toFixed(1)} ${y.toFixed(1)}`;
-	};
+	const spot = (at: number, value: number) =>
+		`${(((at + 0.5) / values.length) * width).toFixed(1)} ${heightOf(value, range, height, log).toFixed(1)}`;
 	let line = "";
 	let drawing = false;
 	for (const at of drawn(values)) {

@@ -1,7 +1,17 @@
 // The checks as people read them: what was measured, the limit it is held against, where both are from.
 import { Button } from "@earendil-works/elanor-react";
 import type { ReactNode } from "react";
-import { type Check, type CheckId, candidateOf, failedPhases, type Held, LIMIT_PARAMS, LIMITS } from "../checks.ts";
+import {
+	atCeiling,
+	type Check,
+	type CheckId,
+	candidateOf,
+	FWHM_CEILING,
+	failedPhases,
+	type Held,
+	LIMIT_PARAMS,
+	LIMITS,
+} from "../checks.ts";
 import type { Against, Measures, Phase } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import { candidateName, useWords, type Words } from "../words.ts";
@@ -74,7 +84,7 @@ export function CheckList(props: Shown) {
 									<span className={shared.quiet}>{t("fwhmPerFrame")}</span>
 								</>
 							)}
-							{held.length === 0 && <NotYet />}
+							{held.length === 0 && text === "" && <NotYet />}
 							{held.map((one) => (
 								<p data-beyond={one.beyond && level === "check" ? "" : undefined} key={one.name}>
 									<b>{heldText(t, one)}</b>
@@ -112,6 +122,7 @@ function limitText(t: Words, { name, unit, limit, side, from }: Held, { limits }
 }
 
 function amount(t: Words, unit: Held["unit"], value: number): string {
+	if (unit === "px") return t("px", t("number", value, 2));
 	if (unit === "percent") return `${t("number", value * 100, value < 0.001 ? 3 : 2)} %`;
 	return t("number", value, unit === "stars" || unit === "phases" ? 0 : 3);
 }
@@ -125,14 +136,24 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 			if (frames === null) return { title: t("checkLostNone"), text: "" };
 			const range = lostRange(frames.groups);
 			const lost = frames.total - frames.used;
-			const pair = ({ lost, used }: { readonly lost: number | null; readonly used: number | null }) =>
-				`${number(lost, 2)} / ${number(used, 2)}`;
+			const width = (value: number | null) => {
+				if (value === null) return t("notMeasured");
+				const px = t("px", t("number", value, 2));
+				return atCeiling(value) ? `${px} (${t("atCeiling")})` : px;
+			};
+			const { fwhm, background } = frames;
 			const why = [
 				reasonsWords(t, frames.groups, measures.limits.positionResidual),
-				t("checkMedians", pair(frames.fwhm), pair(frames.background)),
+				t(
+					"checkMedians",
+					`${width(fwhm.lost)} / ${width(fwhm.used)}`,
+					`${number(background.lost, 2)} / ${number(background.used, 2)}`,
+				),
 			];
 			return { title: t("checkLost", lost, frames.total, range), text: lost === 0 ? "" : why.join(" ") };
 		}
+		case "fwhm":
+			return { title: t("checkFwhm"), text: t("ceilingWhy", t("number", FWHM_CEILING, 1)) };
 		case "pcc": {
 			const { pccStars, pccMatched, pccResidual } = measures;
 			if (pccStars === null && pccResidual === null) return { title: "PCC", text: "" };
@@ -169,7 +190,9 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 		}
 		case "blurred": {
 			const blurred = frames?.blurred ?? null;
-			if (blurred === null) return { title: t("checkBlurredNone"), text: "" };
+			if (blurred === null) {
+				return { title: t("checkBlurredNone"), text: atCeiling(frames?.fwhm.used) ? t("blurredCeiling") : "" };
+			}
 			const { limit, frames: count } = blurred;
 			return {
 				title: t("checkBlurred", t("number", limit, 2), t("number", count, 0)),
