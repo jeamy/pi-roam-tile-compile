@@ -68,6 +68,12 @@ async function open({ viewport = DESKTOP, colorScheme = "light", role = "editor"
 	const table = await things.make({ kind: TableKind.name, name: "Nights", workspace: pi, input: {}, by: BY }, context);
 	const path = targetPath([pi], { kind: "thing", workspace: pi, thing: table });
 	const { browser } = opened;
+	// The canvas fits its tiles anew as their contents come, which moves a button between the look for it and the press.
+	const click = browser.click.bind(browser);
+	browser.click = async (selector) => {
+		await still(selector);
+		await click(selector);
+	};
 	// English, whatever the machine speaks.
 	const userAgent = await browser.evaluate<string>("navigator.userAgent");
 	await browser.call("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: "en-GB" });
@@ -84,6 +90,11 @@ const find = (selector: string) => `document.querySelector(${JSON.stringify(sele
 const shows = (selector: string) => page!.browser.wait(`${find(selector)} !== null`);
 const says = (selector: string, text: string) =>
 	page!.browser.wait(`(${find(selector)}?.textContent ?? "").includes(${JSON.stringify(text)})`);
+/** Waits until what `selector` matches has stood in one place for ten frames. */
+const still = (selector: string) =>
+	page!.browser.evaluate(
+		`new Promise((done) => { let last = ""; let same = 0; const look = () => { const r = ${find(selector)}?.getBoundingClientRect(); const now = r === undefined ? "" : [r.left, r.top, r.width].join(); same = now !== "" && now === last ? same + 1 : 0; last = now; if (same >= 10) done(true); else requestAnimationFrame(look); }; look(); })`,
+	);
 const gone = (selector: string) => page!.browser.wait(`${find(selector)} === null`);
 /** A key pressed on what has the focus. */
 const press = async (key: string, times = 1) => {
@@ -516,6 +527,13 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await shows("[data-check=lost]");
 		assert.equal(await sideways(), false);
 		await shot("evaluation-phone-summary");
+		assert.equal(
+			await browser.evaluate(
+				`(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)(${find("[data-key-figures]")}.parentElement)`,
+			),
+			false,
+			"both runs' figures are seen at once",
+		);
 		await openPart("phases");
 		assert.equal(await sideways(), false);
 		await shot("evaluation-phone-phases");
