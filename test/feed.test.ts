@@ -138,6 +138,18 @@ for (const status of ["cancelled", "failed"]) {
 	});
 }
 
+it("shows the last phase of a run already called completed as running, and its end once it is there", async () => {
+	const run = finishedRun("night-1");
+	const last = run.phases.length - 1;
+	run.phases[last] = { phase: "HYPERMETRIC_STRETCH", status: "running", pct: 0.5 };
+	const { until } = follow(await backendWith(run));
+	const { monitor } = await until(({ monitor }) => monitor?.phases.length);
+	assert.equal(monitor?.phases[last]?.status, "running");
+	run.phases[last] = { phase: "HYPERMETRIC_STRETCH", status: "ok", pct: 1, duration_s: 3 };
+	run.modified = "2030-01-05T22:00:00Z";
+	await until(({ monitor }) => monitor?.phases[last]?.status === "ok");
+});
+
 it("tells why a run failed: what the status, its phase and its end say", async () => {
 	const run = runningRun("night-2");
 	run.status = "failed";

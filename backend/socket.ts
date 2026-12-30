@@ -154,7 +154,8 @@ function statusOf(payload: Readonly<Record<string, unknown>>): RunStatus {
 		phase: textOf(payload.current_phase, 80),
 		reason: textOf(payload.error, 600).trim(),
 		progress: share(payload.progress),
-		phases: isOver(runStatus) && runStatus !== "unknown" ? brokenOff(ordered) : ordered,
+		// The backend calls a run completed as PCC ends: what runs after it goes on.
+		phases: isOver(runStatus) && !["unknown", "completed"].includes(runStatus) ? brokenOff(ordered) : ordered,
 	};
 }
 
