@@ -1,6 +1,6 @@
 // A table made with the first version opens with this one: what it stored is taken over, what came since starts empty.
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	BACKGROUND_CONTEXT as context,
@@ -14,8 +14,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { Choice, Place, type TableId, TableKind } from "../contract.ts";
-import { layoutOf, START_LAYOUT } from "../grid/geometry.ts";
+import { Choice, type Layout, Place, type TableId, TableKind } from "../contract.ts";
+import { layoutOf, START_LAYOUT, TILE_NAMES, TILE_WIDTH } from "../grid/geometry.ts";
 import { messages } from "../messages.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import tableServer from "../server.ts";
@@ -107,4 +107,105 @@ it("opens a table the first version stored, its tiles, address and choice kept",
 
 it("makes a layout of anything stored", () => {
 	for (const old of [null, 7, {}, { monitor: 1 }, []]) assert.deepEqual(layoutOf(old), START_LAYOUT);
+});
+
+describe("a layout of version 2", () => {
+	const { protocol: _protocol, ...before } = START_LAYOUT;
+	/** Whether the protocol covers a tile, taking each for as high as it may well be. */
+	const covers = (layout: Layout) =>
+		TILE_NAMES.filter((name) => name !== "protocol").filter((name) => {
+			const [a, b] = [layout.protocol, layout[name]];
+			return (
+				a.x < b.x + TILE_WIDTH[name] &&
+				b.x < a.x + TILE_WIDTH.protocol &&
+				Math.abs(a.y - b.y) < (b.folded ? 80 : 450)
+			);
+		});
+
+	it("nobody arranged becomes the start", () => {
+		assert.deepEqual(layoutOf(before, 2), START_LAYOUT);
+	});
+
+	it("keeps each tile where it is, the protocol in a free place", () => {
+		const far = { x: 20_000, y: 20_000, folded: false };
+		const arranged: Partial<Layout>[] = [
+			{ runs: { x: 1500, y: 640, folded: false } },
+			{ runs: { x: 1500, y: 640, folded: false }, calibration: { x: 1500, y: 1120, folded: true } },
+			{ statistics: { x: 1510, y: 700, folded: false }, lights: { x: 1500, y: 0, folded: false } },
+			Object.fromEntries(Object.keys(before).map((name) => [name, far])),
+			Object.fromEntries(Object.keys(before).map((name) => [name, { ...far, x: -20_000 }])),
+		];
+		for (const moved of arranged) {
+			const old = { ...before, ...moved };
+			const { protocol, ...others } = layoutOf(old, 2);
+			assert.deepEqual(others, old);
+			assert.deepEqual(covers({ protocol, ...others }), [], JSON.stringify([protocol, moved]));
+			assert.ok(Math.abs(protocol.x) <= 20_000 && Math.abs(protocol.y) <= 20_000);
+		}
+	});
+
+	it("opens with the table it is stored in, its tiles where they were", async () => {
+		const SecondLayout = obj({
+			...{ lights: Place, calibration: Place, parameters: Place },
+			...{ monitor: Place, runs: Place, statistics: Place },
+		});
+		const SecondKind = tileCompilePlugin.thing("table", {
+			version: 2,
+			state: { layout: SecondLayout },
+			methods: { put: method(obj({ layout: SecondLayout })) },
+			ticks: { read: { label: messages.message("tickRead"), gives: ["layout", "put"], atLeast: viewer } },
+		});
+		const SecondValue = tileCompilePlugin.thingValue(SecondKind, "layout", {
+			version: 2,
+			schema: SecondLayout,
+			empty: before,
+			migrate: () => before,
+		});
+		const secondServer = defineFacet((host) => {
+			thingServer(host, SecondKind, {
+				values: [SecondValue],
+				implement: ({ thing, self }) => {
+					const layout = SecondValue.at(self, thing);
+					return {
+						layout: () => layout.value,
+						put: async (stored, ctx) => {
+							await layout.update(() => stored.layout, ctx);
+							return null;
+						},
+					};
+				},
+			});
+		});
+		const backend = await FakeBackend.start(finishedRun("night-1"));
+		process.env.TILE_COMPILE_ADDRESS = backend.address;
+		const k = await kindServer(
+			{ name: tileCompilePlugin.name, root: ROOT, server: secondServer },
+			SecondKind,
+			context,
+		);
+		try {
+			const ann = await k.person("Ann");
+			const table = await k.thingIn(k.pi, "Arranged");
+			const old = { ...before, runs: { x: 1500, y: 640, folded: true } };
+			await k.holding(ann, k.pi, table, async (ref, ctx) => {
+				await ref.put!({ layout: old }, ctx);
+			});
+			await k.world.reload(tileCompilePlugin.name, context, tableServer);
+			await k.host.root(
+				async (ctx) => {
+					const ref = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
+					await until(ref.protocol!, (protocol) => protocol !== null, within("the protocol", ctx));
+					const { protocol, ...others } = ref.layout!.value;
+					assert.deepEqual(others, old);
+					assert.deepEqual(covers({ protocol, ...others }), []);
+				},
+				context,
+				{ principal: ann },
+			);
+		} finally {
+			await k.close();
+			await backend.down();
+			delete process.env.TILE_COMPILE_ADDRESS;
+		}
+	});
 });
