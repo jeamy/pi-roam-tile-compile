@@ -130,6 +130,7 @@ export const protocolMessages = tileCompilePlugin.messages(
 			factSilent: "No reason in",
 			code: (n: number) => code(n),
 			silentList: (which: readonly string[]) => which.map((one) => silent.en[one] ?? one).join(", "),
+			noCode: (which: readonly string[]) => `not available, ${which.map((one) => silent.en[one] ?? one).join(", ")}`,
 			stderr: "stderr",
 			stderrEnd: "stderr, end",
 			stderrHead: "stderr, first part only: the backend keeps no more",
@@ -198,6 +199,8 @@ export const protocolMessages = tileCompilePlugin.messages(
 			factSilent: "Kein Grund in",
 			code: (n: number) => code(n),
 			silentList: (which: readonly string[]) => which.map((one) => silent.de[one] ?? one).join(", "),
+			noCode: (which: readonly string[]) =>
+				`nicht verfügbar, ${which.map((one) => silent.de[one] ?? one).join(", ")}`,
 			stderr: "stderr",
 			stderrEnd: "stderr, Ende",
 			stderrHead: "stderr, nur erster Teil: Mehr speichert das Backend nicht",

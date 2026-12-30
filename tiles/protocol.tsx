@@ -58,7 +58,7 @@ export function ProtocolTile(props: {
 						<li data-tone={stepTone(step)} key={step.id}>
 							<time dateTime={step.end || step.at}>{clock(step.end || step.at)}</time>
 							<span>{stepName(p, step)}</span>
-							<span className={styles.quiet}>{stepState(t, step)}</span>
+							<span className={styles.outcome}>{stepState(t, step)}</span>
 						</li>
 					))}
 				</ol>
@@ -253,7 +253,8 @@ function CaseRow({ one, run, read }: { readonly one: Case } & Omit<Looking, "loo
 		<li className={styles.entry} data-case="">
 			<time dateTime={at}>{clock(at)}</time>
 			<div>
-				{phase !== "" && <code>{phase}</code>} <span className={styles.text}>{text}</span>
+				{phase !== "" && !text.startsWith(phase) && <code>{phase}</code>}{" "}
+				<span className={styles.text}>{text}</span>
 			</div>
 			<RawEvent event={raw} read={read} run={run} />
 		</li>

@@ -17,7 +17,7 @@ import { messages } from "./messages.ts";
 import styles from "./table.module.css";
 import type { Shown } from "./table-route.ts";
 import { CalibrationTile, calibrationState, calibrationWords } from "./tiles/calibration.tsx";
-import { EndingNote, useProtocolWords } from "./tiles/ending.tsx";
+import { EndingNote, statusWith, useProtocolWords } from "./tiles/ending.tsx";
 import { LightsLarge, LightsTile } from "./tiles/lights.tsx";
 import { MonitorLarge, MonitorTile } from "./tiles/monitor.tsx";
 import { useLabel } from "./tiles/param.tsx";
@@ -153,13 +153,22 @@ export function TableScreen({ held, route }: Props) {
 		},
 		monitor: {
 			title: t("monitor"),
-			status: monitor === null ? "" : runWord(t, monitor),
+			status:
+				monitor === null ? "" : runWord(t, { ...monitor, status: statusWith(monitor.status, protocol?.ending) }),
 			glance:
-				monitor === null
-					? nothingWords
-					: selected === null
-						? monitor.run.name
-						: `${monitor.run.name}, ${candidateName(t, selected)} ${t("chosen")}`,
+				monitor === null ? (
+					nothingWords
+				) : protocol?.ending ? (
+					<>
+						{monitor.run.name}
+						<br />
+						<EndingNote ending={protocol.ending} />
+					</>
+				) : selected === null ? (
+					monitor.run.name
+				) : (
+					`${monitor.run.name}, ${candidateName(t, selected)} ${t("chosen")}`
+				),
 			body:
 				monitor === null ? (
 					nothing

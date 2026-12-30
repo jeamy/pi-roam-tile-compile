@@ -42,6 +42,13 @@ export function endingLine(p: ProtocolWords, t: Words, ending: Ending): string {
 	return parts.filter(Boolean).join(", ");
 }
 
+/**
+ * A run's status word with what its ending tells: of a stopped run without a job the backend knows only that it broke
+ * off.
+ */
+export const statusWith = (status: string, ending: Ending | null | undefined): string =>
+	status === "aborted" && ending?.kind === "stopped" ? "cancelled" : status;
+
 export function EndingNote({ ending }: { readonly ending: Ending }) {
 	const [p, t] = [useProtocolWords(), useWords()];
 	return (
@@ -57,6 +64,7 @@ export function EndingFacts({ ending }: { readonly ending: Ending }) {
 	const { at, atLast, phase, between, progress, reason, source, stopAt, exitCode, stderr, stderrPart, last, silent } =
 		ending;
 	const known = reasonOf(p, ending) !== "" || exitCode !== null;
+	const noJob = silent.filter((one) => one === "jobNone" || one === "jobUnread");
 	const rows: (readonly [string, string])[] = [
 		[p("factKind"), kindOf(p, ending)],
 		[p(atLast ? "factLastEntry" : "factTime"), fullTime(at)],
@@ -65,7 +73,11 @@ export function EndingFacts({ ending }: { readonly ending: Ending }) {
 		[p("factReason"), reason || reasonOf(p, ending) || (exitCode === null ? p("noReason") : p("exitCode", exitCode))],
 		...(known ? [[p("factSource"), p("source", source)] as const] : []),
 		...(stopAt === "" ? [] : [[p("factStop"), fullTime(stopAt)] as const]),
-		...(exitCode === null ? [] : [[p("factExit"), p("code", exitCode)] as const]),
+		...(exitCode !== null
+			? [[p("factExit"), p("code", exitCode)] as const]
+			: known && noJob.length > 0
+				? [[p("factExit"), p("noCode", noJob)] as const]
+				: []),
 		...(last === null || atLast
 			? []
 			: [[p("factLastEntry"), [last.type, last.phase, fullTime(last.at)].filter(Boolean).join(", ")] as const]),

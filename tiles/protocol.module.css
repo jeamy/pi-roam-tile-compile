@@ -74,10 +74,6 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.recent li[data-tone="bad"] > span:last-child {
-	color: var(--semantic-color-text-negative);
-}
-
 .ending {
 	overflow-wrap: anywhere;
 }
@@ -189,6 +185,10 @@
 	overflow-wrap: anywhere;
 }
 
+.entry[data-case] {
+	grid-template-columns: 5rem minmax(0, 1fr) auto;
+}
+
 .entry code,
 .phase {
 	font: var(--semantic-typography-code-secondary);
@@ -208,6 +208,7 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.recent li[data-tone="bad"] .outcome,
 .entry[data-tone="bad"] .outcome {
 	color: var(--semantic-color-text-negative);
 }
@@ -250,7 +251,8 @@
 }
 
 @container (inline-size < 40rem) {
-	.entry {
+	.entry,
+	.entry[data-case] {
 		grid-template-columns: minmax(0, 1fr) auto;
 	}
 
