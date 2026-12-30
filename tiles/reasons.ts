@@ -1,32 +1,43 @@
-// Why frames were left out, in words: the runner's reasons and what the sampling plan says of a predicted position.
-import type { FrameGroup } from "../contract.ts";
+// Why frames were left out, in words: their predicted position and, besides, what the registration had said of them.
+import type { FrameGroup, Measures } from "../contract.ts";
 import type { Words } from "../words.ts";
 
-/** A group's code in words. The runner may give several reasons at once. */
-export const reasonWord = (t: Words, code: string): string =>
-	code
+const rejectedWord = (t: Words, rejected: string): string =>
+	rejected
 		.split("+")
-		.map((one) => t("frameReason", one))
+		.map((one) => t("rejection", one))
 		.join(", ");
+
+/** What became of one frame of `group`. */
+export function frameWord(t: Words, { code, rejected }: FrameGroup): string {
+	const word = t("frameReason", code);
+	return rejected === "" ? word : `${word}; ${t("rejectedBefore", rejectedWord(t, rejected))}`;
+}
 
 export const lostGroups = (groups: readonly FrameGroup[]): FrameGroup[] => groups.filter(({ used }) => !used);
 
-/** How many frames each reason left out, the most frequent first. */
-export function reasonsWords(t: Words, groups: readonly FrameGroup[]): string {
+const counted = (groups: readonly FrameGroup[]) => groups.reduce((sum, { count }) => sum + count, 0);
+
+/** Why the frames left out were, with how many each, and which of them the registration had rejected before. */
+export function reasonsWords(t: Words, groups: readonly FrameGroup[], limit: Measures["limits"]["positionResidual"]) {
 	const lost = lostGroups(groups);
-	const of = (code: string) => lost.find((group) => group.code === code)?.count ?? 0;
-	// Two ways to one reason: the stars don't confirm the position the runner predicted.
-	const [unmeasured, above] = [of("unconfirmed"), of("residualAbove")];
-	const lines = lost
-		.filter(({ code }) => code !== "unconfirmed" && code !== "residualAbove")
-		.map(({ code, count }) => ({ count, words: `${count} ${reasonWord(t, code)}` }));
+	const of = (code: string) => counted(lost.filter((group) => group.code === code));
+	const [unmeasured, above, none] = [of("unconfirmed"), of("residualAbove"), of("noTransform")];
+	const lines: string[] = [];
 	if (unmeasured + above > 0) {
-		lines.push({ count: unmeasured + above, words: t("notConfirmed", unmeasured + above, unmeasured, above) });
+		const most = limit === null ? "" : t("number", limit, 3);
+		lines.push(t("notConfirmed", unmeasured + above, unmeasured, above, most));
 	}
-	return lines
-		.sort((a, b) => b.count - a.count)
-		.map(({ words }) => words)
-		.join("; ");
+	if (none > 0) lines.push(`${none} ${t("frameReason", "noTransform")}.`);
+	const before = new Map<string, number>();
+	for (const { rejected, count } of lost) {
+		if (rejected !== "") before.set(rejected, (before.get(rejected) ?? 0) + count);
+	}
+	if (before.size > 0) {
+		const each = [...before].sort(([, a], [, b]) => b - a).map(([code, n]) => `${n} ${rejectedWord(t, code)}`);
+		lines.push(t("ofThemRejected", each.join(", ")));
+	}
+	return lines.join(" ");
 }
 
 /** The first and the last frame left out, counted from 1; undefined when all were used. */

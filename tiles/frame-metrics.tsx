@@ -7,7 +7,7 @@ import type { Reading } from "../table-view.tsx";
 import { useWords } from "../words.ts";
 import { lineOf, rangeOf, stretchesOf } from "./course.ts";
 import { NotYet } from "./parts.tsx";
-import { lostGroups, reasonWord } from "./reasons.ts";
+import { frameWord, lostGroups } from "./reasons.ts";
 import styles from "./statistics.module.css";
 import shared from "./tiles.module.css";
 
@@ -82,8 +82,8 @@ function Curves({ values }: { readonly values: FrameValues }) {
 		group === undefined
 			? t("frameUnknown")
 			: group.used
-				? reasonWord(t, group.code)
-				: `${t("frameLost")}: ${reasonWord(t, group.code)}`;
+				? frameWord(t, group)
+				: `${t("frameLost")}: ${frameWord(t, group)}`;
 
 	const pointed = (event: PointerEvent<HTMLElement>) => {
 		const { left, width } = event.currentTarget.getBoundingClientRect();

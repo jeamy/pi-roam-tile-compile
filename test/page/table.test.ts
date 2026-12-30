@@ -411,7 +411,10 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await says("[data-key-figures]", "270 of 300");
 		await says("[data-rule=sameInput]", "Comparison run: night-2.");
 		await says("[data-check=lost]", "Frames left out: 8 of 40, range 21 to 30");
-		await says("[data-check=lost]", "6 position predicted, not confirmed by the stars (5 not measurable, 1 with");
+		await says(
+			"[data-check=lost]",
+			"8 with a predicted position the stars don't confirm: residual not measurable for 7, above the limit of 0.7 proxy pixels for 1.",
+		);
 		await says("[data-check=lost]", "limit at most 5 % (set by the plugin)");
 		await says("[data-check=candidate]", "threshold for Multiband: at most 0.95 (the run's config)");
 		await says("[data-check=candidate]", "Source: forward_drizzle.json, effective_config.json");
@@ -432,12 +435,15 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-curve]').length"), 5);
 		const at = () => browser.evaluate<string>(`${find("[data-timeline]")}.value`);
 		assert.equal(await at(), "21", "it begins at the first frame left out");
-		await says("[data-readout]", "Not used: CC below the limit");
+		await says(
+			"[data-readout]",
+			"Not used: position predicted, not confirmed by the stars (residual not measurable); rejected by the registration before: CC below the limit",
+		);
 		assert.equal(await text("[data-value=fwhm]"), "9 px");
 		await browser.evaluate(`${find("[data-timeline]")}.focus()`);
 		await press("ArrowRight", 4);
 		assert.equal(await at(), "25");
-		await says("[data-readout]", "used, position predicted");
+		await says("[data-readout]", "used, position predicted; rejected by the registration before: CC below the limit");
 		await press("Home");
 		assert.equal(await at(), "1");
 		await press("ArrowLeft");
@@ -471,7 +477,10 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await says("[data-pipeline=REGISTRATION]", "reference frame 21");
 		await says("[data-pipeline=REGISTRATION]", "8 frames left out");
 		await says("[data-pipeline=STACKING]", "no figures in the log");
-		await says("[data-reasons]", "1 CC below the limit; 1 no link to the neighbouring frames");
+		await says(
+			"[data-reasons]",
+			"rejected these of them before: 1 CC below the limit, 1 no link to the neighbouring frames.",
+		);
 		await says("[data-shows=phases]", "1 of the used frames have a predicted position.");
 		await shot("evaluation-phases-dark");
 		await openPart("frames");

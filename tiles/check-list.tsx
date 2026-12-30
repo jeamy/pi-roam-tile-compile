@@ -116,7 +116,7 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 			const lost = frames.total - frames.used;
 			return {
 				title: t("checkLost", lost, frames.total, range),
-				text: lost === 0 ? "" : `${reasonsWords(t, frames.groups)}.`,
+				text: lost === 0 ? "" : reasonsWords(t, frames.groups, measures.limits.positionResidual),
 			};
 		}
 		case "medians": {

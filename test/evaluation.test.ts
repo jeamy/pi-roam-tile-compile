@@ -25,17 +25,24 @@ function frames(night: Night) {
 }
 
 describe("the frames of a run", () => {
-	it("are used as the sampling plan says, those left out with the runner's reason or that of their position", () => {
+	it("are used as the sampling plan says, those left out for their position, the registration's rejection beside it", () => {
 		const { stats, values } = frames(CLOUDS);
 		assert.deepEqual([stats?.used, stats?.total], [32, 40]);
 		assert.deepEqual(stats?.groups, [
-			{ code: "used", used: true, count: 31, first: 1, last: 40 },
-			{ code: "low_cc", used: false, count: 1, first: 21, last: 21 },
-			{ code: "disconnected_temporal_component", used: false, count: 1, first: 22, last: 22 },
-			{ code: "residualAbove", used: false, count: 1, first: 23, last: 23 },
-			{ code: "unconfirmed", used: false, count: 5, first: 24, last: 30 },
-			// Rejected by the registration, yet used: its predicted position held.
-			{ code: "usedPredicted", used: true, count: 1, first: 25, last: 25 },
+			{ code: "used", rejected: "", used: true, count: 31, first: 1, last: 40 },
+			{ code: "unconfirmed", rejected: "low_cc", used: false, count: 1, first: 21, last: 21 },
+			{
+				code: "unconfirmed",
+				rejected: "disconnected_temporal_component",
+				used: false,
+				count: 1,
+				first: 22,
+				last: 22,
+			},
+			{ code: "residualAbove", rejected: "", used: false, count: 1, first: 23, last: 23 },
+			{ code: "unconfirmed", rejected: "", used: false, count: 5, first: 24, last: 30 },
+			// Rejected by the registration, yet used: that alone leaves no frame out.
+			{ code: "usedPredicted", rejected: "low_cc", used: true, count: 1, first: 25, last: 25 },
 		]);
 		assert.equal(values.groups[values.group[24]!]?.code, "usedPredicted");
 		assert.deepEqual(lostRange(stats.groups), [21, 30]);

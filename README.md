@@ -55,8 +55,9 @@ a run that broke off or failed shows what it left and is never called evaluated.
 - **Pipeline phases**: each phase with its duration and what it logged as it ended, and the frames left out by reason.
 
 A frame counts as used when the run's sampling plan (`registration_sampling.json`) calls it valid. The registration may
-reject a frame that is used all the same: the runner predicts its position and leaves it out only when the stars don't
-confirm that.
+reject a frame that is used all the same: the runner predicts its position and leaves it out only when its stars are off that
+position by more than `registration.model_prediction_max_residual_px`, or can't be measured. So that is the reason shown;
+that the registration had rejected the frame before stands beside it.
 
 The frame weight is `g_eff` from `source_quality_plan.json`: the factor a frame goes into the picture with. A run without that
 file has no frame weights. `global_weight` in `global_metrics.json` isn't shown in its place: the runner only chooses its

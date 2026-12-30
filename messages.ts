@@ -60,14 +60,27 @@ const situations: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>
 	},
 };
 
-/** Why a frame counts as it does: the runner's reasons, and those of `backend/frames.ts`. */
+/** Why a frame was used or left out: the codes of `backend/frames.ts`. */
 const frameReasons: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = {
 	en: {
 		used: "used",
 		usedPredicted: "used, position predicted",
-		unconfirmed: "position predicted, not confirmed by the stars (not measurable)",
+		unconfirmed: "position predicted, not confirmed by the stars (residual not measurable)",
 		residualAbove: "position predicted, not confirmed by the stars (residual above the limit)",
 		noTransform: "no usable transform",
+	},
+	de: {
+		used: "verwendet",
+		usedPredicted: "verwendet, Lage vorhergesagt",
+		unconfirmed: "Lage vorhergesagt, an Sternen nicht bestätigt (Abweichung nicht messbar)",
+		residualAbove: "Lage vorhergesagt, an Sternen nicht bestätigt (Abweichung über Grenzwert)",
+		noTransform: "keine verwendbare Transformation",
+	},
+};
+
+/** Why the registration rejected a frame's own transform, in the runner's codes. */
+const rejections: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = {
+	en: {
 		low_cc: "CC below the limit",
 		disconnected_temporal_component: "no link to the neighbouring frames",
 		reflection: "mirrored transform",
@@ -79,11 +92,6 @@ const frameReasons: Readonly<Record<"en" | "de", Readonly<Record<string, string>
 		shift_outlier: "shift beyond the limit",
 	},
 	de: {
-		used: "verwendet",
-		usedPredicted: "verwendet, Lage vorhergesagt",
-		unconfirmed: "Lage vorhergesagt, an Sternen nicht bestätigt (nicht messbar)",
-		residualAbove: "Lage vorhergesagt, an Sternen nicht bestätigt (Restfehler über Grenzwert)",
-		noTransform: "keine verwendbare Transformation",
 		low_cc: "CC unter Grenzwert",
 		disconnected_temporal_component: "ohne Anschluss an die Nachbarbilder",
 		reflection: "gespiegelte Transformation",
@@ -439,13 +447,16 @@ export const messages = tileCompilePlugin.messages({
 		frameLost: "Not used",
 		frameUnknown: "used or left out: not known yet",
 		frameReason: (code: string) => frameReasons.en[code] ?? code,
+		rejection: (code: string) => rejections.en[code] ?? code,
+		rejectedBefore: (why: string) => `rejected by the registration before: ${why}`,
+		ofThemRejected: (each: string) => `The registration had rejected these of them before: ${each}.`,
 		framesLost: (n: number) => `not used, ${n} frames`,
 
 		framesLeft: "Frames used and left out",
 		usedWord: "used",
 		lostWord: "left out",
-		notConfirmed: (n: number, unmeasured: number, above: number) =>
-			`${n} position predicted, not confirmed by the stars (${unmeasured} not measurable, ${above} with a residual above the limit)`,
+		notConfirmed: (n: number, unmeasured: number, above: number, limit: string) =>
+			`${n} with a predicted position the stars don't confirm: residual not measurable for ${unmeasured}, above the limit${limit === "" ? "" : ` of ${limit} proxy pixels`} for ${above}.`,
 		predictedUsed: (n: number) => `${n} of the used frames have a predicted position.`,
 		phasesResults: "Duration and result by phase",
 		framesLostWhy: (n: number) => `${n} frames left out`,
@@ -870,13 +881,16 @@ export const messages = tileCompilePlugin.messages({
 		frameLost: "Nicht verwendet",
 		frameUnknown: "verwendet oder aussortiert: noch nicht bekannt",
 		frameReason: (code: string) => frameReasons.de[code] ?? code,
+		rejection: (code: string) => rejections.de[code] ?? code,
+		rejectedBefore: (why: string) => `zuvor in der Registrierung abgelehnt: ${why}`,
+		ofThemRejected: (each: string) => `Davon zuvor in der Registrierung abgelehnt: ${each}.`,
 		framesLost: (n: number) => `nicht verwendet, ${n} Frames`,
 
 		framesLeft: "Verwendete und aussortierte Frames",
 		usedWord: "verwendet",
 		lostWord: "aussortiert",
-		notConfirmed: (n: number, unmeasured: number, above: number) =>
-			`${n} Lage vorhergesagt, an Sternen nicht bestätigt (${unmeasured} nicht messbar, ${above} mit Restfehler über Grenzwert)`,
+		notConfirmed: (n: number, unmeasured: number, above: number, limit: string) =>
+			`${n} mit vorhergesagter Lage, die Sterne nicht bestätigen: Abweichung bei ${unmeasured} nicht messbar, bei ${above} über dem Grenzwert${limit === "" ? "" : ` von ${limit} Proxy-Pixeln`}.`,
 		predictedUsed: (n: number) => `${n} der verwendeten Frames haben eine vorhergesagte Lage.`,
 		phasesResults: "Dauer und Ergebnis je Phase",
 		framesLostWhy: (n: number) => `${n} Frames aussortiert`,

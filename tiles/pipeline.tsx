@@ -16,7 +16,7 @@ export function Pipeline({ measures, phases }: { readonly measures: Measures; re
 		<>
 			<section className={shared.panel}>
 				<h3>{t("framesLeft")}</h3>
-				{frames === null ? <NotYet /> : <Loss frames={frames} />}
+				{frames === null ? <NotYet /> : <Loss frames={frames} limit={measures.limits.positionResidual} />}
 			</section>
 			<section className={shared.panel}>
 				<h3>{t("phasesResults")}</h3>
@@ -62,10 +62,12 @@ export function Pipeline({ measures, phases }: { readonly measures: Measures; re
 }
 
 /** Of all frames, those used and those left out, with the reasons. */
-function Loss({ frames: { used, total, groups } }: { readonly frames: FrameStats }) {
+function Loss(props: { readonly frames: FrameStats; readonly limit: Measures["limits"]["positionResidual"] }) {
+	const { limit } = props;
+	const { used, total, groups } = props.frames;
 	const t = useWords();
 	const lost = total - used;
-	const predicted = groups.find(({ code }) => code === "usedPredicted")?.count ?? 0;
+	const predicted = groups.reduce((sum, { code, count }) => (code === "usedPredicted" ? sum + count : sum), 0);
 	return (
 		<>
 			<div aria-hidden="true" className={styles.share}>
@@ -79,7 +81,7 @@ function Loss({ frames: { used, total, groups } }: { readonly frames: FrameStats
 					</>
 				)}
 			</p>
-			{lost > 0 && <p data-reasons="">{reasonsWords(t, groups)}</p>}
+			{lost > 0 && <p data-reasons="">{reasonsWords(t, groups, limit)}</p>}
 			{predicted > 0 && <p className={shared.quiet}>{t("predictedUsed", predicted)}</p>}
 		</>
 	);

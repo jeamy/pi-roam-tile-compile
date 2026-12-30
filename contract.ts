@@ -122,8 +122,11 @@ export type Monitor = Static<typeof Monitor>;
 export const Series = obj({ frames: int(), points: arr(MaybeNumber), lost: arr(int()) });
 export type Series = Static<typeof Series>;
 
-/** Frames that fared alike. `code`: a reason of the runner's, or one of `backend/frames.ts`; frames count from 1. */
-export const FrameGroup = obj({ code: str(), used: bool(), count: int(), first: int(), last: int() });
+/**
+ * Frames that fared alike, counted from 1. `code`: why they were used or left out, one of `backend/frames.ts`.
+ * `rejected`: the registration's own reasons, joined by `+`, `""` when it took the frame: it alone leaves no frame out.
+ */
+export const FrameGroup = obj({ code: str(), rejected: str(), used: bool(), count: int(), first: int(), last: int() });
 export type FrameGroup = Static<typeof FrameGroup>;
 
 const Split = obj({ used: MaybeNumber, lost: MaybeNumber });

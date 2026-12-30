@@ -1,7 +1,8 @@
 // A run's frames one by one: what was measured of each, and whether and why it was left out of the picture.
 //
-// A frame counts as used when the sampling plan calls it valid. A frame the registration rejected can still be used:
-// the runner then predicts its position from its neighbours, and leaves it out only when the stars don't confirm that.
+// A frame counts as used when the sampling plan calls it valid. That the registration rejected it is no reason to leave it
+// out: the runner then predicts its position from the other frames, and leaves it out only when its stars are off that
+// position by more than the config's limit, or can't be measured.
 
 import { createHash } from "node:crypto";
 import { LIMITS } from "../checks.ts";
@@ -87,23 +88,23 @@ function rejectedIn(registration: unknown): Map<number, string> {
 	);
 }
 
-/** What became of a frame: the registration's reason, or what the sampling plan says of its position. */
-function codeOf(frame: Fields, rejected: string | undefined): string {
+/** What became of a frame, by the sampling plan alone. */
+function codeOf(frame: Fields): string {
 	const predicted = frame.model_predicted === true;
 	if (frame.valid === true) return predicted ? "usedPredicted" : "used";
-	if (rejected !== undefined) return rejected;
-	// Left out though it has a predicted position: its stars were off by more than the limit, or could not be measured.
 	if (predicted) return frame.residual_applicable === true ? "residualAbove" : "unconfirmed";
 	return "noTransform";
 }
 
-function grouped(sampling: readonly Fields[], rejected: ReadonlyMap<number, string>) {
+function grouped(sampling: readonly Fields[], reasons: ReadonlyMap<number, string>) {
 	const groups: FrameGroup[] = [];
 	const group = sampling.map((frame, at) => {
-		const code = codeOf(frame, rejected.get(at));
-		const found = groups.findIndex((one) => one.code === code);
-		if (found === -1)
-			return groups.push({ code, used: frame.valid === true, count: 1, first: at + 1, last: at + 1 }) - 1;
+		const code = codeOf(frame);
+		const rejected = reasons.get(at) ?? "";
+		const found = groups.findIndex((one) => one.code === code && one.rejected === rejected);
+		if (found === -1) {
+			return groups.push({ code, rejected, used: frame.valid === true, count: 1, first: at + 1, last: at + 1 }) - 1;
+		}
 		const { count, ...one } = groups[found]!;
 		groups[found] = { ...one, count: count + 1, last: at + 1 };
 		return found;
