@@ -4,18 +4,22 @@
 
 import { configChanges } from "./backend/config-changes.ts";
 import { isAway, problemOf } from "./backend/failure.ts";
-import { readConfig, readFiles, readLog, readPicture, readRuns } from "./backend/http.ts";
+import { NO_FRAMES } from "./backend/frames.ts";
+import { readConfig, readFiles, readLog, readLogHead, readPicture, readReport, readRuns } from "./backend/http.ts";
 import { logLines } from "./backend/log.ts";
 import { readMeasures } from "./backend/measures.ts";
 import { brokenOff } from "./backend/phases.ts";
-import { type Picture, pictureOf } from "./backend/picture.ts";
+import { type Picture, pictureOf, reportOf } from "./backend/picture.ts";
+import { inputOf } from "./backend/run-start.ts";
 import { followRun, isOver, type RunStatus, readStatus } from "./backend/socket.ts";
 import {
+	type Against,
 	type Choice,
 	type Compared,
 	type Comparison,
 	type ConfigChange,
 	type Connection,
+	type FrameValues,
 	type Measures,
 	type Monitor,
 	type Phase,
@@ -34,15 +38,18 @@ export type Told = {
 	readonly monitor: Monitor | null;
 	readonly measures: Measures | null;
 	readonly comparison: Comparison;
+	readonly against: Against;
 };
 
 export const NO_COMPARISON: Comparison = { state: "none", runs: [], changes: null };
+export const NO_AGAINST: Against = { state: "none", rule: "sameInput", input: "", run: null };
 export const NOTHING: Told = {
 	connection: { state: "connecting", problem: "none", seenAt: "", nextAt: "" },
 	runs: [],
 	monitor: null,
 	measures: null,
 	comparison: NO_COMPARISON,
+	against: NO_AGAINST,
 };
 
 export type Pace = {
@@ -88,8 +95,10 @@ export class Feed {
 	#life: AbortController | undefined;
 	#wake: () => void = () => {};
 	#watch: Watch | undefined;
-	/** The comparison read last: `whole` once nothing of it is missing because the backend was away. */
-	#comparing: { readonly key: string; readonly over: AbortController; whole: boolean; reading: boolean } | undefined;
+	readonly #comparing = new Keyed();
+	readonly #relating = new Keyed();
+	/** The folders of lights the runs were started with, `""` for one that doesn't tell. */
+	readonly #inputs = new Map<string, string>();
 	#seenAt = "";
 
 	constructor(tell: (part: Partial<Told>) => void, pace: Pace = PACE) {
@@ -105,6 +114,7 @@ export class Feed {
 		this.#listing = [];
 		this.#runs = [];
 		this.#over.clear();
+		this.#inputs.clear();
 		this.#listed = false;
 		this.#seenAt = "";
 		this.#tell(NOTHING);
@@ -124,8 +134,9 @@ export class Feed {
 	/** Asks again now, without waiting for the next try. */
 	retry(): void {
 		this.#watch?.retry();
-		// The list's next answer reads the comparison again.
-		if (this.#comparing !== undefined) this.#comparing.whole = false;
+		// The list's next answer reads both again.
+		this.#comparing.askAgain();
+		this.#relating.askAgain();
 		this.#wake();
 	}
 
@@ -134,9 +145,14 @@ export class Feed {
 		return this.#runs.some((one) => sameRun(one, run));
 	}
 
-	/** The result picture with `key`, undefined when the table shows another one (by now). */
-	picture(key: string): Promise<Uint8Array> | undefined {
-		return this.#watch?.picture(key);
+	/** The result picture or the report with `key`, undefined when the table shows another one (by now). */
+	file(of: "picture" | "report", key: string): Promise<Uint8Array> | undefined {
+		return this.#watch?.file(of, key);
+	}
+
+	/** Each frame's values of the shown run, none as long as it has none. */
+	frames(): FrameValues {
+		return this.#watch?.frames ?? NO_FRAMES;
 	}
 
 	stop(): void {
@@ -144,8 +160,8 @@ export class Feed {
 		this.#life = undefined;
 		this.#watch?.stop();
 		this.#watch = undefined;
-		this.#comparing?.over.abort();
-		this.#comparing = undefined;
+		this.#comparing.stop();
+		this.#relating.stop();
 	}
 
 	async #list(signal: AbortSignal): Promise<void> {
@@ -220,6 +236,7 @@ export class Feed {
 			});
 		} else this.#watch.listed(run);
 		this.#compare();
+		this.#relate();
 	}
 
 	#compare(): void {
@@ -228,29 +245,132 @@ export class Feed {
 			.sort((a, b) => a.modified.localeCompare(b.modified));
 		// A run that goes on is read when it is chosen and once it ends, not at each of its steps.
 		const key = JSON.stringify(chosen.map((run) => [run.id, run.dir, run.status === "running" ? "" : run.modified]));
-		const before = this.#comparing;
-		if (key === (before?.key ?? "[]") && (before === undefined || before.whole || before.reading || key === "[]"))
-			return;
-		before?.over.abort();
-		const comparing = { key, over: new AbortController(), whole: false, reading: true };
-		this.#comparing = comparing;
 		if (chosen.length === 0) {
-			comparing.whole = true;
-			this.#tell({ comparison: NO_COMPARISON });
+			if (this.#comparing.stop()) this.#tell({ comparison: NO_COMPARISON });
 			return;
 		}
+		const due = this.#comparing.due(key);
+		if (due === "no") return;
 		const address = this.#address;
 		// What a second try reads replaces the first one's when it is there.
-		if (key !== before?.key) {
+		if (due === "new") {
 			const reading = chosen.map((run): Compared => ({ run, problem: "none", seconds: null, measures: null }));
 			this.#tell({ comparison: { state: "reading", runs: reading, changes: null } });
 		}
-		void readComparison(address, chosen, this.#pace.logMs, comparing.over.signal).then(({ comparison, whole }) => {
-			if (comparing.over.signal.aborted) return;
-			comparing.reading = false;
-			comparing.whole = whole;
-			this.#tell({ comparison });
+		this.#comparing.read(key, async (signal) => {
+			const { comparison, whole } = await readComparison(address, chosen, this.#pace.logMs, signal);
+			return { whole, tell: () => this.#tell({ comparison }) };
 		});
+	}
+
+	/** Finds and reads the run the shown one is held against. */
+	#relate(): void {
+		const shown = this.#watch?.run;
+		if (shown === undefined) {
+			if (this.#relating.stop()) this.#tell({ against: NO_AGAINST });
+			return;
+		}
+		const ticked = this.#choice.compared.findLast((run) => !sameRun(run, shown));
+		const chosen = ticked && shownRun(this.#runs, { watched: ticked, compared: [] })!;
+		const rule = chosen === undefined ? "sameInput" : "chosen";
+		const candidates = chosen === undefined ? earlier(this.#runs, shown) : [chosen];
+		// A run that goes on changes all the time; what it is held against doesn't.
+		const at = candidates.map(({ id, dir, status, modified }) => [id, dir, status === "running" ? "" : modified]);
+		const key = JSON.stringify([shown.id, shown.dir, rule, at]);
+		const due = this.#relating.due(key);
+		if (due === "no") return;
+		if (due === "new") this.#tell({ against: { ...NO_AGAINST, state: "reading", rule } });
+		const address = this.#address;
+		this.#relating.read(key, async (signal) => {
+			let whole = true;
+			let input = "";
+			let found = chosen;
+			let run: Compared | null = null;
+			try {
+				input = await this.#input(address, shown, signal);
+				// A run that just began tells its lights a little later.
+				if (input === "" && !isOver(shown.status)) whole = false;
+				found ??= await this.#sameInput(address, candidates, input, signal);
+				if (found !== undefined) run = await readCompared(address, found, this.#pace.logMs, signal);
+			} catch (error) {
+				if (isAway(error)) whole = false;
+				if (found !== undefined) run = { run: found, problem: problemOf(error), seconds: null, measures: null };
+			}
+			const against: Against = { state: run === null ? "none" : "ready", rule, input, run };
+			return { whole, tell: () => this.#tell({ against }) };
+		});
+	}
+
+	/** The first of `candidates` over the lights in `input`; rejects when the backend went away before one was found. */
+	async #sameInput(address: string, candidates: readonly Run[], input: string, signal: AbortSignal) {
+		if (input === "") return undefined;
+		for (const run of candidates) {
+			if ((await this.#input(address, run, signal)) === input) return run;
+		}
+		return undefined;
+	}
+
+	/** The folder of lights `run` was started with; rejects when the backend is away, which says nothing of the run. */
+	async #input(address: string, run: Run, signal: AbortSignal): Promise<string> {
+		const key = keyOf(run);
+		const known = this.#inputs.get(key);
+		if (known !== undefined) return known;
+		const input = await readLogHead(address, run, signal).then(inputOf, (error) => {
+			if (isAway(error)) throw error;
+			return "";
+		});
+		// A run that just began may not have written its start yet.
+		if (input !== "" || isOver(run.status)) this.#inputs.set(key, input);
+		return input;
+	}
+}
+
+/** How many runs are looked through for one over the same lights: each is a call. */
+const LOOKED_THROUGH = 50;
+
+/** The completed runs older than `shown`, the newest first. */
+const earlier = (runs: readonly Run[], shown: Run): Run[] =>
+	runs
+		.filter((run) => run.status === "completed" && !sameRun(run, shown) && run.modified < shown.modified)
+		.sort((a, b) => b.modified.localeCompare(a.modified))
+		.slice(0, LOOKED_THROUGH);
+
+type ReadDone = { readonly whole: boolean; readonly tell: () => void };
+
+/** One read at a time, of what a key names: another key ends it. */
+class Keyed {
+	/** `whole` once nothing is missing because the backend was away. */
+	#now: { readonly key: string; readonly over: AbortController; whole: boolean; reading: boolean } | undefined;
+
+	/** Whether what `key` names has to be read, and whether for the first time. */
+	due(key: string): "no" | "new" | "again" {
+		if (this.#now?.key !== key) return "new";
+		return this.#now.whole || this.#now.reading ? "no" : "again";
+	}
+
+	/** Reads, and tells what was read unless something else is asked for by then. `read` doesn't reject. */
+	read(key: string, read: (signal: AbortSignal) => Promise<ReadDone>): void {
+		this.stop();
+		const now = { key, over: new AbortController(), whole: false, reading: true };
+		this.#now = now;
+		void read(now.over.signal).then(({ whole, tell }) => {
+			if (now.over.signal.aborted) return;
+			now.reading = false;
+			now.whole = whole;
+			tell();
+		});
+	}
+
+	askAgain(): void {
+		if (this.#now !== undefined) this.#now.whole = false;
+	}
+
+	/** Ends what is read or was read; answers whether there was anything. */
+	stop(): boolean {
+		const was = this.#now !== undefined;
+		this.#now?.over.abort();
+		this.#now = undefined;
+		return was;
 	}
 }
 
@@ -275,7 +395,8 @@ class Watch {
 	/** The run's modification when it was found over; undefined while it is followed. */
 	#overAt: string | undefined;
 	#log: { readonly events: readonly unknown[] } = { events: [] };
-	#picture: { readonly shown: Picture; bytes?: Promise<Uint8Array> } | undefined;
+	readonly #files = new Map<"picture" | "report", { readonly shown: Picture; bytes?: Promise<Uint8Array> }>();
+	frames: FrameValues = NO_FRAMES;
 	#went: Went = { log: "none", results: "none" };
 	readonly #readLog: Latest;
 	readonly #readResults: Latest;
@@ -295,6 +416,7 @@ class Watch {
 			log: [],
 			unread: "none" as const,
 			picture: null,
+			report: null,
 		};
 		this.#monitor = { run, state: "reading", problem: "none", ...empty };
 		tell({ monitor: this.#monitor, measures: null });
@@ -338,15 +460,23 @@ class Watch {
 		}
 	}
 
-	picture(key: string): Promise<Uint8Array> | undefined {
-		const picture = this.#picture;
-		if (picture === undefined || picture.shown.key !== key) return undefined;
-		// Rendered once for everyone; a failed one is tried again at the next ask.
-		picture.bytes ??= readPicture(this.#address, this.run, picture.shown.file, this.#life.signal).catch((error) => {
-			delete picture.bytes;
+	file(of: "picture" | "report", key: string): Promise<Uint8Array> | undefined {
+		const file = this.#files.get(of);
+		if (file === undefined || file.shown.key !== key) return undefined;
+		const read = of === "picture" ? readPicture : readReport;
+		// Read once for everyone; a failed one is tried again at the next ask.
+		file.bytes ??= read(this.#address, this.run, file.shown.file, this.#life.signal).catch((error) => {
+			delete file.bytes;
 			throw error;
 		});
-		return picture.bytes;
+		return file.bytes;
+	}
+
+	/** Takes in which file is shown now; one that stayed keeps what was read of it. */
+	#shows(of: "picture" | "report", shown: Picture | null): Picture | null {
+		if (shown === null) this.#files.delete(of);
+		else if (shown.key !== this.#files.get(of)?.shown.key) this.#files.set(of, { shown });
+		return shown;
 	}
 
 	#set(part: Partial<Monitor>): void {
@@ -444,16 +574,19 @@ class Watch {
 		const { signal } = this.#life;
 		const done = finished(this.#monitor.phases);
 		const files = await readFiles(this.#address, this.run, signal);
-		const picture = pictureOf(this.run, files, done);
-		if (picture?.key !== this.#picture?.shown.key) this.#picture = picture === null ? undefined : { shown: picture };
-		this.#set({ picture });
+		this.#set({
+			picture: this.#shows("picture", pictureOf(this.run, files, done)),
+			report: this.#shows("report", reportOf(this.run, files, done)),
+		});
 		// The log holds the colour calibration's figures: read it now rather than show an older one's.
 		const events = await readLog(this.#address, this.run, signal).catch((error) => {
 			if (isAway(error)) throw error;
 			return this.#log.events;
 		});
-		const measures = await readMeasures(this.#address, this.run, files, events, this.#pace.logMs, signal);
-		if (!signal.aborted) this.#tell({ measures });
+		const read = await readMeasures(this.#address, this.run, files, events, this.#pace.logMs, signal);
+		if (signal.aborted) return;
+		this.frames = read.frames;
+		this.#tell({ measures: read.measures });
 	}
 }
 
@@ -551,7 +684,7 @@ async function readCompared(address: string, run: Run, retryMs: number, signal: 
 	const { phases } = await readStatus(address, run, signal);
 	const files = await readFiles(address, run, signal);
 	const log = await readLog(address, run, signal);
-	const measures = await readMeasures(address, run, files, log, retryMs, signal);
+	const { measures } = await readMeasures(address, run, files, log, retryMs, signal);
 	return { run, problem: "none", seconds: secondsOf(phases), measures };
 }
 

@@ -1,11 +1,9 @@
 // The run monitor: the run's phases with what each took, how far it is, its log and its result picture.
-import { Button } from "@earendil-works/elanor-react";
-import { useAction } from "@earendil-works/pi-roam/v1/web";
-import { useContext, useEffect, useEffectEvent, useState } from "react";
 import type { LogLine, Measures, Monitor, Phase } from "../contract.ts";
 import type { Reading } from "../table-view.tsx";
 import { candidateName, clock, failureOf, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
-import { AskAgainButton, Facts, NotYet, Panel, RunIsOver } from "./parts.tsx";
+import { AskAgainButton, Facts, NotYet, Panel } from "./parts.tsx";
+import { ResultPicture } from "./picture.tsx";
 import styles from "./tiles.module.css";
 
 export function MonitorTile({ monitor }: { readonly monitor: Monitor }) {
@@ -29,8 +27,6 @@ export function MonitorLarge(props: {
 }) {
 	const { monitor, measures, online, read } = props;
 	const t = useWords();
-	const { picture, run } = monitor;
-	const over = useContext(RunIsOver);
 	return (
 		<>
 			<RunNote monitor={monitor} />
@@ -43,17 +39,7 @@ export function MonitorLarge(props: {
 				<div className={styles.stack}>
 					<Panel title={t("result")}>
 						<div className={styles.result}>
-							{picture === null ? (
-								<p className={styles.quiet}>{t(over ? "noPictureLeft" : "noPicture")}</p>
-							) : (
-								<ResultPicture
-									online={online}
-									alt={t("picture", run.name)}
-									key={picture.key}
-									pictureKey={picture.key}
-									read={read}
-								/>
-							)}
+							<ResultPicture monitor={monitor} online={online} read={read} />
 							<Facts rows={resultRows(t, monitor, measures)} />
 						</div>
 					</Panel>
@@ -189,50 +175,4 @@ function lineText(t: Words, { kind, phase, status, text }: LogLine): string {
 		default:
 			return [phase, text].filter(Boolean).join(" ");
 	}
-}
-
-type PictureState = { readonly kind: "reading" | "failed" } | { readonly kind: "ready"; readonly url: string };
-
-/** The result picture, over the plugin's own route; its address signs in this page alone, so it is asked for first. */
-function ResultPicture(props: {
-	readonly pictureKey: string;
-	readonly alt: string;
-	readonly online: boolean;
-	readonly read: Reading | undefined;
-}) {
-	const { pictureKey, alt, read, online } = props;
-	const t = useWords();
-	const action = useAction(read);
-	const [state, setState] = useState<PictureState>({ kind: "reading" });
-	const [shown, setShown] = useState(false);
-	const [tried, setTry] = useState(0);
-	const load = useEffectEvent(async (_try: number, _online: boolean) => {
-		// Asked now it would only fail; it is asked for once the backend is back.
-		if (read === undefined || !online || shown) return;
-		setState({ kind: "reading" });
-		const result = await action.overlap((ctx) => read.pictureUrl({ key: pictureKey }, ctx));
-		if (result.kind === "done") setState({ kind: "ready", url: result.value });
-		else if (result.kind === "failed") setState({ kind: "failed" });
-	});
-	useEffect(() => {
-		void load(tried, online);
-	}, [tried, online]);
-	if (state.kind === "failed") {
-		return (
-			<div className={styles.picture}>
-				<p>{t("pictureFailed")}</p>
-				<Button hierarchy="secondary" onClick={() => setTry((n) => n + 1)}>
-					{t("again")}
-				</Button>
-			</div>
-		);
-	}
-	return (
-		<div className={styles.picture} data-shown={shown ? "" : undefined}>
-			{!shown && <output>{t(online ? "pictureReading" : "waiting")}</output>}
-			{state.kind === "ready" && (
-				<img alt={alt} onError={() => setState({ kind: "failed" })} onLoad={() => setShown(true)} src={state.url} />
-			)}
-		</div>
-	);
 }

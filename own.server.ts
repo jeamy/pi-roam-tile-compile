@@ -15,12 +15,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Param } from "./config/catalog.ts";
 import {
+	Against,
 	Choice,
 	Comparison,
 	Config,
 	Connection,
 	Draft,
 	Edit,
+	FrameValues,
 	HelpText,
 	Layout,
 	Lights,
@@ -110,7 +112,7 @@ export const TableDesk = tileCompilePlugin.local("desk", {
 
 /** What table `table` knows of its backend: one per table, for everyone who has it open. */
 export const TableFeed = tileCompilePlugin.local("feed", {
-	version: 1,
+	version: 2,
 	params: { table: TableId },
 	members: {
 		connection: Connection,
@@ -118,9 +120,12 @@ export const TableFeed = tileCompilePlugin.local("feed", {
 		monitor: union([Monitor, nul()]),
 		measures: union([Measures, nul()]),
 		comparison: Comparison,
+		against: Against,
+		frames: method(undefined, FrameValues),
 		askAgain: method(),
 		/** Refuses a run the backend didn't list. */
 		listed: method(obj({ run: RunRef })),
-		picture: method(obj({ key: str() }), union([bytes(), nul()])),
+		/** The bytes of the picture or the report with `key`, null when another one is shown by now. */
+		file: method(obj({ of: oneOf("picture", "report"), key: str() }), union([bytes(), nul()])),
 	},
 });

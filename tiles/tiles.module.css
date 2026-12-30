@@ -64,8 +64,7 @@
 /* Phases */
 .phases,
 .log,
-.runs,
-.times {
+.runs {
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -79,8 +78,7 @@
 	padding: 2.5px 0;
 }
 
-.phases code,
-.times code {
+.phases code {
 	font: var(--semantic-typography-code-secondary);
 	overflow-wrap: anywhere;
 }
@@ -141,8 +139,7 @@
 	background: var(--semantic-color-border-secondary);
 }
 
-.bar b,
-.times b {
+.bar b {
 	display: block;
 	block-size: 100%;
 	background: var(--semantic-color-text-positive);
@@ -170,8 +167,7 @@
 }
 
 .stack,
-.monitorColumns,
-.statisticsColumns {
+.monitorColumns {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: 12px;
@@ -181,13 +177,6 @@
 @container (inline-size >= 48rem) {
 	.monitorColumns {
 		grid-template-columns: 300px minmax(0, 1fr);
-		align-items: start;
-	}
-}
-
-@container (inline-size >= 52rem) {
-	.statisticsColumns {
-		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
 		align-items: start;
 	}
 }
@@ -351,6 +340,11 @@ button.runWords:focus-visible {
 	font: var(--semantic-typography-ui-tertiary);
 }
 
+.left {
+	fill: var(--semantic-color-text-negative);
+	opacity: 0.24;
+}
+
 .grid {
 	fill: none;
 	stroke: var(--semantic-color-border-secondary);
@@ -401,27 +395,6 @@ button.runWords:focus-visible {
 .wide tr > :first-child {
 	padding-inline-start: 0;
 	text-align: start;
-}
-
-.times li {
-	display: grid;
-	grid-template-columns: minmax(0, 165px) minmax(0, 1fr) 70px;
-	gap: 8px;
-	align-items: center;
-	padding: 2px 0;
-}
-
-.times li > span:first-of-type {
-	block-size: 8px;
-}
-
-.times b {
-	border-radius: 2px;
-}
-
-.times li > span:last-child {
-	font-variant-numeric: tabular-nums;
-	text-align: end;
 }
 
 .panel output,

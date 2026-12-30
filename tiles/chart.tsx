@@ -2,7 +2,10 @@ import type { Series } from "../contract.ts";
 import { useWords } from "../words.ts";
 import styles from "./tiles.module.css";
 
-/** A course over the frames: a line that breaks where nothing was measured, its lowest and highest value beside it. */
+/**
+ * A course over the frames: a line that breaks where nothing was measured, its lowest and highest value
+ * beside it, the points with a frame left out marked.
+ */
 export function Chart(props: {
 	readonly name: string;
 	readonly series: Series;
@@ -14,7 +17,7 @@ export function Chart(props: {
 }) {
 	const { name, series, width = 640, height, look, px } = props;
 	const t = useWords();
-	const { points, frames } = series;
+	const { points, frames, lost } = series;
 	const values = points.filter((point) => point !== null);
 	const [low, high] = [Math.min(...values), Math.max(...values)];
 	const y = (value: number) => height - 8 - ((value - low) / (high - low || 1)) * (height - 20);
@@ -32,6 +35,16 @@ export function Chart(props: {
 			role="img"
 			viewBox={`0 0 ${width + 60} ${height + 16}`}
 		>
+			{lost.map((at) => (
+				<rect
+					className={styles.left}
+					height={height}
+					key={at}
+					width={width / points.length}
+					x={(at / points.length) * width}
+					y={0}
+				/>
+			))}
 			<path className={styles.grid} d={`M0 ${y(low)}H${width}M0 ${y(high)}H${width}`} />
 			<path
 				className={styles.course}

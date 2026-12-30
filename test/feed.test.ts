@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { type Choice, sameRun } from "../contract.ts";
-import { Feed, NOTHING, type Pace, type Told } from "../feed.ts";
+import { Feed, NO_AGAINST, NOTHING, type Pace, type Told } from "../feed.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun, USUAL, withStacking } from "./fake-backend.ts";
+import { CLOUDS, framesFiles } from "./fake-frames.ts";
 
 const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 30, unknownMs: 100 };
 
@@ -69,12 +70,12 @@ describe("a finished run", () => {
 	});
 
 	it("shows a measure that doesn't apply as none, never as 0", async () => {
-		const { until } = follow(await backendWith(finishedRun("night-1")));
+		const { until, feed } = follow(await backendWith(finishedRun("night-1")));
 		const { measures } = await until(({ measures }) => measures);
 		const uniform = measures!.candidates.find(({ name }) => name === "drizzle_uniform");
 		assert.deepEqual(uniform, { name: "drizzle_uniform", fwhm: null, p90: null, elongation: null, noise: 0.21 });
 		assert.ok(measures!.fwhm!.points.every((point) => point !== 0));
-		assert.ok(measures!.correlation!.points.every((point) => point !== 0));
+		assert.ok(feed.frames().correlation.every((value) => value !== 0));
 	});
 
 	it("is followed again once the list says that it changed: someone resumed it", async () => {
@@ -113,8 +114,10 @@ describe("a running run", () => {
 		backend.tell(run);
 		const later = await until(({ measures }) => measures?.framesTotal === 300);
 		assert.equal(later.monitor?.phases[3]?.seconds, 90);
-		assert.equal(backend.connections, 1);
-		assert.equal(backend.asked.filter((request) => request.startsWith("WS")).length, 1);
+		// The run before it is asked for its state once, to be held against this one.
+		await settled(() => backend.connections === 1);
+		const { asked } = backend;
+		assert.equal(asked.filter((request) => request.startsWith("WS") && request.includes("night-2")).length, 1);
 		feed.stop();
 		await settled(() => backend.connections === 0);
 	});
@@ -220,7 +223,7 @@ it("never asks for /status, which writes into the run's folder", async () => {
 	const backend = await backendWith(...runs);
 	const { until, feed } = follow(backend, { watched: null, compared: runs.map(refOf) });
 	const { monitor } = await until(({ comparison, measures }) => comparison.state === "ready" && measures);
-	await feed.picture(monitor!.picture!.key);
+	await feed.file("picture", monitor!.picture!.key);
 	assert.ok(backend.asked.some((request) => request.includes("/image-preview")));
 	assert.deepEqual(statusCalls(backend), []);
 	assert.ok(
@@ -396,7 +399,7 @@ describe("a backend that breaks off while it is read", () => {
 		);
 		for (const one of [measures, ...comparison.runs.map(({ measures }) => measures)]) {
 			assert.deepEqual([one?.unreadable, one?.starWidth], [["global_registration.json"], 2.75]);
-			assert.equal(one?.correlation, null);
+			assert.equal(one?.reference, null);
 		}
 		const lists = () => backend.asked.filter((request) => request === "GET /api/runs").length;
 		const [before, listed] = [views, lists()];
@@ -565,6 +568,105 @@ describe("the choice", () => {
 		const { until } = follow(await backendWith(...runs), { watched: null, compared: runs.map(refOf) });
 		assert.equal((await until(({ comparison }) => comparison.state === "ready")).comparison.changes, null);
 	});
+});
+
+describe("the run it is held against", () => {
+	const night = (id: string, day: number, input?: string) =>
+		finishedRun(id, { day, ...(input === undefined ? {} : { input }) });
+	const readyAgainst = ({ against }: Told) => against.state === "ready" || against.state === "none";
+
+	it("is the last completed one before it over the same lights", async () => {
+		const broken = Object.assign(night("night-4", 8), { status: "failed" });
+		const shown = night("night-5", 9);
+		const { until } = follow(
+			await backendWith(
+				night("night-6", 10),
+				shown,
+				broken,
+				night("other-lights", 7, "/made-up/elsewhere"),
+				night("night-2", 6),
+				night("night-1", 5),
+			),
+			{ watched: refOf(shown), compared: [] },
+		);
+		const { against } = await until(({ against }) => against.state === "ready");
+		assert.deepEqual([against.rule, against.input, against.run?.run.id], ["sameInput", "/made-up/lights", "night-2"]);
+		assert.deepEqual([against.run?.seconds, against.run?.measures?.pccResidual], [900, 0.05]);
+	});
+
+	it("is the last one ticked that isn't the shown one", async () => {
+		const [shown, older, oldest] = [night("night-3", 8), night("night-2", 7), night("night-1", 5, "/made-up/else")];
+		const backend = await backendWith(shown, older, oldest);
+		const { until, feed } = follow(backend, { watched: null, compared: [refOf(oldest), refOf(shown)] });
+		const { against } = await until(({ against }) => against.state === "ready");
+		assert.deepEqual([against.rule, against.run?.run.id], ["chosen", "night-1"]);
+		feed.setChoice({ watched: null, compared: [] });
+		const later = await until(({ against }) => against.rule === "sameInput" && against.state === "ready");
+		assert.equal(later.against.run?.run.id, "night-2");
+	});
+
+	it("is none when no earlier run has the same lights, or the run doesn't tell its own", async () => {
+		const other = night("night-1", 5, "/made-up/elsewhere");
+		const { until } = follow(await backendWith(night("night-2", 6), other));
+		const { against } = await until((told) => told.measures && readyAgainst(told));
+		assert.deepEqual([against.state, against.run, against.input], ["none", null, "/made-up/lights"]);
+		const silent = night("night-2", 6, "");
+		const alone = follow(await backendWith(silent, night("night-1", 5, "")));
+		assert.deepEqual((await alone.until((told) => told.measures && readyAgainst(told))).against, {
+			...NO_AGAINST,
+			state: "none",
+		});
+	});
+
+	it("is looked for once, not at each read of the list", async () => {
+		const backend = await backendWith(night("night-2", 6), night("night-1", 5, "/made-up/elsewhere"));
+		const { until } = follow(backend);
+		await until((told) => readyAgainst(told) && told.measures);
+		const lists = () => backend.asked.filter((request) => request === "GET /api/runs").length;
+		const heads = () => backend.asked.filter((request) => request.includes("head=")).length;
+		const [before, listed] = [heads(), lists()];
+		await settled(() => lists() >= listed + 5);
+		assert.deepEqual([before, heads()], [2, 2]);
+	});
+});
+
+describe("the frames one by one", () => {
+	it("are answered as the shown run has them, their key changing with them", async () => {
+		const run = finishedRun("night-1", { night: CLOUDS });
+		const { until, feed } = follow(await backendWith(run));
+		const { measures } = await until(({ measures }) => measures);
+		assert.equal(measures?.framesKey, feed.frames().key);
+		assert.deepEqual([measures?.framesUsed, measures?.framesTotal], [32, 40]);
+		assert.equal(feed.frames().correlation.length, 40);
+		assert.equal(measures?.reference, 21);
+		Object.assign(run.files, finishedRun("x", { night: { frames: 41 } }).files);
+		run.modified = "2030-01-09T00:00:00Z";
+		await until(({ measures: now }) => now && now.framesKey !== measures?.framesKey);
+		assert.equal(feed.frames().fwhm.length, 41);
+	});
+
+	it("show already while the run goes on, without what isn't written yet", async () => {
+		const run = runningRun("night-2");
+		const { "artifacts/global_metrics.json": metrics } = framesFiles(CLOUDS);
+		run.files = { "artifacts/global_metrics.json": metrics };
+		const { until, feed } = follow(await backendWith(run));
+		const { measures } = await until(({ measures }) => measures);
+		assert.deepEqual([measures?.framesTotal, measures?.framesUsed, measures?.frameStats], [40, null, null]);
+		assert.deepEqual([feed.frames().fwhm.length, feed.frames().group.length], [40, 0]);
+	});
+});
+
+it("offers the backend's report only when the run has one, and reads it as it is", async () => {
+	const [with_, without] = [finishedRun("night-2", { day: 7 }), finishedRun("night-1")];
+	with_.files["artifacts/report.html"] = "<!doctype html><p>an invented report";
+	const { until, feed } = follow(await backendWith(with_, without));
+	const { monitor } = await until(({ monitor }) => monitor?.report);
+	const bytes = await feed.file("report", monitor!.report!.key);
+	assert.equal(Buffer.from(bytes!).toString(), "<!doctype html><p>an invented report");
+	assert.equal(feed.file("picture", monitor!.report!.key), undefined);
+	feed.setChoice({ watched: refOf(without), compared: [] });
+	const other = await until(({ monitor }) => monitor?.run.id === "night-1" && monitor.picture);
+	assert.equal(other.monitor?.report, null);
 });
 
 /** Waits until `is` holds of something the feed doesn't tell. */

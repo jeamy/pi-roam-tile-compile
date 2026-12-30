@@ -3,6 +3,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { CONFIG, DEFAULTS, HELP, PRESET, SCHEMA, sha } from "./fake-config.ts";
+import { framesFiles, type Night } from "./fake-frames.ts";
 
 export type FakePhase = { phase: string; status: string; pct: number; duration_s?: number };
 export type FakeRun = {
@@ -27,7 +28,14 @@ const NAMES = [
 	...["BGE", "PCC", "HYPERMETRIC_STRETCH"],
 ];
 
-/** The measures of 300 made-up frames; every tenth has no FWHM and no registration. */
+/** The config the runner writes out with every default, single precision in full. */
+const EFFECTIVE = {
+	expanded_yaml:
+		"registration:\n  model_prediction_max_residual_px: 0.699999988\npcc:\n  max_residual_rms: 0.899999976\n" +
+		"reconstruction:\n  multiband_validation:\n    fwhm_ratio_max: 0.94999999999999996\n",
+};
+
+/** The measures of 300 made-up frames; every tenth has no FWHM and no registration, and was left out. */
 function files(): Record<string, unknown> {
 	const frames = Array.from({ length: 300 }, (_, at) => at);
 	const measure = (value: number) => ({ applicable: true, value, sample_count: 90 });
@@ -41,8 +49,18 @@ function files(): Record<string, unknown> {
 		},
 		"artifacts/global_registration.json": {
 			num_frames: 300,
+			ref_frame: 149,
+			extra: { diag: { reg_rejected_frames: [{ frame_index: 10, reasons: ["low_cc"] }] } },
 			cc: frames.map((at) => (at % 10 === 0 ? 0 : 0.8 - at / 1000)),
 		},
+		"artifacts/registration_sampling.json": {
+			frames: frames.map((at) => ({
+				valid: at % 10 !== 0,
+				model_predicted: at % 10 === 0,
+				residual_applicable: at % 10 !== 0,
+			})),
+		},
+		"artifacts/effective_config.json": EFFECTIVE,
 		"artifacts/sampling_geometry.json": { coverage_gate: { valid_frames: 270 } },
 		"artifacts/forward_drizzle.json": {
 			selected_candidate: "drizzle_raw",
@@ -75,10 +93,15 @@ function files(): Record<string, unknown> {
 
 const at = (minute: number) => new Date(Date.UTC(2030, 0, 5, 20, minute)).toISOString();
 
-/** A finished run of 15 phases, each of `seconds`. */
-export function finishedRun(id: string, { seconds = 60, day = 5 }: { seconds?: number; day?: number } = {}): FakeRun {
+type Made = { seconds?: number; day?: number; input?: string; night?: Night };
+
+/** A finished run of 15 phases, each of `seconds`, over the lights in `input`. */
+export function finishedRun(
+	id: string,
+	{ seconds = 60, day = 5, input = "/made-up/lights", night }: Made = {},
+): FakeRun {
 	const phases = NAMES.map((phase) => ({ phase, status: "ok", pct: 1, duration_s: seconds }));
-	const events: object[] = [{ type: "run_start", ts: at(0), run_id: id }];
+	const events: object[] = [{ type: "run_start", ts: at(0), run_id: id, input_dir: input }];
 	NAMES.forEach((name, n) => {
 		events.push({ type: "phase_start", phase: n, phase_name: name, ts: at(n) });
 		events.push({
@@ -97,7 +120,7 @@ export function finishedRun(id: string, { seconds = 60, day = 5 }: { seconds?: n
 			progress: 0.9,
 			substep: "step 9/10",
 		});
-		const pcc = name === "PCC" ? { residual_rms: 0.05, stars_used: 12 } : {};
+		const pcc = name === "PCC" ? { residual_rms: 0.05, stars_used: 12, stars_matched: 20 } : {};
 		events.push({ type: "phase_end", phase: n, phase_name: name, ts: at(n + 1), status: "ok", ...pcc });
 	});
 	events.push({ type: "warning", ts: at(16), message: "an invented warning" });
@@ -112,7 +135,7 @@ export function finishedRun(id: string, { seconds = 60, day = 5 }: { seconds?: n
 		phases,
 		current: null,
 		events,
-		files: files(),
+		files: { ...files(), ...(night === undefined ? {} : framesFiles(night)) },
 		config,
 	};
 }
@@ -352,7 +375,17 @@ export class FakeBackend {
 		const run = this.#runOf(request.url!);
 		if (run === undefined) return json({ error: "no such run" }, 404);
 		const path = url.searchParams.get("path") ?? "";
-		if (url.pathname.endsWith("/logs")) return json({ lines: run.events.map((event) => JSON.stringify(event)) });
+		if (url.pathname.endsWith("/logs")) {
+			const [head, tail] = ["head", "tail"].map((end) => Number(url.searchParams.get(end) ?? 0));
+			const events = head ? run.events.slice(0, head) : run.events.slice(-(tail || 250));
+			return json({ lines: events.map((event) => JSON.stringify(event)) });
+		}
+		if (url.pathname.includes("/artifacts/raw/")) {
+			const raw = run.files[decodeURIComponent(url.pathname.split("/artifacts/raw/")[1]!)];
+			if (typeof raw !== "string") return json({ error: "none" }, 400);
+			response.writeHead(200, { "Content-Type": "text/html" });
+			return response.end(raw);
+		}
 		if (url.pathname.endsWith("/artifacts")) {
 			return json({ items: Object.keys(run.files).map((name) => ({ path: name, size: 10 })) });
 		}

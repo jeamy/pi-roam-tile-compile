@@ -19,6 +19,8 @@ const FILES: Limits = { ms: 20_000, bytes: 16 * MIB };
 const FILE: Limits = { ms: 30_000, bytes: 48 * MIB };
 const CONFIG: Limits = { ms: 20_000, bytes: 2 * MIB };
 // It renders the picture from a FITS file of up to some hundred MiB.
+// One HTML file with its figures in it.
+const REPORT: Limits = { ms: 60_000, bytes: 32 * MIB };
 const PICTURE: Limits = { ms: 90_000, bytes: 32 * MIB };
 
 /** The log's last lines read: enough for a whole run with its progress lines. */
@@ -41,8 +43,20 @@ export async function readRuns(address: string, signal: AbortSignal): Promise<Ru
 }
 
 /** The last lines of the run's event log, each a JSON object. */
-export async function readLog(address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> {
-	const answer = await json(address, runPath(run, "logs", { tail: String(LOG_LINES) }), LOG, signal);
+export const readLog = (address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> =>
+	readEvents(address, run, { tail: String(LOG_LINES) }, signal);
+
+/** The first lines of the run's event log, with its start. */
+export const readLogHead = (address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> =>
+	readEvents(address, run, { head: "20" }, signal);
+
+async function readEvents(
+	address: string,
+	run: RunRef,
+	lines: Readonly<Record<string, string>>,
+	signal: AbortSignal,
+): Promise<unknown[]> {
+	const answer = await json(address, runPath(run, "logs", lines), LOG, signal);
 	if (!isFields(answer) || !Array.isArray(answer.lines)) throw bad("the log");
 	return answer.lines.flatMap((line) => {
 		try {
@@ -91,6 +105,10 @@ export async function readPicture(
 	if (!PNG.every((byte, at) => bytes[at] === byte)) throw bad("the picture");
 	return bytes;
 }
+
+/** A file of the run as it is. `path` is one the backend listed, never a page's. */
+export const readReport = (address: string, run: RunRef, path: string, signal: AbortSignal): Promise<Uint8Array> =>
+	body(address, runPath(run, `artifacts/raw/${path.split("/").map(encodeURIComponent).join("/")}`), REPORT, signal);
 
 /** A run's id in an address, in the backend's own encoding: an id may hold slashes. */
 export const idSegment = (id: string): string => `b64_${Buffer.from(id, "utf8").toString("base64url")}`;

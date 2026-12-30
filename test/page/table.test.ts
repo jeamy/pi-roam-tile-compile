@@ -23,6 +23,7 @@ import {
 import { type TableId, TableKind } from "../../contract.ts";
 import { FakeBackend, finishedRun, runningRun, scanResult, USUAL, withStacking } from "../fake-backend.ts";
 import { CONFIG } from "../fake-config.ts";
+import { CLOUDS } from "../fake-frames.ts";
 import { installed } from "./installed.ts";
 
 const PLUGIN = installed();
@@ -86,7 +87,9 @@ const says = (selector: string, text: string) =>
 const gone = (selector: string) => page!.browser.wait(`${find(selector)} === null`);
 /** A key pressed on what has the focus. */
 const press = async (key: string, times = 1) => {
-	const code = { ArrowRight: 39, ArrowDown: 40, Enter: 13, Escape: 27 }[key] ?? key.charCodeAt(0);
+	const code =
+		{ ArrowLeft: 37, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, Enter: 13, Escape: 27 }[key] ??
+		key.charCodeAt(0);
 	const text = key === "Enter" ? "\r" : key.length === 1 ? key : undefined;
 	for (let n = 0; n < times; n += 1) {
 		await page!.browser.call("Input.dispatchKeyEvent", {
@@ -147,7 +150,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await press("ArrowRight", 3);
 		await browser.wait(`parseFloat(${find("[data-tile=monitor]")}.style.left) === ${before.monitor + 30}`);
 		await browser.click("[data-tile=statistics] [aria-expanded]");
-		await browser.wait(`${find("[data-tile=statistics] svg[role=img]")} === null`);
+		await browser.wait(`${find("[data-tile=statistics] dl")} === null`);
 		await browser.reload();
 		await browser.wait(`${find("[data-tile=statistics] [aria-expanded=false]")} !== null`);
 		assert.equal(await left("runs"), dragged);
@@ -356,6 +359,235 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		} finally {
 			await other.down();
 		}
+	});
+});
+
+describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
+	const text = (selector: string) => page!.browser.evaluate<string>(`${find(selector)}.innerText`);
+	const openPart = async (part: string) => {
+		await shows(`[data-part=${part}]`);
+		await page!.browser.click(`[data-part=${part}]`);
+		await shows(`[data-shows=${part}]:not([hidden]) section`);
+	};
+	const large = async () => {
+		await shows("[data-tile=statistics] [aria-label='Open Statistics large']");
+		await page!.browser.click("[data-tile=statistics] [aria-label='Open Statistics large']");
+		await shows("[data-large=statistics]");
+	};
+	const sideways = () =>
+		page!.browser.evaluate<boolean>(
+			`(() => { const e = ${find("[data-large]")}; return e.scrollWidth > e.clientWidth || document.documentElement.scrollWidth > innerWidth; })()`,
+		);
+	const clouds = () => [finishedRun("night-2", { day: 7, night: CLOUDS }), finishedRun("night-1")];
+
+	it("is there by itself once the run ended: hint and figures on the tile, the summary large", async () => {
+		const run = runningRun("night-3");
+		run.modified = "2030-01-08T00:00:00Z";
+		backend.runs.unshift(run);
+		const { browser } = await open();
+		await says("[data-tile=statistics]", "Run running");
+		assert.equal((await text("[data-tile=statistics]")).includes("Evaluation available"), false);
+		const ended = finishedRun("night-3", { day: 9, night: CLOUDS });
+		Object.assign(run, ended);
+		backend.tell(run);
+		await says("[data-tile=statistics]", "Evaluation available");
+		await says("[data-tile=statistics]", "32 of 40");
+		await says("[data-tile=statistics]", "2 of 6 to check");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-large], [role=dialog]').length"), 0);
+		await shot("evaluation-tile");
+		await large();
+		await says("[data-key-figures]", "2.75 px");
+		await says("[data-key-figures]", "270 of 300");
+		await says("[data-rule=sameInput]", "Comparison run: night-2.");
+		await says("[data-check=lost]", "Frames left out: 8 of 40, range 21 to 30");
+		await says("[data-check=lost]", "6 position predicted, not confirmed by the stars (5 not measurable, 1 with");
+		await says("[data-check=lost]", "limit at most 5 % (set by the plugin)");
+		await says("[data-check=candidate]", "threshold for Multiband: at most 0.95 (the run's config)");
+		await says("[data-check=candidate]", "Source: forward_drizzle.json, effective_config.json");
+		assert.equal(await browser.evaluate(`${find("[data-check=lost]")}.dataset.level`), "check");
+		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
+		await shot("evaluation-summary");
+		await clean();
+	});
+
+	it("shows any frame by keys, by its number and by the pointer, the same in all curves", async () => {
+		backend.runs = clouds();
+		const { browser } = await open();
+		await large();
+		await browser.evaluate(`${find("[data-part=summary]")}.focus()`);
+		await press("ArrowRight");
+		await press("Enter");
+		await shows("[data-timeline]");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-curve]').length"), 5);
+		const at = () => browser.evaluate<string>(`${find("[data-timeline]")}.value`);
+		assert.equal(await at(), "21", "it begins at the first frame left out");
+		await says("[data-readout]", "Not used: CC below the limit");
+		assert.equal(await text("[data-value=fwhm]"), "9 px");
+		await browser.evaluate(`${find("[data-timeline]")}.focus()`);
+		await press("ArrowRight", 4);
+		assert.equal(await at(), "25");
+		await says("[data-readout]", "used, position predicted");
+		await press("Home");
+		assert.equal(await at(), "1");
+		await press("ArrowLeft");
+		assert.equal(await at(), "1");
+		await press("End");
+		assert.equal(await at(), "40");
+		await browser.evaluate(`(() => { const e = ${find("[data-frame-number]")}; e.focus(); e.select(); })()`);
+		await browser.call("Input.insertText", { text: "22" });
+		await press("Enter");
+		await says("[data-readout]", "no link to the neighbouring frames");
+		const box = await browser.evaluate<{ left: number; top: number; width: number }>(
+			`(() => { const { left, top, width } = ${find("[data-timeline]")}.getBoundingClientRect(); return { left, top, width }; })()`,
+		);
+		const x = box.left + (box.width * 9.5) / 40;
+		await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y: box.top + 60 });
+		await browser.wait(`${find("[data-timeline]")}.value === "10"`);
+		await shot("evaluation-frames");
+		await clean();
+	});
+
+	it("shows each phase with its time and result, an unknown one too, and why frames were lost", async () => {
+		backend.runs = [withStacking(clouds()[0]!)];
+		const { browser } = await open({ colorScheme: "dark" });
+		await large();
+		await says("[data-rule]", "No comparison run: no earlier completed run");
+		await shot("evaluation-summary-dark");
+		await openPart("phases");
+		await browser.wait("document.querySelectorAll('[data-pipeline]').length === 16");
+		await says("[data-pipeline=PCC]", "12 of 20 stars used, residual (RMS) 0.05");
+		await says("[data-pipeline=PCC]", "1:00 min");
+		await says("[data-pipeline=REGISTRATION]", "reference frame 21");
+		await says("[data-pipeline=REGISTRATION]", "8 frames left out");
+		await says("[data-pipeline=STACKING]", "no figures in the log");
+		await says("[data-reasons]", "1 CC below the limit; 1 no link to the neighbouring frames");
+		await says("[data-shows=phases]", "1 of the used frames have a predicted position.");
+		await shot("evaluation-phases-dark");
+		await openPart("frames");
+		await shows("[data-curve=weight]");
+		await shot("evaluation-frames-dark");
+		await clean();
+	});
+
+	it("never calls a run that broke off evaluated, and shows what it left", async () => {
+		const run = runningRun("night-3");
+		run.status = "cancelled";
+		run.modified = "2031-01-01T00:00:00Z";
+		run.files = {
+			"artifacts/global_metrics.json": finishedRun("x", { night: CLOUDS }).files["artifacts/global_metrics.json"],
+		};
+		backend.runs.unshift(run);
+		const { browser } = await open();
+		await says("[data-tile=statistics]", "Run stopped");
+		await large();
+		await says("[data-check=phases]", "Phases with an error: 1 of 15");
+		await says("[data-check=lost]", "not applicable");
+		assert.equal((await text("[data-large]")).includes("Evaluation available"), false);
+		await openPart("frames");
+		await says("[data-readout]", "used or left out: not known yet");
+		await says("[data-curve=fwhm]", "");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-curve]').length"), 4, "no CC was written");
+		await clean();
+	});
+
+	it("marks no frame when all were used, and draws 5000 with each still readable", async () => {
+		const night = { frames: 5000, fwhm: (at: number) => (at === 3210 ? 5.5 : 4 + (at % 7) / 100) };
+		backend.runs = [finishedRun("night-1", { night })];
+		const { browser } = await open();
+		await large();
+		await says("[data-check=lost]", "Frames left out: 0 of 5000");
+		await openPart("frames");
+		await shows("[data-timeline]");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-curve] rect').length"), 0);
+		await browser.evaluate(`(() => { const e = ${find("[data-frame-number]")}; e.focus(); e.select(); })()`);
+		await browser.call("Input.insertText", { text: "3211" });
+		await press("Enter");
+		await browser.wait(`${find("[data-value=fwhm]")}.innerText === "5.5 px"`);
+		await clean();
+	});
+
+	it("fits a phone in all three parts, and takes a finger on the curves", async () => {
+		backend.runs = clouds();
+		const { browser } = await open({ viewport: PHONE });
+		await says("[data-tile-compile]", "Evaluation available");
+		await browser.evaluate(
+			`[...document.querySelectorAll("[data-tile-compile] button")].find((b) => b.innerText.startsWith("Statistics")).click()`,
+		);
+		await shows("[data-check=lost]");
+		assert.equal(await sideways(), false);
+		await shot("evaluation-phone-summary");
+		await openPart("phases");
+		assert.equal(await sideways(), false);
+		await shot("evaluation-phone-phases");
+		await openPart("frames");
+		await shows("[data-timeline]");
+		assert.equal(await sideways(), false);
+		await browser.evaluate(`${find("[data-timeline]")}.scrollIntoView({ block: "center" })`);
+		const { left, top, width } = await browser.evaluate<{ left: number; top: number; width: number }>(
+			`(() => { const { left, top, width } = ${find("[data-timeline]")}.getBoundingClientRect(); return { left, top, width }; })()`,
+		);
+		const touch = (type: string, share?: number) =>
+			browser.call("Input.dispatchTouchEvent", {
+				type,
+				touchPoints: share === undefined ? [] : [{ x: left + width * share, y: Math.max(top, 0) + 150 }],
+			});
+		await touch("touchStart", 0.1);
+		await touch("touchMove", 0.4);
+		await touch("touchMove", 0.7);
+		await touch("touchEnd");
+		await browser.wait(`${find("[data-timeline]")}.value === "29"`);
+		assert.equal(
+			await browser.evaluate(
+				"[...document.querySelectorAll('[role=dialog]')].some((e) => e.checkVisibility({ visibilityProperty: true }))",
+			),
+			false,
+			"the finger opened no drawer of the page",
+		);
+		await browser.evaluate("new Promise((done) => setTimeout(done, 500))");
+		await shot("evaluation-phone-frames");
+		await clean();
+	});
+
+	it("shows the comparison of two ticked runs at once when it was asked for", async () => {
+		const { browser } = await open();
+		await browser.wait("document.querySelectorAll('[data-run]').length === 2");
+		for (const run of ["night-1", "night-2"]) {
+			await browser.click(`[data-run=${run}] input`);
+			await browser.wait(`${find(`[data-run=${run}] input`)}.checked`);
+		}
+		await browser.evaluate(
+			`[...document.querySelectorAll("[data-tile=runs] button")].find((b) => b.innerText === "Compare the chosen ones").click()`,
+		);
+		await says("[data-config-changes]", "registration.star_topk");
+		await browser.wait(
+			`(({ top }) => top >= 0 && top < innerHeight)(${find("[data-comparison]")}.getBoundingClientRect())`,
+		);
+		await says("[data-rule=chosen]", "Rule: the last run ticked");
+		await clean();
+	});
+
+	it("opens a report the backend once made on a page that can do nothing as the Pi's", async () => {
+		const run = finishedRun("night-2", { day: 7 });
+		run.files["artifacts/report.html"] =
+			"<!doctype html><title>r</title><script>document.title = String(self.origin)</script>";
+		backend.runs = [run];
+		const { browser } = await open();
+		await large();
+		await shows("[data-report]");
+		await browser.evaluate(
+			"(() => { window.wentTo = undefined; window.open = () => ({ opener: window, close() {}, location: { replace: (url) => { window.wentTo = url; } } }); })()",
+		);
+		await browser.click("[data-report]");
+		await browser.wait("window.wentTo !== undefined");
+		const url = await browser.evaluate<string>("window.wentTo");
+		assert.ok(url.startsWith(`${page!.origin}/x/jeamy.tile-compile/report/`), url);
+		const answer = await fetch(url);
+		assert.equal(answer.status, 200);
+		const policy = answer.headers.get("content-security-policy") ?? "";
+		assert.match(policy, /sandbox allow-scripts(;|$)/);
+		assert.match(policy, /default-src 'none'/);
+		assert.ok(!policy.includes("allow-same-origin"));
+		assert.equal((await fetch(url.split("?")[0]!)).status, 401);
 	});
 });
 

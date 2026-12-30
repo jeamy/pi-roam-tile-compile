@@ -23,11 +23,12 @@ import { useLabel } from "./tiles/param.tsx";
 import { ParametersLarge, ParametersTile } from "./tiles/parameters.tsx";
 import { AskAgain, RunIsOver } from "./tiles/parts.tsx";
 import { type Choosing, Runs } from "./tiles/runs.tsx";
-import { NoMeasures, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
+import { isEvaluated, NoMeasures, type Part, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
 import { candidateName, clock, dayTime, runWord, useWords } from "./words.ts";
 
 export const TABLE_READ = [
 	...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
+	...(["against"] as const),
 	...(["config", "draft", "lights", "scan"] as const),
 ] as const;
 
@@ -42,7 +43,7 @@ const ORDER: readonly TileName[] = TILE_NAMES;
 
 export function TableScreen({ held, route }: Props) {
 	const { t } = useMessages(messages);
-	const { address, layout, choice, connection, runs, monitor, measures, comparison } = held.data;
+	const { address, layout, choice, connection, runs, monitor, measures, comparison, against } = held.data;
 	const { config, draft, lights, scan } = held.data;
 	const { read, arrange } = held.can;
 	const narrow = useNarrowViewport();
@@ -56,6 +57,11 @@ export function TableScreen({ held, route }: Props) {
 	// The parameter the large view begins with: `""` for the open changes, undefined for the search.
 	const [start, setStart] = useState<string>();
 	const { go } = route;
+	const [part, setPart] = useState<Part>("summary");
+	const openStatistics = (at: Part) => {
+		setPart(at);
+		go("statistics");
+	};
 	const openParameters = useCallback(
 		(path?: string) => {
 			setStart(path);
@@ -99,7 +105,7 @@ export function TableScreen({ held, route }: Props) {
 					large={large}
 					monitor={monitor}
 					onAll={() => route.go("runs")}
-					onCompare={() => route.go("statistics")}
+					onCompare={() => openStatistics("comparison")}
 					runs={runs}
 				/>
 			)}
@@ -159,13 +165,18 @@ export function TableScreen({ held, route }: Props) {
 		},
 		statistics: {
 			title: t("statistics"),
-			status: measures === null ? "" : (monitor?.run.name ?? ""),
+			status: isEvaluated(monitor, measures) ? t("evaluated") : "",
 			glance: measures === null ? t("noMeasures") : <Glance measures={measures} />,
 			body:
-				measures === null ? (
+				measures === null || monitor === null ? (
 					<NoMeasures />
 				) : (
-					<StatisticsTile measures={measures} onOpen={() => route.go("statistics")} />
+					<StatisticsTile
+						against={against}
+						measures={measures}
+						monitor={monitor}
+						onOpen={() => openStatistics("summary")}
+					/>
 				),
 		},
 	};
@@ -184,7 +195,18 @@ export function TableScreen({ held, route }: Props) {
 				<MonitorLarge online={connection.state === "online"} measures={measures} monitor={monitor} read={read} />
 			),
 		runs: () => runsTile(true),
-		statistics: () => <StatisticsLarge comparison={comparison} measures={measures} monitor={monitor} />,
+		statistics: () => (
+			<StatisticsLarge
+				against={against}
+				comparison={comparison}
+				measures={measures}
+				monitor={monitor}
+				onPart={setPart}
+				online={connection.state === "online"}
+				part={part}
+				read={read}
+			/>
+		),
 	};
 
 	return (
