@@ -4,7 +4,7 @@ import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { LogLine, Measures, Monitor, Phase } from "../contract.ts";
 import type { Reading } from "../table-view.tsx";
-import { candidateName, clock, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
+import { candidateName, clock, failureOf, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
 import { Facts, Panel } from "./parts.tsx";
 import styles from "./tiles.module.css";
 
@@ -14,6 +14,7 @@ export function MonitorTile({ monitor }: { readonly monitor: Monitor }) {
 			<p className={styles.runName}>{monitor.run.name}</p>
 			<RunNote monitor={monitor} />
 			<Phases phases={monitor.phases} />
+			<Failure monitor={monitor} />
 			<Overall monitor={monitor} />
 		</>
 	);
@@ -36,6 +37,7 @@ export function MonitorLarge(props: {
 				<Panel title={t("phases")}>
 					<Phases phases={monitor.phases} />
 					<p className={styles.after}>{runWord(t, monitor)}</p>
+					<Failure monitor={monitor} />
 				</Panel>
 				<div className={styles.stack}>
 					<Panel title={t("result")}>
@@ -89,6 +91,16 @@ function RunNote({ monitor: { state, problem, phases } }: { readonly monitor: Mo
 	}
 	if (phases.length > 0) return null;
 	return <p className={styles.quiet}>{t(state === "reading" ? "readingRun" : "noPhases")}</p>;
+}
+
+function Failure({ monitor }: { readonly monitor: Monitor }) {
+	const t = useWords();
+	const why = failureOf(monitor);
+	return why === "" ? null : (
+		<p className={styles.failure}>
+			{t("reason")}: {why}
+		</p>
+	);
 }
 
 function Overall({ monitor: { status, progress, phases } }: { readonly monitor: Monitor }) {
@@ -145,13 +157,15 @@ function Log({ lines }: { readonly lines: readonly LogLine[] }) {
 		<ol className={styles.log} data-selectable="">
 			{lines.map((line, at) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: lines have no id, and two may be equal
-				<li data-kind={line.kind} data-tone={line.kind === "runEnd" ? "good" : undefined} key={at}>
+				<li data-kind={line.kind} data-tone={lineTone(line)} key={at}>
 					<time dateTime={line.at}>{clock(line.at)}</time> {lineText(t, line)}
 				</li>
 			))}
 		</ol>
 	);
 }
+
+const lineTone = ({ kind, status }: LogLine) => (kind === "end" || kind === "runEnd" ? toneOf(status) : undefined);
 
 function lineText(t: Words, { kind, phase, status, text }: LogLine): string {
 	switch (kind) {
@@ -162,7 +176,7 @@ function lineText(t: Words, { kind, phase, status, text }: LogLine): string {
 		case "runStart":
 			return t("logRunStart");
 		case "runEnd":
-			return t("logRunEnd", status);
+			return [t("logRunEnd", status), text].filter(Boolean).join(", ");
 		default:
 			return [phase, text].filter(Boolean).join(" ");
 	}

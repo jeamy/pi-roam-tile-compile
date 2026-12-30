@@ -34,13 +34,15 @@ export function logLines(events: readonly unknown[]): LogLine[] {
 
 function lineOf(event: Fields, type: string): LogLine {
 	const kind = KINDS[type] ?? "other";
-	const words = textOf(event.message, 600) || textOf(event.substep, 200) || textOf(event.reason, 300);
+	const words = [event.message, event.error, event.substep, event.reason]
+		.map((said) => textOf(said, 600))
+		.find(Boolean);
 	return {
 		at: textOf(event.ts, 40),
 		kind,
 		phase: phaseOf(event),
 		status: textOf(event.status, 60),
-		text: words || (kind === "other" ? type : ""),
+		text: words ?? (kind === "other" ? type : ""),
 	};
 }
 

@@ -225,6 +225,23 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
 	});
 
+	it("says why a run failed, on its tile and in its log", async () => {
+		const run = runningRun("night-3");
+		run.status = "failed";
+		run.modified = "2031-01-01T00:00:00Z";
+		run.phases[3] = { phase: "REGISTRATION", status: "error", pct: 0.4 };
+		run.events.push(
+			{ type: "phase_end", phase: 3, phase_name: "REGISTRATION", status: "error", error: "too few invented stars" },
+			{ type: "run_end", status: "error", success: false, message: "stopped early" },
+		);
+		backend.runs.unshift(run);
+		const { browser } = await open();
+		await says("[data-tile=monitor]", "too few invented stars");
+		await browser.click("[data-tile=monitor] [aria-label='Open Run monitor large']");
+		await says("[data-large] [data-kind=runEnd]", "stopped early");
+		await clean();
+	});
+
 	it("says where a stopped run broke off, and turns nothing any more", async () => {
 		const run = runningRun("night-3");
 		run.status = "cancelled";

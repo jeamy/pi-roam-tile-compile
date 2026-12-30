@@ -17,6 +17,8 @@ const FIRST_MS = 30_000;
 export type RunStatus = {
 	readonly status: string;
 	readonly phase: string;
+	/** Why it failed, `""` when the backend says nothing. */
+	readonly reason: string;
 	readonly progress: number;
 	readonly phases: readonly Phase[];
 };
@@ -150,6 +152,7 @@ function statusOf(payload: Readonly<Record<string, unknown>>): RunStatus {
 	return {
 		status: runStatus,
 		phase: textOf(payload.current_phase, 80),
+		reason: textOf(payload.error, 600).trim(),
 		progress: share(payload.progress),
 		phases: isOver(runStatus) && runStatus !== "unknown" ? brokenOff(ordered) : ordered,
 	};

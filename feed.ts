@@ -273,7 +273,7 @@ class Watch {
 		this.#tell = tell;
 		this.#pace = pace;
 		this.#feed = feed;
-		const empty = { status: run.status, phase: "", progress: 0, phases: [], log: [], picture: null };
+		const empty = { status: run.status, phase: "", reason: "", progress: 0, phases: [], log: [], picture: null };
 		this.#monitor = { run, state: "reading", problem: "none", ...empty };
 		tell({ monitor: this.#monitor, measures: null });
 		this.#readLog = new Latest(() => this.#logs(), pace.logMs, this.#life.signal);
@@ -378,10 +378,18 @@ class Watch {
 		}
 	}
 
-	#heard({ status, phase, progress, phases }: RunStatus, ended: boolean): void {
+	#heard({ status, phase, reason, progress, phases }: RunStatus, ended: boolean): void {
 		const before = finished(this.#monitor.phases);
 		const again = this.#monitor.state !== "live" || this.#monitor.problem !== "none";
-		this.#set({ state: ended ? "ended" : "live", problem: "none", status, phase, progress, phases: [...phases] });
+		this.#set({
+			state: ended ? "ended" : "live",
+			problem: "none",
+			status,
+			phase,
+			reason,
+			progress,
+			phases: [...phases],
+		});
 		this.#readLog.ask();
 		// Each phase writes its files as it ends.
 		if (again || ended || before !== finished(phases)) this.#readResults.ask();

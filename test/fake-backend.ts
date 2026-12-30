@@ -13,6 +13,8 @@ export type FakeRun = {
 	modified: string;
 	phases: FakePhase[];
 	current: string | null;
+	/** Why it failed, as the status tells it. */
+	error?: string;
 	events: object[];
 	files: Record<string, unknown>;
 	config: string;
@@ -271,6 +273,7 @@ const status = (run: FakeRun) =>
 			run_dir: run.dir,
 			status: run.status,
 			current_phase: run.current,
+			...(run.error === undefined ? {} : { error: run.error }),
 			progress: run.phases.filter(({ status }) => status === "ok").length / run.phases.length,
 			phases: run.phases,
 			events: run.events.slice(-200),

@@ -138,6 +138,27 @@ for (const status of ["cancelled", "failed"]) {
 	});
 }
 
+it("tells why a run failed: what the status, its phase and its end say", async () => {
+	const run = runningRun("night-2");
+	run.status = "failed";
+	run.error = "exit code 3: an invented reason";
+	run.phases[3] = { phase: "REGISTRATION", status: "error", pct: 0.4 };
+	run.events.push(
+		{ type: "phase_end", phase: 3, phase_name: "REGISTRATION", status: "error", error: "too few invented stars" },
+		{ type: "run_end", status: "error", success: false, message: "stopped at REGISTRATION" },
+	);
+	const { until } = follow(await backendWith(run));
+	const { monitor } = await until(({ monitor }) => monitor?.state === "ended" && monitor.log.length);
+	assert.equal(monitor?.reason, "exit code 3: an invented reason");
+	assert.deepEqual(
+		monitor.log.slice(-2).map(({ kind, text }) => [kind, text]),
+		[
+			["end", "too few invented stars"],
+			["runEnd", "stopped at REGISTRATION"],
+		],
+	);
+});
+
 describe("a run that died without a word", () => {
 	/** The list says for good that it runs; only its connection knows better. */
 	const died = () => {

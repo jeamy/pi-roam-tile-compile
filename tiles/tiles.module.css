@@ -244,7 +244,14 @@
 	color: var(--semantic-color-text-warning);
 }
 
-.log li[data-kind="error"] {
+.failure {
+	margin: 8px 0 0;
+	color: var(--semantic-color-text-negative);
+	overflow-wrap: anywhere;
+}
+
+.log li[data-kind="error"],
+.log li[data-tone="bad"] {
 	color: var(--semantic-color-text-negative);
 }
 

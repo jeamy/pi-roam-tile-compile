@@ -81,6 +81,8 @@ export const Monitor = obj({
 	problem: Problem,
 	status: str(),
 	phase: str(),
+	/** Why it failed, in the backend's own words, `""` when it says nothing. */
+	reason: str(),
 	progress: num(),
 	phases: arr(Phase),
 	log: arr(LogLine),

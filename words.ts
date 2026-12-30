@@ -53,6 +53,17 @@ export function runWord(t: Words, monitor: Monitor): string {
 	return seconds === null ? statusWord(t, status) : t("statusFinishedIn", t("duration", seconds));
 }
 
+/** Why the run is over without a result, in the runner's own words, `""` when nothing says so. */
+export function failureOf({ state, status, reason, log }: Monitor): string {
+	if (state !== "ended" || toneOf(status) !== "bad") return "";
+	if (reason !== "") return reason;
+	return (
+		log.findLast(
+			({ kind, status, text }) => text !== "" && (kind === "error" || (kind === "end" && toneOf(status) === "bad")),
+		)?.text ?? ""
+	);
+}
+
 export function candidateName(t: Words, name: string): string {
 	switch (name) {
 		case "drizzle_raw":
