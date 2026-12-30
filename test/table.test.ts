@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { configChanges } from "../backend/config-changes.ts";
 import { seriesOf } from "../backend/measures.ts";
-import { secondsOf } from "../durations.ts";
+import { partOf, secondsOf } from "../durations.ts";
 import { type Box, fit, wire, zoomed } from "../grid/geometry.ts";
 import { messages } from "../messages.ts";
 import { TableRoute } from "../table-route.ts";
@@ -73,6 +73,20 @@ it("adds up the phases that ran, and nothing when one of them has no duration", 
 	assert.equal(secondsOf([]), null);
 });
 
+it("adds up what a stopped run's phases took as far as they tell, with how many of those begun that is", () => {
+	const phase = (status: string, seconds: number | null) => ({ name: "P", status, progress: 1, seconds });
+	const stopped = [
+		phase("ok", 3),
+		phase("skipped", null),
+		phase("ok", 4),
+		phase("aborted", null),
+		phase("pending", null),
+	];
+	assert.deepEqual(partOf(stopped), { seconds: 7, timed: 2, begun: 3 });
+	assert.equal(partOf([phase("aborted", null), phase("pending", null)]), null, "no duration at all is no 0");
+	assert.equal(partOf([]), null);
+});
+
 it("reads a tile's piece of the address and no other", () => {
 	assert.equal(TableRoute.parse([])?.value, "table");
 	assert.equal(TableRoute.parse(["monitor"])?.value, "monitor");
@@ -100,6 +114,11 @@ describe("the texts", () => {
 			text("en", "checkBlurredHow", "1.5", "10", "13.55"),
 			"Ceiling of the FWHM measurement, 13.55 px: 1.5 × the median of the used frames, 10 px, would be above it.",
 		);
+	});
+
+	it("says how many of the phases begun a sum holds", () => {
+		assert.equal(text("de", "phasesPart", "21:38 min", 7, 8), "21:38 min (7 von 8 begonnenen Phasen)");
+		assert.equal(text("en", "phasesPart", "21:38 min", 7, 8), "21:38 min (7 of 8 phases begun)");
 	});
 
 	it("words a suggestion as one, with its quantity and bound", () => {

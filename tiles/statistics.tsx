@@ -6,7 +6,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { beyondLimit, checksOf, LIMIT_PARAMS } from "../checks.ts";
 import type { Against, Comparison, Measures, Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
-import { secondsOf } from "../durations.ts";
+import { partOf, secondsOf } from "../durations.ts";
 import type { Reading } from "../table-view.tsx";
 import { dayTime, statusWord, useWords } from "../words.ts";
 import { CheckList } from "./check-list.tsx";
@@ -200,13 +200,24 @@ function ruleWords(t: ReturnType<typeof useWords>, { state, rule, input, run }: 
 function KeyFigures({ measures, monitor, against: { run } }: Shown) {
 	const t = useWords();
 	const other = run === null || run.problem !== "none" ? null : run;
+	const seconds = secondsOf(monitor.phases);
+	// A phase that broke off has no duration: then the others' sum, said to be a part.
+	const part = seconds === null && monitor.state === "ended" ? partOf(monitor.phases) : null;
 	const over = other !== null && !["running", "pending"].includes(other.run.status);
 	const rows: readonly (readonly [string, (of: Measures | null, seconds: number | null) => ReactNode])[] = [
 		[t("starWidth"), (of) => <StarWidth measures={of} />],
 		[t("framesUsed"), (of) => <FramesUsed measures={of} />],
 		[t("pccResidual"), (of) => <Residual measures={of} />],
 		[t("took"), (of) => <Duration seconds={of?.took ?? null} />],
-		[t("phasesTogether"), (_, seconds) => <Duration seconds={seconds} />],
+		[
+			t("phasesTogether"),
+			(of, seconds) =>
+				of === measures && part !== null ? (
+					t("phasesPart", t("duration", part.seconds), part.timed, part.begun)
+				) : (
+					<Duration seconds={seconds} />
+				),
+		],
 	];
 	return (
 		<div className={shared.wide}>
@@ -223,7 +234,7 @@ function KeyFigures({ measures, monitor, against: { run } }: Shown) {
 						<tr key={title}>
 							<th scope="row">{title}</th>
 							<td>
-								<b>{value(measures, secondsOf(monitor.phases))}</b>
+								<b>{value(measures, seconds)}</b>
 							</td>
 							{run !== null && (
 								<td>
