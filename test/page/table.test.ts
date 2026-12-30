@@ -556,7 +556,10 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`${find("[data-tile=lights]")}.textContent.includes("reading the files")`);
 		backend.jobs.set("job_1", { type: "scan", state: "ok", data: { result: scanResult("/made-up/lights") } });
 		await says("[data-scan-result]", "5 s");
-		await says("[data-tile=parameters] [data-suggest=fewFrames]", "frames 40 (< 50)");
+		await says(
+			"[data-tile=parameters] [data-suggest=fewFrames]",
+			"Suggestion: situation “Few frames”. Frames: 40 (< 50).",
+		);
 
 		await browser.click(`[data-tile=calibration] [data-field="calibration.use_dark"]`);
 		await says("[data-tile=calibration]", "no source given");

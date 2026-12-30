@@ -356,7 +356,8 @@ export const messages = tileCompilePlugin.messages({
 		configFailed: "The backend's config can't be read now. It is tried again.",
 		ofConfig: (file: string) => `Draft of ${file}`,
 		ofLights: "From the scan",
-		suggestFew: (n: string, below: number) => `frames ${n} (< ${below}), situation: few frames`,
+		suggestFew: (n: string, below: number) =>
+			`Suggestion: situation “${situations.en.fewFrames}”. Frames: ${n} (< ${below}).`,
 		suggestMode: (scan: string, draft: string) => `colour mode ${scan}, draft ${draft}`,
 		suggestBayer: (scan: string, draft: string) => `Bayer pattern ${scan}, draft ${draft}`,
 
@@ -591,7 +592,7 @@ export const messages = tileCompilePlugin.messages({
 		wireTo: (from: string, to: string) => `${from} → ${to}`,
 		wireMeasuresLast: (run: string, time: string) => `Zuletzt übergeben: ${run}, ${time}.`,
 		wireMeasuresNone: "Noch nichts übergeben.",
-		wireMeasuresWhy: "Aktualisiert, sobald eine Phase ihre Datei geschrieben hat.",
+		wireMeasuresWhy: "Wird aktualisiert, sobald eine Phase ihre Datei geschrieben hat.",
 		wireSelectionNone: "Kein Lauf ausgewählt.",
 		wireSelectionWhy: "Bestimmt, was die Statistik vergleicht.",
 
@@ -722,7 +723,8 @@ export const messages = tileCompilePlugin.messages({
 		configFailed: "Die Config des Backends lässt sich gerade nicht lesen. Es wird weiter versucht.",
 		ofConfig: (file: string) => `Entwurf zu ${file}`,
 		ofLights: "Aus dem Scan",
-		suggestFew: (n: string, below: number) => `Frames ${n} (< ${below}), Situation: Wenige Frames`,
+		suggestFew: (n: string, below: number) =>
+			`Vorschlag: Situation „${situations.de.fewFrames}“. Frames: ${n} (< ${below}).`,
 		suggestMode: (scan: string, draft: string) => `Farbmodus ${scan}, Entwurf ${draft}`,
 		suggestBayer: (scan: string, draft: string) => `Bayer-Muster ${scan}, Entwurf ${draft}`,
 

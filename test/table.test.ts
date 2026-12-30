@@ -5,6 +5,7 @@ import { configChanges } from "../backend/config-changes.ts";
 import { seriesOf } from "../backend/measures.ts";
 import { secondsOf } from "../durations.ts";
 import { type Box, fit, wire, zoomed } from "../grid/geometry.ts";
+import { messages } from "../messages.ts";
 import { TableRoute } from "../table-route.ts";
 
 const box = (x: number, y: number): Box => ({ x, y, width: 400, height: 300 });
@@ -77,4 +78,18 @@ it("reads a tile's piece of the address and no other", () => {
 	assert.equal(TableRoute.parse(["monitor"])?.value, "monitor");
 	assert.equal(TableRoute.parse(["monitor", "x"]), undefined);
 	assert.equal(TableRoute.parse(["elsewhere"]), undefined);
+});
+
+describe("the texts", () => {
+	/** The text `key` in `locale` with `values`. */
+	const text = (locale: string, key: string, ...values: unknown[]) => {
+		const found: unknown = messages.translations.find((one) => one.locale === locale)?.messages[key];
+		return typeof found === "function" ? found(...values) : found;
+	};
+
+	it("words a suggestion as one, with its quantity and bound", () => {
+		assert.equal(text("en", "suggestFew", "40", 50), "Suggestion: situation “Few frames”. Frames: 40 (< 50).");
+		assert.equal(text("de", "suggestFew", "40", 50), "Vorschlag: Situation „Wenige Frames“. Frames: 40 (< 50).");
+		assert.equal(text("de", "wireMeasuresWhy"), "Wird aktualisiert, sobald eine Phase ihre Datei geschrieben hat.");
+	});
 });
