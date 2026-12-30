@@ -8,6 +8,8 @@ export type FakeRun = {
 	id: string;
 	dir: string;
 	status: string;
+	/** What the list says instead: it reads the log alone, so it takes a run that died for one that goes on. */
+	listed?: string;
 	modified: string;
 	phases: FakePhase[];
 	current: string | null;
@@ -229,11 +231,11 @@ export class FakeBackend {
 		};
 		for (const [end, answer] of this.instead) if (url.pathname.endsWith(end)) return answer(request, response);
 		if (url.pathname === "/api/runs") {
-			const items = this.runs.map(({ id, dir, status, modified }) => ({
+			const items = this.runs.map(({ id, dir, status, listed = status, modified }) => ({
 				run_id: id,
 				name: id,
 				path: dir,
-				status,
+				status: listed,
 				modified,
 			}));
 			return json({ items, total: items.length });

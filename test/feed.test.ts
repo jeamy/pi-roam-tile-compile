@@ -126,6 +126,41 @@ describe("a running run", () => {
 	});
 });
 
+describe("a run that died without a word", () => {
+	/** The list says for good that it runs; only its connection knows better. */
+	const died = () => {
+		const run = runningRun("night-0");
+		run.status = "aborted";
+		run.listed = "running";
+		run.modified = "2030-01-01T00:00:00Z";
+		run.phases[3] = { phase: "REGISTRATION", status: "aborted", pct: 0.4 };
+		return run;
+	};
+
+	it("doesn't keep the table from the newest one, and is listed as what it is", async () => {
+		const { until, now } = follow(await backendWith(finishedRun("night-1"), died()));
+		await until(({ monitor }) => monitor?.run.id === "night-1" && monitor.state === "ended");
+		const { runs } = now();
+		assert.deepEqual(
+			runs.map(({ id, status }) => [id, status]),
+			[
+				["night-1", "completed"],
+				["night-0", "aborted"],
+			],
+		);
+	});
+
+	it("is taken for running again once it has written more: someone resumed it", async () => {
+		const run = died();
+		const { until } = follow(await backendWith(finishedRun("night-1"), run));
+		await until(({ monitor }) => monitor?.run.id === "night-1" && monitor.state === "ended");
+		run.status = "running";
+		run.phases[3] = { phase: "REGISTRATION", status: "running", pct: 0.5 };
+		run.modified = "2030-01-02T00:00:00Z";
+		await until(({ monitor }) => monitor?.run.id === "night-0" && monitor.state === "live");
+	});
+});
+
 it("shows a phase it doesn't know where the run had it", async () => {
 	const { until } = follow(await backendWith(withStacking(finishedRun("night-1"))));
 	const { monitor } = await until(({ monitor }) => monitor?.phases.length);

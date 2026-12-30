@@ -64,8 +64,12 @@ export class Feed {
 	readonly #pace: Pace;
 	#address = "";
 	#choice: Choice = { watched: null, compared: [] };
+	/** The runs as the backend listed them, and as they are known (`#known`). */
+	#listing: readonly Run[] = [];
 	#runs: Run[] = [];
 	#listed = false;
+	/** What a run's own connection told of its end, for the run as it was modified then. */
+	readonly #over = new Map<string, { readonly modified: string; readonly status: string }>();
 	/** Ends everything under way for the address. */
 	#life: AbortController | undefined;
 	#wake: () => void = () => {};
@@ -83,7 +87,9 @@ export class Feed {
 		if (address === this.#address && this.#life !== undefined) return;
 		this.stop();
 		this.#address = address;
+		this.#listing = [];
 		this.#runs = [];
+		this.#over.clear();
 		this.#listed = false;
 		this.#seenAt = "";
 		this.#tell(NOTHING);
@@ -130,10 +136,14 @@ export class Feed {
 				if (signal.aborted) return;
 				const back = failures > 0;
 				failures = 0;
-				this.#runs = runs;
+				this.#listing = runs;
+				this.#runs = this.#known();
 				this.#listed = true;
 				this.#seenAt = new Date().toISOString();
-				this.#tell({ runs, connection: { state: "online", problem: "none", seenAt: this.#seenAt, nextAt: "" } });
+				this.#tell({
+					runs: this.#runs,
+					connection: { state: "online", problem: "none", seenAt: this.#seenAt, nextAt: "" },
+				});
 				if (back) this.#watch?.retry();
 				this.#follow();
 			} catch (error) {
@@ -145,6 +155,27 @@ export class Feed {
 			}
 			await this.#sleep(wait, signal);
 		}
+	}
+
+	/**
+	 * The listed runs, one that died shown as what it is: the list reads the logs alone and takes a run without an end
+	 * for one that goes on. Once such a run has written more, the list's word counts again.
+	 */
+	#known(): Run[] {
+		return this.#listing.map((run) => {
+			const over = this.#over.get(keyOf(run));
+			return over === undefined || over.modified !== run.modified || isOver(run.status)
+				? run
+				: { ...run, status: over.status };
+		});
+	}
+
+	/** Takes in that `run`'s connection told it is over. */
+	#ended(run: Run, status: string): void {
+		this.#over.set(keyOf(run), { modified: run.modified, status });
+		this.#runs = this.#known();
+		this.#tell({ runs: this.#runs });
+		this.#follow();
 	}
 
 	#sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -162,7 +193,10 @@ export class Feed {
 			this.#tell({ monitor: null, measures: null });
 		} else if (this.#watch === undefined || !sameRun(this.#watch.run, run)) {
 			this.#watch?.stop();
-			this.#watch = new Watch(this.#address, run, this.#tell, this.#pace, () => this.#wake());
+			this.#watch = new Watch(this.#address, run, this.#tell, this.#pace, {
+				lost: () => this.#wake(),
+				ended: (run, status) => this.#ended(run, status),
+			});
 		} else this.#watch.listed(run);
 		this.#compare();
 	}
@@ -198,13 +232,18 @@ export class Feed {
 	}
 }
 
+const keyOf = ({ id, dir }: RunRef): string => JSON.stringify([id, dir]);
+
+/** What a watch tells its feed: its connection broke off, or its run is over. */
+type WatchHeard = { readonly lost: () => void; readonly ended: (run: Run, status: string) => void };
+
 /** The run the table shows, followed until `stop` or until it is over. */
 class Watch {
 	run: Run;
 	readonly #address: string;
 	readonly #tell: (part: Partial<Told>) => void;
 	readonly #pace: Pace;
-	readonly #lost: () => void;
+	readonly #feed: WatchHeard;
 	readonly #life = new AbortController();
 	#monitor: Monitor;
 	#wake: () => void = () => {};
@@ -215,12 +254,12 @@ class Watch {
 	readonly #readLog: Latest;
 	readonly #readResults: Latest;
 
-	constructor(address: string, run: Run, tell: (part: Partial<Told>) => void, pace: Pace, lost: () => void) {
+	constructor(address: string, run: Run, tell: (part: Partial<Told>) => void, pace: Pace, feed: WatchHeard) {
 		this.#address = address;
 		this.run = run;
 		this.#tell = tell;
 		this.#pace = pace;
-		this.#lost = lost;
+		this.#feed = feed;
 		const empty = { status: run.status, phase: "", progress: 0, phases: [], log: [], picture: null };
 		this.#monitor = { run, state: "reading", problem: "none", ...empty };
 		tell({ monitor: this.#monitor, measures: null });
@@ -289,6 +328,7 @@ class Watch {
 				if (ended && !signal.aborted) {
 					// The backend reads the whole log every second for an open connection: a run that is over needs none.
 					this.#overAt = this.run.modified;
+					this.#feed.ended(this.run, this.#monitor.status);
 					return;
 				}
 			} catch (error) {
@@ -298,7 +338,7 @@ class Watch {
 					state: this.#monitor.phases.length > 0 && problem !== "otherFolder" ? "live" : "failed",
 					problem,
 				});
-				if (failures === 0) this.#lost();
+				if (failures === 0) this.#feed.lost();
 			}
 			if (signal.aborted) return;
 			await sleep(delayOf(this.#pace, failures++), signal, (wake) => {
