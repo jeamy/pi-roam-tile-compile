@@ -273,7 +273,7 @@ button.runWords:hover b {
 	text-decoration: underline;
 }
 
-button.runWords:focus-visible {
+.runWords:focus-visible {
 	outline: 2px solid var(--semantic-color-focus-ring);
 }
 
@@ -281,8 +281,19 @@ button.runWords:focus-visible {
 	font-weight: 500;
 }
 
+.runTime {
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* As wide for every state: another one doesn't wrap the name anew. */
 .runState {
 	display: flex;
+	flex: none;
+	inline-size: 8rem;
+	white-space: nowrap;
 	flex-direction: column;
 	align-items: end;
 }

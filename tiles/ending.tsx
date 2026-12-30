@@ -2,7 +2,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { Ending } from "../protocol.ts";
 import { protocolMessages } from "../protocol-messages.ts";
-import { clock, useWords, type Words } from "../words.ts";
+import { clock, dayTime, useWords, type Words } from "../words.ts";
 import { Facts } from "./parts.tsx";
 import styles from "./protocol.module.css";
 
@@ -67,6 +67,17 @@ export function EndingNote({ ending }: { readonly ending: Ending }) {
 }
 
 const STDERR = { whole: "stderr", end: "stderrEnd", head: "stderrHead", start: "stderrStart" } as const;
+
+/** Kind and time alone, for a line of a fixed height; what shows it has the rest at hand. */
+export function EndingBrief({ ending }: { readonly ending: Ending }) {
+	const p = useProtocolWords();
+	const { kind, at } = ending;
+	return (
+		<span className={styles.ending} data-ending={kind}>
+			{[p("endingBrief", kind), at === "" ? "" : dayTime(at)].filter(Boolean).join(", ")}
+		</span>
+	);
+}
 
 /** Everything known of the ending, each with its name, and the end of what the process wrote as its errors. */
 export function EndingFacts({ ending }: { readonly ending: Ending }) {

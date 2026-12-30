@@ -1,9 +1,9 @@
 // The backend's runs: a press on one shows it on the table, a tick takes it into the comparison.
-import { Button } from "@earendil-works/elanor-react";
+import { Button, Tooltip } from "@earendil-works/elanor-react";
 import { type Choice, type Monitor, type Run, type RunRef, sameRun } from "../contract.ts";
 import type { Ending } from "../protocol.ts";
 import { dayTime, statusWord, toneOf, useWords } from "../words.ts";
-import { EndingNote, endingLine, statusWith, useProtocolWords } from "./ending.tsx";
+import { EndingBrief, endingLine, statusWith, useProtocolWords } from "./ending.tsx";
 import styles from "./tiles.module.css";
 
 /** How many runs the small tile lists. */
@@ -38,12 +38,16 @@ export function Runs(props: {
 					const compared = choice.compared.some((one) => sameRun(one, run));
 					const ending = endings.find((one) => sameRun(one.run, run));
 					const status = statusWith(run.status, ending);
+					const why = ending && endingLine(p, t, ending);
+					// The ending comes after the list, and takes the place of the time: no row may move under a press.
 					const words = (
 						<>
 							<b>{name}</b>
-							<span className={styles.quiet}>{dayTime(modified)}</span>
+							<span className={styles.runTime}>
+								{ending === undefined ? dayTime(modified) : <EndingBrief ending={ending} />}
+							</span>
 							{large && <span className={styles.quiet}>{dir}</span>}
-							{ending !== undefined && <EndingNote ending={ending} />}
+							{choosing === undefined && <span className={styles.hidden}>{why}</span>}
 						</>
 					);
 					return (
@@ -55,21 +59,31 @@ export function Runs(props: {
 								onChange={(event) => choosing?.compare({ id, dir }, event.currentTarget.checked)}
 								type="checkbox"
 							/>
-							{choosing === undefined ? (
-								<span className={styles.runWords}>{words}</span>
-							) : (
-								<button
-									aria-label={[t("showRun", name), dayTime(modified), ending && endingLine(p, t, ending)]
-										.filter(Boolean)
-										.join(", ")}
-									aria-pressed={shown}
-									className={styles.runWords}
-									onClick={() => choosing.watch({ id, dir })}
-									type="button"
+							<Tooltip.Root disabled={why === undefined}>
+								<Tooltip.Trigger
+									render={
+										choosing === undefined ? (
+											// By keys too: nothing else in the row tells a reader why the run ended.
+											<span className={styles.runWords} tabIndex={why === undefined ? undefined : 0} />
+										) : (
+											<button
+												aria-label={[t("showRun", name), dayTime(modified), why].filter(Boolean).join(", ")}
+												aria-pressed={shown}
+												className={styles.runWords}
+												onClick={() => choosing.watch({ id, dir })}
+												type="button"
+											/>
+										)
+									}
 								>
 									{words}
-								</button>
-							)}
+								</Tooltip.Trigger>
+								<Tooltip.Portal>
+									<Tooltip.Positioner>
+										<Tooltip.Popup data-run-why="">{why}</Tooltip.Popup>
+									</Tooltip.Positioner>
+								</Tooltip.Portal>
+							</Tooltip.Root>
 							<span className={styles.runState}>
 								{shown && <span className={styles.quiet}>{t("shown")}</span>}
 								<span data-tone={toneOf(status)}>{statusWord(t, status)}</span>

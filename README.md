@@ -43,7 +43,8 @@ Then make a table with **+ New** › Tile Compile. It asks the backend at `http:
 
 ### Why a run ended
 
-A run without a result says on the run monitor, on the log and in the list of runs how it ended (stopped, failed, process
+A run without a result says on the run monitor, on the log and in the list of runs (there in full on hover or focus) how
+it ended (stopped, failed, process
 ended without an end in the log, no process found, unknown), when, in which phase and how far, why, and where that is from. The sources
 count in this order:
 

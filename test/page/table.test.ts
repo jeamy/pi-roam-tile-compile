@@ -166,6 +166,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("opens a tile large with an address of its own: the picture over the plugin's route, Back to the table", async () => {
 		const { browser } = await open();
 		await browser.wait("document.querySelectorAll('[data-phase]').length === 16");
+		await filled();
 		await browser.click("[data-tile=monitor] [aria-label='Open Run monitor large']");
 		await shows("[data-large=monitor]");
 		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
@@ -272,7 +273,8 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		const { browser } = await open();
 		const line = "phase REGISTRATION, 40 %, stopped early (log, run_end)";
 		for (const tile of ["monitor", "protocol"]) await says(`[data-tile=${tile}] [data-ending=failed]`, line);
-		await says("[data-run=night-3] [data-ending=failed]", line);
+		await says("[data-run=night-3] [data-ending=failed]", "Failed");
+		assert.ok((await browser.evaluate<string>(`${find("[data-run=night-3] button")}.ariaLabel`)).includes(line));
 		await browser.click("[data-tile=protocol] [data-count=errors]");
 		await says("[data-large=protocol] [data-protocol-list]", "too few invented stars");
 		await clean();

@@ -7,7 +7,7 @@ import { Feed, NOTHING, type Told } from "../feed.ts";
 import type { Ending } from "../protocol.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun } from "./fake-backend.ts";
 
-const PACE = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 1000, unknownMs: 100, quietMs: 300 };
+const PACE = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 1000, unknownMs: 100, quietMs: 1500 };
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
 	for (const close of closing.splice(0).reverse()) await close();
@@ -231,7 +231,7 @@ describe("a run the backend finds no process of", () => {
 			["live", "running", "REGISTRATION"],
 		);
 		assert.equal(first.monitor?.phases[3]?.status, "running");
-		for (let n = 0; n < 12; n += 1) {
+		for (let n = 0; n < 40; n += 1) {
 			await new Promise((resolve) => setTimeout(resolve, 50));
 			grow(run, 0.5 + n / 100);
 			backend.tell(run);
