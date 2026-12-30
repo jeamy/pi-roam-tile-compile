@@ -633,6 +633,24 @@ describe("the run it is held against", () => {
 	});
 });
 
+it("tells every phase's result and the whole duration of a run with thousands of events", async () => {
+	const runs = [finishedRun("night-2", { day: 6 }), finishedRun("night-1")];
+	for (const run of runs) {
+		const progress = Array.from({ length: 3000 }, (_, n) => ({
+			type: "phase_progress",
+			phase_name: "FORWARD_DRIZZLE",
+			progress: n / 3000,
+		}));
+		const begun = run.events.findIndex((event) => "phase_name" in event && event.phase_name === "FORWARD_DRIZZLE");
+		run.events.splice(begun + 1, 0, ...progress);
+	}
+	const { until } = follow(await backendWith(...runs));
+	const { measures, against } = await until(({ measures, against }) => measures && against.state === "ready");
+	for (const one of [measures, against.run?.measures]) {
+		assert.deepEqual([one?.outcomes.length, one?.outcomes[0]?.phase, one?.took], [15, "SCAN_INPUT", 17 * 60]);
+	}
+});
+
 describe("the frames one by one", () => {
 	it("are answered as the shown run has them, their key changing with them", async () => {
 		const run = finishedRun("night-1", { night: CLOUDS });

@@ -23,9 +23,6 @@ const CONFIG: Limits = { ms: 20_000, bytes: 2 * MIB };
 const REPORT: Limits = { ms: 60_000, bytes: 32 * MIB };
 const PICTURE: Limits = { ms: 90_000, bytes: 32 * MIB };
 
-/** The log's last lines read: enough for a whole run with its progress lines. */
-const LOG_LINES = 2000;
-
 export type RunFile = { readonly path: string; readonly size: number };
 
 /** The backend's runs, the newest first. */
@@ -42,21 +39,16 @@ export async function readRuns(address: string, signal: AbortSignal): Promise<Ru
 	});
 }
 
-/** The last lines of the run's event log, each a JSON object. */
-export const readLog = (address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> =>
-	readEvents(address, run, { tail: String(LOG_LINES) }, signal);
+/** The last `most` lines of the run's event log as they are; the last one may be half written. */
+export async function readLines(address: string, run: RunRef, most: number, signal: AbortSignal): Promise<string[]> {
+	const answer = await json(address, runPath(run, "logs", { tail: String(most) }), LOG, signal);
+	if (!isFields(answer) || !Array.isArray(answer.lines)) throw bad("the log");
+	return answer.lines.map(String);
+}
 
-/** The first lines of the run's event log, with its start. */
-export const readLogHead = (address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> =>
-	readEvents(address, run, { head: "20" }, signal);
-
-async function readEvents(
-	address: string,
-	run: RunRef,
-	lines: Readonly<Record<string, string>>,
-	signal: AbortSignal,
-): Promise<unknown[]> {
-	const answer = await json(address, runPath(run, "logs", lines), LOG, signal);
+/** The first events of the run's log, with its start. */
+export async function readLogHead(address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> {
+	const answer = await json(address, runPath(run, "logs", { head: "20" }), LOG, signal);
 	if (!isFields(answer) || !Array.isArray(answer.lines)) throw bad("the log");
 	return answer.lines.flatMap((line) => {
 		try {

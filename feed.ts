@@ -3,9 +3,10 @@
 // Everything comes from the backend again after a restart: the feed keeps nothing.
 
 import { configChanges } from "./backend/config-changes.ts";
+import { EventLog, type Log } from "./backend/event-log.ts";
 import { isAway, problemOf } from "./backend/failure.ts";
 import { NO_FRAMES } from "./backend/frames.ts";
-import { readConfig, readFiles, readLog, readLogHead, readPicture, readReport, readRuns } from "./backend/http.ts";
+import { readConfig, readFiles, readLogHead, readPicture, readReport, readRuns } from "./backend/http.ts";
 import { logLines } from "./backend/log.ts";
 import { readMeasures } from "./backend/measures.ts";
 import { brokenOff } from "./backend/phases.ts";
@@ -394,7 +395,7 @@ class Watch {
 	#wake: () => void = () => {};
 	/** The run's modification when it was found over; undefined while it is followed. */
 	#overAt: string | undefined;
-	#log: { readonly events: readonly unknown[] } = { events: [] };
+	readonly #log: EventLog;
 	readonly #files = new Map<"picture" | "report", { readonly shown: Picture; bytes?: Promise<Uint8Array> }>();
 	frames: FrameValues = NO_FRAMES;
 	#went: Went = { log: "none", results: "none" };
@@ -407,6 +408,7 @@ class Watch {
 		this.#tell = tell;
 		this.#pace = pace;
 		this.#feed = feed;
+		this.#log = new EventLog(address, run);
 		const empty = {
 			status: run.status,
 			phase: "",
@@ -565,9 +567,7 @@ class Watch {
 	}
 
 	async #logs(): Promise<void> {
-		const events = await readLog(this.#address, this.run, this.#life.signal);
-		this.#log = { events };
-		this.#set({ log: logLines(events) });
+		this.#set({ log: logLines(eventsOf(await this.#log.read(this.#life.signal))) });
 	}
 
 	async #results(): Promise<void> {
@@ -579,16 +579,25 @@ class Watch {
 			report: this.#shows("report", reportOf(this.run, files, done)),
 		});
 		// The log holds the colour calibration's figures: read it now rather than show an older one's.
-		const events = await readLog(this.#address, this.run, signal).catch((error) => {
+		await this.#log.read(signal).catch((error) => {
 			if (isAway(error)) throw error;
-			return this.#log.events;
 		});
-		const read = await readMeasures(this.#address, this.run, files, events, this.#pace.logMs, signal);
+		const read = await readMeasures(
+			this.#address,
+			this.run,
+			files,
+			eventsOf(this.#log.log),
+			this.#pace.logMs,
+			signal,
+		);
 		if (signal.aborted) return;
 		this.frames = read.frames;
 		this.#tell({ measures: read.measures });
 	}
 }
+
+/** The events of a whole log: what the evaluation reads of a run's course. */
+const eventsOf = ({ items }: Log): unknown[] => items.map(({ event }) => event);
 
 /** The phases that ended, with what each took: another text when one more did, or did again. */
 const finished = (phases: readonly Phase[]): string =>
@@ -683,7 +692,7 @@ async function readComparison(address: string, chosen: readonly Run[], retryMs: 
 async function readCompared(address: string, run: Run, retryMs: number, signal: AbortSignal): Promise<Compared> {
 	const { phases } = await readStatus(address, run, signal);
 	const files = await readFiles(address, run, signal);
-	const log = await readLog(address, run, signal);
+	const log = eventsOf(await new EventLog(address, run).read(signal));
 	const { measures } = await readMeasures(address, run, files, log, retryMs, signal);
 	return { run, problem: "none", seconds: secondsOf(phases), measures };
 }
