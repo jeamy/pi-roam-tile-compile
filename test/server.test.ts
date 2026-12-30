@@ -112,6 +112,37 @@ it("lets the owner set another backend, which drops the runs chosen of the first
 	}
 });
 
+it("goes back to the default address when the owner leaves it empty", async () => {
+	const other = await FakeBackend.start(finishedRun("elsewhere"));
+	try {
+		const { ann, table } = await tableWith("admin");
+		await k.things.setOwner({ person: ann.person, owner: true }, context);
+		await k.holding(ann, k.pi, table, async (ref, ctx) => {
+			await ref.setAddress!({ address: other.address }, ctx);
+			await until(ref.monitor!, (monitor) => monitor?.run.id === "elsewhere", within("the other's run", ctx));
+			await ref.setAddress!({ address: "" }, ctx);
+			await until(ref.address!, (address) => address === backend.address, within("the default", ctx));
+			await until(ref.monitor!, (monitor) => monitor?.run.id === "night-2", within("the default's run", ctx));
+		});
+	} finally {
+		await other.down();
+	}
+});
+
+it("says that the default address is unusable, and calls none in its place", async () => {
+	process.env.TILE_COMPILE_ADDRESS = "backend:8080/ui";
+	const { ann, table } = await tableWith("admin");
+	await k.things.setOwner({ person: ann.person, owner: true }, context);
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		await until(ref.connection!, ({ problem }) => problem === "badDefault", within("the problem", ctx));
+		assert.equal(ref.connection!.value.state, "offline");
+		assert.equal(ref.address!.value, "");
+		await ref.askAgain!(ctx);
+		await ref.setAddress!({ address: backend.address }, ctx);
+		await until(ref.runs!, (runs) => runs.length === 2, within("the runs of a table's own address", ctx));
+	});
+});
+
 it("keeps the address from everyone else: an Admin of the Pi, and an Editor who is Admin of a place below it", async () => {
 	const { ann, table } = await tableWith("admin");
 	await k.role(k.pi, k.pi, { kind: "person", person: ann.person }, "admin");
@@ -147,6 +178,8 @@ it("takes a plain origin as an address and nothing else", () => {
 	for (const text of ["", "pc:8080", "ftp://pc", "http://a:b@pc", "http://pc/x", "http://pc/?q", "javascript:1"]) {
 		assert.equal(readAddress(text), undefined, text);
 	}
+	process.env.TILE_COMPILE_ADDRESS = "pc:8080";
+	assert.equal(defaultAddress(), undefined);
 	delete process.env.TILE_COMPILE_ADDRESS;
 	assert.equal(defaultAddress(), "http://127.0.0.1:8080");
 });

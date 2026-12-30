@@ -270,6 +270,13 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await gone("[data-tile-compile-address]");
 	});
 
+	it("says that the default address is unusable", async () => {
+		process.env.TILE_COMPILE_ADDRESS = "not an address";
+		await open();
+		await says("[data-offline]", "TILE_COMPILE_ADDRESS");
+		assert.deepEqual(backend.asked, []);
+	});
+
 	it("lets the owner set the backend's address in the Settings", async () => {
 		const other = await FakeBackend.start(finishedRun("elsewhere"));
 		try {
@@ -282,6 +289,10 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 			await browser.wait(`${find("form:has([data-tile-compile-address]) button[type=submit]")}.disabled`);
 			await page!.open(path);
 			await says("[data-tile=monitor]", "elsewhere");
+			await page!.open(settings);
+			await shows("[data-tile-compile-default]");
+			await browser.click("[data-tile-compile-default]");
+			await browser.wait(`${find("[data-tile-compile-address]")}.value === ${JSON.stringify(backend.address)}`);
 		} finally {
 			await other.down();
 		}

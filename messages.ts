@@ -57,6 +57,8 @@ export const messages = tileCompilePlugin.messages({
 		problemAnswer: (address: string) => `What answers at ${address} isn't a tile_compile backend this plugin knows.`,
 		problemRefused: (address: string) => `The backend at ${address} answered with an error.`,
 		problemTooLarge: (address: string) => `An answer of the backend at ${address} is larger than allowed.`,
+		problemDefault:
+			"TILE_COMPILE_ADDRESS in the environment of Pi's process is no address like http://127.0.0.1:8080. No backend is asked until it is corrected or an owner sets an address here.",
 		asOf: (time: string) => `What you see is from ${time}.`,
 		nextTry: (time: string) => `Next try at ${time}.`,
 		tryNow: "Try now",
@@ -166,6 +168,7 @@ export const messages = tileCompilePlugin.messages({
 		address: "Address of the tile_compile backend",
 		addressHint: "The Pi's server calls it, not your browser. 127.0.0.1 is the machine Pi runs on.",
 		save: "Save",
+		useDefault: "Use the default",
 	},
 	de: {
 		kindTitle: "Tile Compile",
@@ -212,6 +215,8 @@ export const messages = tileCompilePlugin.messages({
 			`Was unter ${address} antwortet, ist kein tile_compile-Backend, das dieses Plugin kennt.`,
 		problemRefused: (address: string) => `Das Backend unter ${address} hat mit einem Fehler geantwortet.`,
 		problemTooLarge: (address: string) => `Eine Antwort des Backends unter ${address} ist größer als erlaubt.`,
+		problemDefault:
+			"TILE_COMPILE_ADDRESS in der Umgebung des Pi-Prozesses ist keine Adresse wie http://127.0.0.1:8080. Bis das berichtigt ist oder ein Besitzer hier eine Adresse einstellt, wird kein Backend gefragt.",
 		asOf: (time: string) => `Du siehst den Stand von ${time}.`,
 		nextTry: (time: string) => `Nächster Versuch um ${time}.`,
 		tryNow: "Jetzt versuchen",
@@ -321,5 +326,6 @@ export const messages = tileCompilePlugin.messages({
 		address: "Adresse des tile_compile-Backends",
 		addressHint: "Der Server von Pi ruft sie auf, nicht dein Browser. 127.0.0.1 ist der Rechner, auf dem Pi läuft.",
 		save: "Speichern",
+		useDefault: "Vorgabe verwenden",
 	},
 });

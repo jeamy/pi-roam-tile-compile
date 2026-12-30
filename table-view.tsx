@@ -224,15 +224,17 @@ function Offline(props: {
 		badAnswer: "problemAnswer",
 		refused: "problemRefused",
 		tooLarge: "problemTooLarge",
+		badDefault: "problemDefault",
 	} as const;
 	const key = problem in why ? why[problem as keyof typeof why] : "offlineAt";
 	return (
 		<div className={styles.offline} data-offline="">
 			<output>
-				<b>{t("offline")}.</b> {t(key, address)} {key === "offlineAt" && t("startIt")}{" "}
-				{seenAt !== "" && t("asOf", clock(seenAt))} {nextAt !== "" && t("nextTry", clock(nextAt))}
+				<b>{t("offline")}.</b> {key === "problemDefault" ? t(key) : t(key, address)}{" "}
+				{key === "offlineAt" && t("startIt")} {seenAt !== "" && t("asOf", clock(seenAt))}{" "}
+				{nextAt !== "" && t("nextTry", clock(nextAt))}
 			</output>
-			{read !== undefined && (
+			{read !== undefined && key !== "problemDefault" && (
 				<Button hierarchy="secondary" onClick={() => action.overlap((ctx) => read.askAgain(ctx))}>
 					{t("tryNow")}
 				</Button>

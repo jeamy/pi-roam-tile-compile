@@ -60,7 +60,11 @@ Whoever may see the table sees every run its backend lists, with the runs' folde
 
 An owner of the Pi sets it in the table's **Settings**: Pi's server calls it from its own machine, so being Admin of a table,
 a session or a project is not enough. Your browser never calls it, so the table works from a phone
-and over HTTPS too. `TILE_COMPILE_ADDRESS` in the environment of Pi's process sets another default for new tables.
+and over HTTPS too. **Use the default** goes back to the default address.
+
+The default is `http://127.0.0.1:8080`, or what `TILE_COMPILE_ADDRESS` in the environment of Pi's process says. It counts
+for every table without an address of its own, those made before too. If the variable holds no usable address, the tables
+say so and ask no backend.
 
 If the backend doesn't answer, the table says so, keeps showing what it knew with its time, and tries again by itself.
 

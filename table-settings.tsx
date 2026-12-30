@@ -24,15 +24,15 @@ export function TableSettings({ held, readOnly }: ThingSettingsProps<typeof Tabl
 			</Text>
 		);
 	}
-	const save = async () => {
-		const result = await action.run((ctx) => manage.setAddress({ address: draft ?? address }, ctx));
+	const save = async (typed: string) => {
+		const result = await action.run((ctx) => manage.setAddress({ address: typed }, ctx));
 		if (result.kind === "done") setDraft(undefined);
 	};
 	return (
 		<form
 			onSubmit={(event) => {
 				event.preventDefault();
-				void save();
+				void save(draft ?? address);
 			}}
 		>
 			<Stack gap="xSmall">
@@ -49,6 +49,15 @@ export function TableSettings({ held, readOnly }: ThingSettingsProps<typeof Tabl
 				<div>
 					<Button disabled={(draft ?? address) === address || draft === ""} pending={action.pending} type="submit">
 						{t("save")}
+					</Button>
+					<Button
+						data-tile-compile-default=""
+						disabled={action.pending}
+						hierarchy="tertiary"
+						onClick={() => void save("")}
+						type="button"
+					>
+						{t("useDefault")}
 					</Button>
 				</div>
 				<ErrorLine text={action.error} />

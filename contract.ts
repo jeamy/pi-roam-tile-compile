@@ -44,7 +44,16 @@ export const Layout = obj({ monitor: Place, runs: Place, statistics: Place });
 export type Layout = Static<typeof Layout>;
 
 /** Why an answer of the backend could not be used. */
-export const Problem = oneOf("none", "unreachable", "timeout", "tooLarge", "badAnswer", "refused", "otherFolder");
+export const Problem = oneOf(
+	"none",
+	"unreachable",
+	"timeout",
+	"tooLarge",
+	"badAnswer",
+	"refused",
+	"otherFolder",
+	"badDefault",
+);
 export type Problem = Static<typeof Problem>;
 
 /** Whether the backend answers. `seenAt`: its last good answer; `nextAt`: the next try while it is offline (ISO or ""). */
@@ -142,12 +151,13 @@ export const Comparison = obj({
 });
 export type Comparison = Static<typeof Comparison>;
 
-export const Address = str({ min: 1, max: 300 });
+export const Address = str({ max: 300 });
 
 export const TableKind = tileCompilePlugin.thing("table", {
 	version: 1,
 	make: { atLeast: editor },
 	state: {
+		/** The address asked, `""` when the default one is unusable. */
 		address: str(),
 		layout: Layout,
 		choice: Choice,
@@ -169,6 +179,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		watchRun: method(obj({ run: union([RunRef, nul()]) })),
 		/** Takes a run into the comparison or out of it; a third one replaces the one taken first. */
 		compare: method(obj({ run: RunRef, on: bool() })),
+		/** Asks another backend; `""` goes back to the default. */
 		setAddress: method(obj({ address: Address })),
 	},
 	ticks: {

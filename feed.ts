@@ -95,17 +95,21 @@ export class Feed {
 		this.#pace = pace;
 	}
 
-	/** Asks `address` from now on; what came from another one goes. */
-	setAddress(address: string): void {
+	/** Asks `address` from now on; what came from another one goes. Undefined: there is none to ask. */
+	setAddress(address: string | undefined): void {
 		if (address === this.#address && this.#life !== undefined) return;
 		this.stop();
-		this.#address = address;
+		this.#address = address ?? "";
 		this.#listing = [];
 		this.#runs = [];
 		this.#over.clear();
 		this.#listed = false;
 		this.#seenAt = "";
 		this.#tell(NOTHING);
+		if (address === undefined) {
+			this.#tell({ connection: { state: "offline", problem: "badDefault", seenAt: "", nextAt: "" } });
+			return;
+		}
 		this.#life = new AbortController();
 		void this.#list(this.#life.signal);
 	}

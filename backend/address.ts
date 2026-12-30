@@ -2,8 +2,14 @@
 
 const FALLBACK = "http://127.0.0.1:8080";
 
-/** The address of a table nobody changed: `TILE_COMPILE_ADDRESS` of the Pi's process, else the backend's own default. */
-export const defaultAddress = (): string => readAddress(process.env.TILE_COMPILE_ADDRESS ?? "") ?? FALLBACK;
+/**
+ * The address of every table without one of its own: `TILE_COMPILE_ADDRESS` of the Pi's process, else the backend's own
+ * default; undefined when that variable holds no address: calling another one instead would hide the mistake.
+ */
+export function defaultAddress(): string | undefined {
+	const set = process.env.TILE_COMPILE_ADDRESS ?? "";
+	return set === "" ? FALLBACK : readAddress(set);
+}
 
 /** `text` as an origin (`http://host:port`), undefined for anything else: no sign-in, path or query. */
 export function readAddress(text: string): string | undefined {

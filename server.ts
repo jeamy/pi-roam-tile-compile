@@ -28,7 +28,7 @@ export default defineFacet((host) => {
 			const choice = ChoiceValue.at(self, thing);
 			const feed = self.get(TableFeed, { table: thing });
 			return {
-				address: () => self.derive([address.value], ([set]) => set || defaultAddress()),
+				address: () => self.derive([address.value], ([set]) => set || (defaultAddress() ?? "")),
 				layout: () => layout.value,
 				choice: () => choice.value,
 				connection: () => feed.connection,
@@ -66,17 +66,18 @@ export default defineFacet((host) => {
 				},
 				setAddress: async ({ address: typed }, ctx) => {
 					await checkOwner(caller, ctx);
-					const read = readAddress(typed);
-					if (read === undefined) {
+					// Empty: none of its own, so the default one.
+					const own = typed.trim() === "" ? "" : readAddress(typed);
+					if (own === undefined) {
 						throw invalid("args", "tile-compile: the address is no plain http or https origin", {
 							message: messages.message("badAddress"),
 						});
 					}
 					// The runs chosen are the other backend's.
-					if (read !== (address.value.value || defaultAddress())) {
+					if ((own || defaultAddress()) !== (address.value.value || defaultAddress())) {
 						await choice.update(() => ({ watched: null, compared: [] }), ctx);
 					}
-					await address.update(() => read, ctx);
+					await address.update(() => own, ctx);
 					return null;
 				},
 			};
