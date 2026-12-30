@@ -54,7 +54,9 @@ reload. On a phone the tiles stand one below the other.
 | Editor | also arrange tiles and choose runs |
 | Owner of the Pi, as Admin of the table | also set the backend's address |
 
-Whoever may see the table sees every run its backend lists, with the runs' folders.
+Whoever may see the table sees every run its backend lists, with the runs' folders. An Editor of any place may make a
+table, and a new one asks the default backend. So **everyone who may make a table sees all runs of the default backend,
+with their folders**: install the plugin only where that is fine.
 
 ## The backend's address
 
@@ -70,6 +72,9 @@ If the backend doesn't answer, the table says so, keeps showing what it knew wit
 
 The plugin reads the status of a run over the run's WebSocket and not from `GET /api/runs/<id>/status`: for a finished run
 the backend writes a file into the run's folder when it answers that call.
+
+The backend remembers which folder belongs to a run's id for as long as it runs. With two folders of the same id it may
+refuse the second one with 409, also in tile_compile's own web page.
 
 ## For agents
 

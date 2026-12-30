@@ -16,8 +16,9 @@ import { messages } from "./messages.ts";
 import styles from "./table.module.css";
 import type { Shown } from "./table-route.ts";
 import { MonitorLarge, MonitorTile } from "./tiles/monitor.tsx";
+import { RunIsOver } from "./tiles/parts.tsx";
 import { type Choosing, Runs } from "./tiles/runs.tsx";
-import { StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
+import { NoMeasures, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
 import { candidateName, clock, dayTime, runWord, useWords } from "./words.ts";
 
 export const TABLE_READ = [
@@ -58,9 +59,8 @@ export function TableScreen({ held, route }: Props) {
 			compare: (run, on) => void picking.overlap((ctx) => arrange.compare({ run, on }, ctx)),
 		} satisfies Choosing);
 
-	const nothing = (
-		<p className={styles.quiet}>{t(connection.state === "online" && runs.length === 0 ? "noRuns" : "waiting")}</p>
-	);
+	const nothingWords = t(connection.state === "online" && runs.length === 0 ? "noRuns" : "waiting");
+	const nothing = <p className={styles.quiet}>{nothingWords}</p>;
 	const runsTile = (large: boolean) => (
 		<>
 			{runs.length === 0 ? (
@@ -86,7 +86,7 @@ export function TableScreen({ held, route }: Props) {
 			status: monitor === null ? "" : runWord(t, monitor),
 			glance:
 				monitor === null
-					? nothing
+					? nothingWords
 					: selected === null
 						? monitor.run.name
 						: `${monitor.run.name}, ${candidateName(t, selected)} ${t("chosen")}`,
@@ -95,7 +95,7 @@ export function TableScreen({ held, route }: Props) {
 		runs: {
 			title: t("runs"),
 			status: runs.length === 0 ? "" : t("runsCount", runs.length),
-			glance: runs[0] === undefined ? nothing : `${runs[0].name}, ${dayTime(runs[0].modified)}`,
+			glance: runs[0] === undefined ? nothingWords : `${runs[0].name}, ${dayTime(runs[0].modified)}`,
 			body: runsTile(false),
 		},
 		statistics: {
@@ -104,7 +104,7 @@ export function TableScreen({ held, route }: Props) {
 			glance: measures === null ? t("noMeasures") : <Glance measures={measures} />,
 			body:
 				measures === null ? (
-					<p className={styles.quiet}>{t("noMeasures")}</p>
+					<NoMeasures />
 				) : (
 					<StatisticsTile measures={measures} onOpen={() => route.go("statistics")} />
 				),
@@ -122,64 +122,66 @@ export function TableScreen({ held, route }: Props) {
 	};
 
 	return (
-		<div className={styles.table} data-tile-compile="">
-			{!narrow && (
-				<nav aria-label={t("views")} className={styles.bar}>
-					{(["table", "monitor", "statistics", "runs"] as const).map((view) => (
-						<button
-							aria-current={view === shown ? "page" : undefined}
-							key={view}
-							onClick={() => view !== shown && route.go(view)}
-							type="button"
-						>
-							{t(view)}
-						</button>
-					))}
-					<ConnectionWord connection={connection} />
-				</nav>
-			)}
-			<Offline address={address} connection={connection} read={read} />
-			{shown !== "table" ? (
-				<main className={styles.large} data-large={shown} key={shown}>
-					<header>
-						<h2>{t(shown)}</h2>
-						{shown !== "runs" && <span className={styles.quiet}>{monitor?.run.name}</span>}
-						<Button hierarchy="secondary" onClick={() => route.go("table")}>
-							{t("back")}
-						</Button>
-					</header>
-					{large[shown]()}
-				</main>
-			) : narrow ? (
-				<div className={styles.phone}>
-					{ORDER.map((name, at) => (
-						<button
-							className={styles.card}
-							data-carries={at > 0 ? "" : undefined}
-							key={name}
-							onClick={() => route.go(name)}
-							type="button"
-						>
-							<span className={styles.cardHead}>
-								<b>{tiles[name].title}</b>
-								<span className={styles.quiet}>{tiles[name].status}</span>
-							</span>
-							<span className={styles.glance}>{tiles[name].glance}</span>
-						</button>
-					))}
-				</div>
-			) : (
-				<Stage
-					arranging={arranging}
-					camera={camera}
-					layout={layout}
-					links={linksOf(t, { measures, monitor, comparison, connection })}
-					onCamera={setCamera}
-					onOpen={(tile) => route.go(tile)}
-					tiles={tiles}
-				/>
-			)}
-		</div>
+		<RunIsOver value={monitor?.state === "ended" && measures !== null}>
+			<div className={styles.table} data-tile-compile="">
+				{!narrow && (
+					<nav aria-label={t("views")} className={styles.bar}>
+						{(["table", "monitor", "statistics", "runs"] as const).map((view) => (
+							<button
+								aria-current={view === shown ? "page" : undefined}
+								key={view}
+								onClick={() => view !== shown && route.go(view)}
+								type="button"
+							>
+								{t(view)}
+							</button>
+						))}
+						<ConnectionWord connection={connection} />
+					</nav>
+				)}
+				<Offline address={address} connection={connection} read={read} />
+				{shown !== "table" ? (
+					<main className={styles.large} data-large={shown} key={shown}>
+						<header>
+							<h2>{t(shown)}</h2>
+							{shown !== "runs" && <span className={styles.quiet}>{monitor?.run.name}</span>}
+							<Button hierarchy="secondary" onClick={() => route.go("table")}>
+								{t("back")}
+							</Button>
+						</header>
+						{large[shown]()}
+					</main>
+				) : narrow ? (
+					<div className={styles.phone}>
+						{ORDER.map((name, at) => (
+							<button
+								className={styles.card}
+								data-carries={at > 0 ? "" : undefined}
+								key={name}
+								onClick={() => route.go(name)}
+								type="button"
+							>
+								<span className={styles.cardHead}>
+									<b>{tiles[name].title}</b>
+									<span className={styles.quiet}>{tiles[name].status}</span>
+								</span>
+								<span className={styles.glance}>{tiles[name].glance}</span>
+							</button>
+						))}
+					</div>
+				) : (
+					<Stage
+						arranging={arranging}
+						camera={camera}
+						layout={layout}
+						links={linksOf(t, { measures, monitor, comparison, connection })}
+						onCamera={setCamera}
+						onOpen={(tile) => route.go(tile)}
+						tiles={tiles}
+					/>
+				)}
+			</div>
+		</RunIsOver>
 	);
 }
 

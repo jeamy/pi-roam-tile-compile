@@ -1,11 +1,11 @@
 // The run monitor: the run's phases with what each took, how far it is, its log and its result picture.
 import { Button } from "@earendil-works/elanor-react";
 import { useAction } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useState } from "react";
 import type { LogLine, Measures, Monitor, Phase } from "../contract.ts";
 import type { Reading } from "../table-view.tsx";
 import { candidateName, clock, failureOf, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
-import { Facts, Panel } from "./parts.tsx";
+import { Facts, NotYet, Panel, RunIsOver } from "./parts.tsx";
 import styles from "./tiles.module.css";
 
 export function MonitorTile({ monitor }: { readonly monitor: Monitor }) {
@@ -30,6 +30,7 @@ export function MonitorLarge(props: {
 	const { monitor, measures, online, read } = props;
 	const t = useWords();
 	const { picture, run } = monitor;
+	const over = useContext(RunIsOver);
 	return (
 		<>
 			<RunNote monitor={monitor} />
@@ -43,7 +44,7 @@ export function MonitorLarge(props: {
 					<Panel title={t("result")}>
 						<div className={styles.result}>
 							{picture === null ? (
-								<p className={styles.quiet}>{t("noPicture")}</p>
+								<p className={styles.quiet}>{t(over ? "noPictureLeft" : "noPicture")}</p>
 							) : (
 								<ResultPicture
 									online={online}
@@ -66,7 +67,7 @@ export function MonitorLarge(props: {
 }
 
 function resultRows(t: Words, { picture, run }: Monitor, measures: Measures | null) {
-	const said = (text: string | null | undefined) => text ?? <span className={styles.quiet}>{t("notYet")}</span>;
+	const said = (text: string | null | undefined) => text ?? <NotYet />;
 	const { framesUsed = null, framesTotal = null, selected = null } = measures ?? {};
 	const frames =
 		framesUsed === null || framesTotal === null

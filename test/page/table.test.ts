@@ -186,6 +186,12 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.click("[data-tile-compile] nav button:nth-of-type(3)");
 		await says("[data-comparison]", "15:00 min");
 		await says("[data-config-changes]", "registration.star_topk");
+		assert.deepEqual(
+			await browser.evaluate(
+				"[...document.querySelectorAll('[data-config-changes] thead th')].map((th) => th.innerText.split('\\n')[0])",
+			),
+			["night-1", "night-2"],
+		);
 		await says("[data-large]", "not measured");
 		await shot("statistics");
 		await clean();
@@ -223,6 +229,23 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.evaluate("new Promise((done) => setTimeout(done, 1500))");
 		await backend.up();
 		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
+	});
+
+	it("says 'not there yet' only while something may still come", async () => {
+		const failed = runningRun("night-4");
+		failed.status = "failed";
+		failed.modified = "2031-01-01T00:00:00Z";
+		backend.runs.unshift(failed);
+		const { browser } = await open();
+		await says("[data-tile=statistics]", "not there");
+		assert.equal(await browser.evaluate(`/yet/.test(${find("[data-tile=statistics]")}.innerText)`), false);
+		await browser.click("[data-tile=monitor] [aria-label='Open Run monitor large']");
+		await says("[data-large]", "No result picture.");
+		assert.equal(await browser.evaluate(`/yet/.test(${find("[data-large]")}.innerText)`), false);
+		backend.runs.unshift({ ...runningRun("night-5"), modified: "2031-01-02T00:00:00Z" });
+		await browser.evaluate("history.back()");
+		await browser.wait(`${find("[data-tile=monitor]")}?.innerText.includes("night-5")`);
+		await says("[data-tile=statistics]", "not there yet");
 	});
 
 	it("says why a run failed, on its tile and in its log", async () => {
@@ -300,6 +323,14 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 });
 
 describe("the table on a phone", { skip: BROWSER_SKIP }, () => {
+	it("draws a tile without content as valid HTML: no paragraph in a button", async () => {
+		backend.runs = [];
+		const { browser } = await open({ viewport: PHONE });
+		await says("[data-tile-compile]", "no runs yet");
+		assert.equal(await browser.evaluate("document.querySelectorAll('button p, span p').length"), 0);
+		await clean();
+	});
+
 	it("lists the tiles one below the other, each opening over the whole width", async () => {
 		const { browser } = await open({ viewport: PHONE });
 		await says("[data-tile-compile]", "2.75 px");

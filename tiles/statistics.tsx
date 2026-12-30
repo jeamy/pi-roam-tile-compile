@@ -1,11 +1,11 @@
 // The statistics: what the shown run measured, frame by frame and per result, and two runs side by side.
 import { Button } from "@earendil-works/elanor-react";
 import { useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import type { Candidate, Compared, Comparison, Measures, Monitor, Phase } from "../contract.ts";
 import { candidateName, dayTime, useWords } from "../words.ts";
 import { Chart } from "./chart.tsx";
-import { Facts, Measure, Panel } from "./parts.tsx";
+import { Facts, Measure, NotYet, Panel, RunIsOver } from "./parts.tsx";
 import styles from "./tiles.module.css";
 
 export function StatisticsTile({ measures, onOpen }: { readonly measures: Measures; readonly onOpen: () => void }) {
@@ -49,7 +49,7 @@ export function StatisticsLarge(props: {
 		<div className={styles.statisticsColumns}>
 			<Panel title={t("fwhmPerFrame")}>
 				{measures === null || (fwhm === null && weight === null && correlation === null) ? (
-					<p className={styles.quiet}>{t("noMeasures")}</p>
+					<NoMeasures />
 				) : (
 					<>
 						{fwhm === null ? (
@@ -78,11 +78,7 @@ export function StatisticsLarge(props: {
 				<ComparisonTables comparison={comparison} />
 			</Panel>
 			<Panel title={t("selection")}>
-				{measures === null || measures.candidates.length === 0 ? (
-					<p className={styles.quiet}>{t("notYet")}</p>
-				) : (
-					<Candidates measures={measures} />
-				)}
+				{measures === null || measures.candidates.length === 0 ? <NotYet /> : <Candidates measures={measures} />}
 			</Panel>
 			<Panel title={t("phaseTimes")}>
 				<PhaseTimes phases={monitor?.phases ?? []} />
@@ -91,15 +87,15 @@ export function StatisticsLarge(props: {
 	);
 }
 
-function NotYet() {
-	const t = useWords();
-	return <span className={styles.quiet}>{t("notYet")}</span>;
-}
-
 /** The stars' width: a run that hasn't measured its picture yet is another thing than one that could not. */
 function StarWidth({ measures }: { readonly measures: Measures | null }) {
 	const early = measures === null || measures.missing.includes("image_quality.json");
 	return early ? <NotYet /> : <Measure digits={2} px value={measures.starWidth} />;
+}
+
+export function NoMeasures() {
+	const t = useWords();
+	return <p className={styles.quiet}>{t(useContext(RunIsOver) ? "noMeasuresLeft" : "noMeasures")}</p>;
 }
 
 function Frames({ measures }: { readonly measures: Measures | null }) {
@@ -112,9 +108,10 @@ function Frames({ measures }: { readonly measures: Measures | null }) {
 
 function FileNotes({ measures: { missing, unreadable } }: { readonly measures: Measures }) {
 	const t = useWords();
+	const gone = useContext(RunIsOver) ? "measuresGone" : "measuresMissing";
 	return (
 		<>
-			{missing.length > 0 && <p className={styles.quiet}>{t("measuresMissing", missing.join(", "))}</p>}
+			{missing.length > 0 && <p className={styles.quiet}>{t(gone, missing.join(", "))}</p>}
 			{unreadable.length > 0 && <p className={styles.warning}>{t("measuresUnreadable", unreadable.join(", "))}</p>}
 		</>
 	);
@@ -181,7 +178,7 @@ function Candidates({ measures: { candidates, selected, reason } }: { readonly m
 function PhaseTimes({ phases }: { readonly phases: readonly Phase[] }) {
 	const t = useWords();
 	const timed = phases.flatMap(({ name, seconds }) => (seconds !== null && seconds >= 1 ? [{ name, seconds }] : []));
-	if (timed.length === 0) return <p className={styles.quiet}>{t("notYet")}</p>;
+	if (timed.length === 0) return <NotYet />;
 	const longest = Math.max(...timed.map(({ seconds }) => seconds));
 	return (
 		<ul className={styles.times}>
@@ -259,6 +256,12 @@ function ComparisonTables({ comparison: { state, runs, changes } }: { readonly c
 							<>
 								<div className={styles.wide}>
 									<table data-config-changes="">
+										<thead>
+											<tr>
+												<td />
+												{heads}
+											</tr>
+										</thead>
 										<tbody>
 											{changes.map(({ key, before, after }) => (
 												<tr key={key}>
@@ -293,7 +296,7 @@ function Row(props: {
 			{runs.map((one) => (
 				<td key={JSON.stringify([one.run.id, one.run.dir])}>
 					{one.problem === "none" ? (
-						children(one)
+						<RunIsOver value={!["running", "pending"].includes(one.run.status)}>{children(one)}</RunIsOver>
 					) : (
 						<span className={styles.warning}>{t("comparisonFailed")}</span>
 					)}
