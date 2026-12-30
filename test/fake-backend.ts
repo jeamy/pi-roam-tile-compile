@@ -184,6 +184,8 @@ export class FakeBackend {
 	readonly asked: string[] = [];
 	/** Answers in the place of the usual ones, by the path's end (`/api/runs`, `/logs`). */
 	readonly instead = new Map<string, Answer>();
+	/** What an answer for a path waits for, if anything. */
+	hold: (path: string) => Promise<void> | undefined = () => undefined;
 	picture = PNG;
 	/** Whether the next `up` answers pings: without, its connections look alive and are dead. */
 	pongs = true;
@@ -328,6 +330,7 @@ export class FakeBackend {
 			response.writeHead(code, { "Content-Type": "application/json" });
 			return response.end(JSON.stringify(value));
 		};
+		await this.hold(url.pathname);
 		for (const [end, answer] of this.instead) {
 			if (url.pathname.endsWith(end) && answer(request, response) !== USUAL) return;
 		}

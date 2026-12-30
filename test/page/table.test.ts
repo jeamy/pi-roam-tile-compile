@@ -176,6 +176,33 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await clean();
 	});
 
+	for (const [size, viewport] of [
+		["a usual", DESKTOP],
+		["a wide, low", { ...DESKTOP, width: 2560, height: 1000 }],
+	] as const) {
+		it(`keeps a run's box where it is while the other tiles fill, in ${size} window`, async () => {
+			// The config and the measurements come last, once the box was seen.
+			let release = () => {};
+			const held = new Promise<void>((done) => {
+				release = done;
+			});
+			backend.hold = (path) => (/config|artifacts/.test(path) ? held : undefined);
+			const { browser } = await open({ viewport });
+			const place = () =>
+				browser.evaluate<number[]>(
+					`(({ x, y, width }) => [x, y, width])(${find("[data-run=night-1] input")}.getBoundingClientRect())`,
+				);
+			await browser.wait("document.querySelectorAll('[data-run]').length === 2");
+			const before = await place();
+			assert.equal(await browser.evaluate(`${find("[data-tile=parameters] [data-param]")} === null`), true);
+			release();
+			await says("[data-tile=parameters]", "Search 27 parameters");
+			await says("[data-tile=monitor]", "differ from this run");
+			await says("[data-tile=statistics]", "FWHM per frame");
+			assert.deepEqual(await place(), before);
+		});
+	}
+
 	it("compares two runs, and shows another one, everything from the tiles", async () => {
 		const { browser } = await open();
 		await browser.wait("document.querySelectorAll('[data-run]').length === 2");

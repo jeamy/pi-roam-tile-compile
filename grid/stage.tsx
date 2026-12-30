@@ -15,7 +15,7 @@ import {
 } from "react";
 import type { Layout, TileName } from "../contract.ts";
 import { useWords } from "../words.ts";
-import { type Box, type Camera, fit, STEP, snap, TILE_NAMES, TILE_WIDTH, zoomed } from "./geometry.ts";
+import { type Box, type Camera, fit, STEP, snap, TILE_NAMES, TILE_ROOM, TILE_WIDTH, zoomed } from "./geometry.ts";
 import styles from "./stage.module.css";
 import { type Link, Wires } from "./wires.tsx";
 
@@ -79,7 +79,11 @@ export function Stage(props: {
 		return Object.fromEntries(TILE_NAMES.map((name) => [name, boxOf(name)])) as Record<TileName, Box>;
 	}, [layout, moved, sizes]);
 	const measured = TILE_NAMES.every((name) => sizes[name] !== undefined) && size.width > 0;
-	const camera = kept ?? fit(Object.values(boxes), size);
+	// Fitted to the tiles as they will be: one that fills up later would move the others under the pointer.
+	const roomy = TILE_NAMES.map((name) =>
+		layout[name].folded ? boxes[name] : { ...boxes[name], height: Math.max(boxes[name].height, TILE_ROOM[name]) },
+	);
+	const camera = kept ?? fit(roomy, size);
 
 	useLayoutEffect(() => {
 		const element = stage.current!;

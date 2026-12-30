@@ -11,6 +11,16 @@ export const TILE_WIDTH: Readonly<Record<TileName, number>> = {
 	statistics: 430,
 };
 
+/** How high the tiles usually are once they are filled: room the view leaves them while they load. */
+export const TILE_ROOM: Readonly<Record<TileName, number>> = {
+	lights: 400,
+	calibration: 400,
+	parameters: 560,
+	monitor: 580,
+	runs: 520,
+	statistics: 330,
+};
+
 const at = (x: number, y: number): Place => ({ x, y, folded: false });
 export const START_LAYOUT: Layout = {
 	lights: at(0, 0),
