@@ -25,6 +25,7 @@ import {
 	sameRun,
 } from "./contract.ts";
 import { secondsOf } from "./durations.ts";
+import { sleep } from "./sleep.ts";
 
 /** What the feed tells, each part replaced whole when it changes. */
 export type Told = {
@@ -123,6 +124,8 @@ export class Feed {
 	/** Asks again now, without waiting for the next try. */
 	retry(): void {
 		this.#watch?.retry();
+		// The list's next answer reads the comparison again.
+		if (this.#comparing !== undefined) this.#comparing.whole = false;
 		this.#wake();
 	}
 
@@ -226,7 +229,8 @@ export class Feed {
 		// A run that goes on is read when it is chosen and once it ends, not at each of its steps.
 		const key = JSON.stringify(chosen.map((run) => [run.id, run.dir, run.status === "running" ? "" : run.modified]));
 		const before = this.#comparing;
-		if (key === (before?.key ?? "[]") && (before === undefined || before.whole || before.reading)) return;
+		if (key === (before?.key ?? "[]") && (before === undefined || before.whole || before.reading || key === "[]"))
+			return;
 		before?.over.abort();
 		const comparing = { key, over: new AbortController(), whole: false, reading: true };
 		this.#comparing = comparing;
@@ -241,7 +245,7 @@ export class Feed {
 			const reading = chosen.map((run): Compared => ({ run, problem: "none", seconds: null, measures: null }));
 			this.#tell({ comparison: { state: "reading", runs: reading, changes: null } });
 		}
-		void readComparison(address, chosen, comparing.over.signal).then(({ comparison, whole }) => {
+		void readComparison(address, chosen, this.#pace.logMs, comparing.over.signal).then(({ comparison, whole }) => {
 			if (comparing.over.signal.aborted) return;
 			comparing.reading = false;
 			comparing.whole = whole;
@@ -448,7 +452,7 @@ class Watch {
 			if (isAway(error)) throw error;
 			return this.#log.events;
 		});
-		const measures = await readMeasures(this.#address, this.run, files, events, signal);
+		const measures = await readMeasures(this.#address, this.run, files, events, this.#pace.logMs, signal);
 		if (!signal.aborted) this.#tell({ measures });
 	}
 }
@@ -518,12 +522,12 @@ class Latest {
 }
 
 /** Two runs side by side, or one that waits for a second; `whole` unless something is missing because the backend was away. */
-async function readComparison(address: string, chosen: readonly Run[], signal: AbortSignal) {
+async function readComparison(address: string, chosen: readonly Run[], retryMs: number, signal: AbortSignal) {
 	let whole = true;
 	const runs: Compared[] = [];
 	for (const run of chosen) {
 		try {
-			runs.push(await readCompared(address, run, signal));
+			runs.push(await readCompared(address, run, retryMs, signal));
 		} catch (error) {
 			if (isAway(error)) whole = false;
 			runs.push({ run, problem: problemOf(error), seconds: null, measures: null });
@@ -543,27 +547,12 @@ async function readComparison(address: string, chosen: readonly Run[], signal: A
 	return { comparison, whole };
 }
 
-async function readCompared(address: string, run: Run, signal: AbortSignal): Promise<Compared> {
+async function readCompared(address: string, run: Run, retryMs: number, signal: AbortSignal): Promise<Compared> {
 	const { phases } = await readStatus(address, run, signal);
 	const files = await readFiles(address, run, signal);
 	const log = await readLog(address, run, signal);
-	const measures = await readMeasures(address, run, files, log, signal);
+	const measures = await readMeasures(address, run, files, log, retryMs, signal);
 	return { run, problem: "none", seconds: secondsOf(phases), measures };
 }
 
 const delayOf = ({ retryMs }: Pace, failures: number): number => retryMs[Math.min(failures, retryMs.length - 1)]!;
-
-/** Waits `ms`, less when `signal` ends or the function `waker` is given is called. */
-function sleep(ms: number, signal: AbortSignal, waker: (wake: () => void) => void = () => {}): Promise<void> {
-	if (signal.aborted) return Promise.resolve();
-	return new Promise((resolve) => {
-		const wake = () => {
-			clearTimeout(timer);
-			signal.removeEventListener("abort", wake);
-			resolve();
-		};
-		const timer = setTimeout(wake, ms);
-		signal.addEventListener("abort", wake, { once: true });
-		waker(wake);
-	});
-}

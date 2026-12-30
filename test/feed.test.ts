@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { type Choice, sameRun } from "../contract.ts";
 import { Feed, NOTHING, type Pace, type Told } from "../feed.ts";
-import { FakeBackend, type FakeRun, finishedRun, runningRun, withStacking } from "./fake-backend.ts";
+import { FakeBackend, type FakeRun, finishedRun, runningRun, USUAL, withStacking } from "./fake-backend.ts";
 
 const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 30, unknownMs: 100 };
 
@@ -336,7 +336,7 @@ describe("a backend that breaks off while it is read", () => {
 		await settled(() => [...asked.values()].some((count) => count >= times));
 	}
 
-	for (const end of ["/logs", "/artifacts", "/artifacts/view"]) {
+	for (const end of ["/logs", "/artifacts"]) {
 		it(`reads a finished run's log, picture and measures once ${end} answers again`, async () => {
 			const backend = await backendWith(finishedRun("night-1"));
 			let followed: Followed | undefined;
@@ -353,6 +353,62 @@ describe("a backend that breaks off while it is read", () => {
 		});
 	}
 
+	/** Takes the whole backend away as it is asked for the first of a run's files. */
+	const leaves = (backend: FakeBackend) =>
+		new Promise<void>((resolve) => {
+			backend.instead.set("/artifacts/view", (_request, response) => {
+				backend.instead.clear();
+				response.destroy();
+				resolve(backend.down());
+			});
+		});
+
+	it("reads the measures and a comparison once it is back, when it went as their files were read", async () => {
+		const runs = [finishedRun("night-2", { day: 7 }), finishedRun("night-1")];
+		const backend = await backendWith(...runs);
+		const gone = leaves(backend);
+		const { until, now } = follow(backend, { watched: null, compared: runs.map(refOf) });
+		await gone;
+		await until(({ connection }) => connection.state === "offline");
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		assert.deepEqual(now().measures?.unreadable ?? [], [], "away is not unreadable");
+		await backend.up();
+		const { measures, comparison } = await until(
+			({ measures, comparison }) =>
+				measures && comparison.changes && comparison.runs.every(({ measures }) => measures),
+		);
+		for (const one of [measures, ...comparison.runs.map(({ measures }) => measures)]) {
+			assert.deepEqual([one?.unreadable, one?.starWidth], [[], 2.75]);
+		}
+	});
+
+	it("leaves out only the one file that breaks off each time, and reads it when someone asks again", async () => {
+		const runs = [finishedRun("night-2", { day: 7 }), finishedRun("night-1")];
+		const backend = await backendWith(...runs);
+		let views = 0;
+		backend.instead.set("/artifacts/view", (request, response) => {
+			views += 1;
+			return request.url!.includes("global_registration") ? response.destroy() : USUAL;
+		});
+		const { until, feed } = follow(backend, { watched: null, compared: runs.map(refOf) });
+		const { measures, comparison } = await until(
+			({ measures, comparison }) => measures && comparison.state === "ready",
+		);
+		for (const one of [measures, ...comparison.runs.map(({ measures }) => measures)]) {
+			assert.deepEqual([one?.unreadable, one?.starWidth], [["global_registration.json"], 2.75]);
+			assert.equal(one?.correlation, null);
+		}
+		const lists = () => backend.asked.filter((request) => request === "GET /api/runs").length;
+		const [before, listed] = [views, lists()];
+		await settled(() => lists() >= listed + 5);
+		assert.equal(views, before, "not read again and again");
+		backend.instead.clear();
+		feed.retry();
+		await until(({ measures, comparison }) =>
+			[measures, ...comparison.runs.map(({ measures }) => measures)].every((one) => one?.unreadable.length === 0),
+		);
+	});
+
 	it("reads them at once when someone asks again", async () => {
 		const backend = await backendWith(finishedRun("night-1"));
 		let followed: Followed | undefined;
@@ -365,7 +421,7 @@ describe("a backend that breaks off while it is read", () => {
 		await followed!.until(({ monitor, measures }) => monitor?.log.length && measures);
 	});
 
-	for (const end of ["/logs", "/artifacts/view", "/config"]) {
+	for (const end of ["/logs", "/config"]) {
 		it(`reads a comparison again that ${end} broke off`, async () => {
 			const runs = [finishedRun("night-2", { day: 7 }), finishedRun("night-1")];
 			const backend = await backendWith(...runs);

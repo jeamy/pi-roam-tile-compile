@@ -149,6 +149,8 @@ const PNG = Buffer.from(
 	"base64",
 );
 
+/** What an answer in the place of the usual one returns to leave the request to that one. */
+export const USUAL = Symbol("usual");
 type Answer = (request: IncomingMessage, response: ServerResponse) => unknown;
 
 export class FakeBackend {
@@ -233,7 +235,9 @@ export class FakeBackend {
 			response.writeHead(code, { "Content-Type": "application/json" });
 			return response.end(JSON.stringify(value));
 		};
-		for (const [end, answer] of this.instead) if (url.pathname.endsWith(end)) return answer(request, response);
+		for (const [end, answer] of this.instead) {
+			if (url.pathname.endsWith(end) && answer(request, response) !== USUAL) return;
+		}
 		if (url.pathname === "/api/runs") {
 			const items = this.runs.map(({ id, dir, status, listed = status, modified }) => ({
 				run_id: id,

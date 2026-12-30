@@ -5,7 +5,7 @@ import { type ReactNode, useContext } from "react";
 import type { Candidate, Compared, Comparison, Measures, Monitor, Phase } from "../contract.ts";
 import { candidateName, dayTime, useWords } from "../words.ts";
 import { Chart } from "./chart.tsx";
-import { Facts, Measure, NotYet, Panel, RunIsOver } from "./parts.tsx";
+import { AskAgainButton, Facts, Measure, NotYet, Panel, RunIsOver } from "./parts.tsx";
 import styles from "./tiles.module.css";
 
 export function StatisticsTile({ measures, onOpen }: { readonly measures: Measures; readonly onOpen: () => void }) {
@@ -112,7 +112,12 @@ function FileNotes({ measures: { missing, unreadable } }: { readonly measures: M
 	return (
 		<>
 			{missing.length > 0 && <p className={styles.quiet}>{t(gone, missing.join(", "))}</p>}
-			{unreadable.length > 0 && <p className={styles.warning}>{t("measuresUnreadable", unreadable.join(", "))}</p>}
+			{unreadable.length > 0 && (
+				<div className={styles.unread}>
+					<p className={styles.warning}>{t("measuresUnreadable", unreadable.join(", "))}</p>
+					<AskAgainButton />
+				</div>
+			)}
 		</>
 	);
 }
@@ -242,6 +247,14 @@ function ComparisonTables({ comparison: { state, runs, changes } }: { readonly c
 					</table>
 				</div>
 			)}
+			{runs.map(({ run, measures }) =>
+				measures === null || measures.unreadable.length === 0 ? null : (
+					<p className={styles.warning} key={JSON.stringify([run.id, run.dir])}>
+						{run.name}: {t("measuresUnreadable", measures.unreadable.join(", "))}
+					</p>
+				),
+			)}
+			{runs.some(({ measures }) => measures !== null && measures.unreadable.length > 0) && <AskAgainButton />}
 			{runs.length < 2 ? (
 				<p className={styles.quiet}>{t("comparisonOne")}</p>
 			) : (

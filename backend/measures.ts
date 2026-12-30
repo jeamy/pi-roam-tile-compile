@@ -1,8 +1,9 @@
 // What a run measured, condensed: its files hold up to some MiB of numbers per frame, a page gets a few hundred.
 
 import type { Candidate, Measures, RunRef, Series } from "../contract.ts";
+import { sleep } from "../sleep.ts";
 import { isAway } from "./failure.ts";
-import { type RunFile, readJsonFile } from "./http.ts";
+import { type RunFile, readJsonFile, readRuns } from "./http.ts";
 import { pccOf } from "./log.ts";
 import { type Fields, fieldsAt, listOf, numberOf, positiveOf, textOf } from "./parse.ts";
 
@@ -16,38 +17,56 @@ const FILES = {
 } as const;
 type FileName = keyof typeof FILES;
 
+/** A file's name as people see it. */
+const shown = (path: string) => path.slice("artifacts/".length);
+
 /** How many points a course has at most. */
 const POINTS = 130;
 
+/** How often a file is asked for whose answer breaks off or doesn't come while the backend is there. */
+const TRIES = 3;
+
 /**
  * Reads what `run` measured. A file that is missing or can't be read leaves its values out and is named; a backend that
- * is away rejects.
+ * is away rejects. A file whose answer broke off is tried again after `retryMs`, the others read meanwhile.
  */
 export async function readMeasures(
 	address: string,
 	run: RunRef,
 	files: readonly RunFile[],
 	log: readonly unknown[],
+	retryMs: number,
 	signal: AbortSignal,
 ): Promise<Measures> {
 	const there = new Set(files.map(({ path }) => path));
 	const missing: string[] = [];
 	const unreadable: string[] = [];
 	const read: Partial<Record<FileName, unknown>> = {};
-	// One after the other: the backend reads and parses each file whole.
-	for (const [name, path] of Object.entries(FILES) as [FileName, string][]) {
-		const shown = path.slice("artifacts/".length);
-		if (!there.has(path)) {
-			missing.push(shown);
-			continue;
+	let open = (Object.entries(FILES) as [FileName, string][]).filter(([, path]) => {
+		if (!there.has(path)) missing.push(shown(path));
+		return there.has(path);
+	});
+	for (let tries = 1; open.length > 0; tries += 1) {
+		const again: typeof open = [];
+		// One after the other: the backend reads and parses each file whole.
+		for (const [name, path] of open) {
+			try {
+				read[name] = await readJsonFile(address, run, path, signal);
+			} catch (error) {
+				if (signal.aborted) throw error;
+				if (isAway(error)) {
+					// The file's fault or the backend's? One that is away says nothing about the file: this rejects then.
+					await readRuns(address, signal);
+					if (tries < TRIES) {
+						again.push([name, path]);
+						continue;
+					}
+				}
+				unreadable.push(shown(path));
+			}
 		}
-		try {
-			read[name] = await readJsonFile(address, run, path, signal);
-		} catch (error) {
-			// A backend that is away says nothing about the file: the whole read is tried again.
-			if (signal.aborted || isAway(error)) throw error;
-			unreadable.push(shown);
-		}
+		open = again;
+		if (open.length > 0) await sleep(retryMs, signal);
 	}
 	return { run, readAt: new Date().toISOString(), ...condense(read, log), missing, unreadable };
 }

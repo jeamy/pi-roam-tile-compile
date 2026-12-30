@@ -20,7 +20,7 @@ import {
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
 import { TableKind } from "../../contract.ts";
-import { FakeBackend, finishedRun, runningRun, withStacking } from "../fake-backend.ts";
+import { FakeBackend, finishedRun, runningRun, USUAL, withStacking } from "../fake-backend.ts";
 import { installed } from "./installed.ts";
 
 const PLUGIN = installed();
@@ -275,6 +275,22 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.click("[data-large] [data-ask-again]");
 		await says("[data-large]", "an invented warning");
 		await gone("[data-ask-again]");
+		await clean();
+	});
+
+	it("names the one file that can't be read, also in the comparison, and reads it when asked again", async () => {
+		backend.instead.set("/artifacts/view", (request, response) =>
+			request.url!.includes("global_registration") ? response.destroy() : USUAL,
+		);
+		const { browser } = await open();
+		await says("[data-tile=statistics]", "Could not be read: global_registration.json");
+		await says("[data-tile=statistics]", "2.75 px");
+		for (const run of ["night-1", "night-2"]) await browser.click(`[data-run=${run}] input`);
+		await browser.click("[data-tile-compile] nav button:nth-of-type(3)");
+		await says("[data-large]", "night-1: Could not be read: global_registration.json");
+		backend.instead.clear();
+		await browser.click("[data-large] [data-ask-again]");
+		await browser.wait(`!${find("[data-large]")}.textContent.includes("Could not be read")`);
 		await clean();
 	});
 
