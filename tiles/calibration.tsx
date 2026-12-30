@@ -86,6 +86,8 @@ type Fact = {
 	readonly lights: string | null;
 	readonly dark: string | null;
 	readonly fits?: boolean;
+	/** As people read it, with its unit. */
+	readonly tolerance: string;
 };
 
 /** The tolerances the draft sets. */
@@ -111,11 +113,13 @@ function matchOf(t: Words, desk: Desk, found: ScanResult, source: string): Fact[
 		of: number | null,
 		unit: (n: string) => string,
 		tolerance: (lights: Range) => number,
+		shown: string,
 	): Fact => {
 		const range = header ?? (name === null ? null : { low: name, high: name });
 		const from = header === null ? t("fromName") : headersWords(t, found);
 		return {
 			what,
+			tolerance: shown,
 			lights: range === null ? null : `${rangeWords(t, range, unit)} (${from})`,
 			dark: of === null ? null : `${unit(t("number", of, 2))} (${t("fromName")})`,
 			...(range === null || of === null ? {} : { fits: fitsWithin(range, of, tolerance(range)) }),
@@ -129,6 +133,7 @@ function matchOf(t: Words, desk: Desk, found: ScanResult, source: string): Fact[
 			dark.exposure,
 			(n) => t("seconds", n),
 			(lights) => exposureTolerance(lights, exposurePercent),
+			`${t("number", exposurePercent, 2)} %`,
 		),
 		fact(
 			t("gain"),
@@ -137,6 +142,7 @@ function matchOf(t: Words, desk: Desk, found: ScanResult, source: string): Fact[
 			dark.gain,
 			(n) => n,
 			() => GAIN_TOLERANCE,
+			t("number", GAIN_TOLERANCE, 2),
 		),
 		fact(
 			t("temperature"),
@@ -145,6 +151,7 @@ function matchOf(t: Words, desk: Desk, found: ScanResult, source: string): Fact[
 			dark.temperature,
 			(n) => t("celsius", n),
 			() => temperature,
+			t("celsius", t("number", temperature, 2)),
 		),
 	];
 }
@@ -156,7 +163,7 @@ function DarkMatch({ source }: { readonly source: string }) {
 	if (found === null) return <p className={styles.quiet}>{t("scanForMatch")}</p>;
 	return (
 		<ul className={styles.plain} data-dark-match="">
-			{matchOf(t, desk, found, source).map(({ what, lights, dark, fits }) => (
+			{matchOf(t, desk, found, source).map(({ what, lights, dark, fits, tolerance }) => (
 				<li data-fits={fits} key={what}>
 					{fits === undefined || lights === null || dark === null ? (
 						<span className={styles.quiet}>
@@ -166,8 +173,8 @@ function DarkMatch({ source }: { readonly source: string }) {
 						</span>
 					) : (
 						<>
-							{what} <b className={fits ? styles.good : styles.warning}>{t(fits ? "matches" : "differs")}</b>:{" "}
-							{t("compared", lights, dark)}
+							{what}: <b className={fits ? styles.good : styles.warning}>{t(fits ? "matches" : "differs")}</b>.{" "}
+							{t("compared", lights, dark, tolerance)}
 						</>
 					)}
 				</li>
@@ -202,7 +209,11 @@ function DarkScale() {
 			</div>
 			{suggest && (
 				<div className={styles.note} data-suggest="dark_scale">
-					<p>{t(temperature.fits === false ? "suggestScaleDiffers" : "suggestScaleUnknown")}</p>
+					<p>
+						{temperature.fits === false
+							? t("suggestScaleDiffers", t("number", tolerancesOf(desk).temperature, 2))
+							: t("suggestScaleUnknown")}
+					</p>
 					<div className={styles.actions}>
 						{doing !== undefined && (
 							<Button

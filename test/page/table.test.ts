@@ -454,7 +454,7 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		assert.equal(backend.config, CONFIG);
 		await shot("desk-review");
 		await browser.click("[data-save]");
-		await says("[data-saved=saved]", "Saved.");
+		await says("[data-saved=saved]", "Config saved.");
 		assert.equal(backend.config, CONFIG.replace("star_topk: 80 ", "star_topk: 120 "));
 		await clean();
 	});
@@ -516,18 +516,18 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`${find("[data-tile=lights]")}.textContent.includes("reading the files")`);
 		backend.jobs.set("job_1", { type: "scan", state: "ok", data: { result: scanResult("/made-up/lights") } });
 		await says("[data-scan-result]", "5 s");
-		await says("[data-tile=parameters] [data-suggest=fewFrames]", "Only 40 frames");
+		await says("[data-tile=parameters] [data-suggest=fewFrames]", "frames 40 (< 50)");
 
 		await browser.click(`[data-tile=calibration] [data-field="calibration.use_dark"]`);
-		await says("[data-tile=calibration]", "without a source");
+		await says("[data-tile=calibration]", "no source given");
 		await pick(`[data-tile=calibration] [data-field="calibration.dark_use_master"]`, "true");
 		await fill(
 			`[data-tile=calibration] [data-field="calibration.dark_master"]`,
 			"/made-up/darks/dark_exp_5.0_gain_80.fits",
 		);
-		await says("[data-dark-match]", "Exposure matches the lights");
-		await says("[data-dark-match]", "Gain differs from the lights");
-		await says("[data-dark-match]", "Sensor temperature: the lights don't tell");
+		await says("[data-dark-match]", "Exposure per frame: within tolerance");
+		await says("[data-dark-match]", "Gain: outside tolerance");
+		await says("[data-dark-match]", "Sensor temperature: lights not specified");
 		await browser.click("[data-suggest=dark_scale] button");
 		await browser.wait(`${find(`[data-tile=calibration] [data-field="calibration.dark_scale"]`)}.checked`);
 		await says("[data-tile=parameters]", "4 changes");
@@ -549,11 +549,11 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`${find("[data-tile=lights]")}.textContent.includes("reading the files")`);
 		const result = scanResult("/made-up/lights", { exposure_seconds: 5, temperature_c: -10 });
 		backend.jobs.set("job_1", { type: "scan", state: "ok", data: { result } });
-		await says("[data-dark-match]", "Sensor temperature matches the lights");
-		await says("[data-dark-match]", "Exposure matches the lights");
+		await says("[data-dark-match]", "Sensor temperature: within tolerance");
+		await says("[data-dark-match]", "Exposure per frame: within tolerance");
 		await gone("[data-suggest=dark_scale]");
 		await fill(field("calibration.dark_master"), "/made-up/darks/dark_exp_5.1_temp_-20.fits");
-		await says("[data-dark-match]", "Sensor temperature differs from the lights");
+		await says("[data-dark-match]", "Sensor temperature: outside tolerance");
 		await shows("[data-suggest=dark_scale]");
 		await clean();
 	});

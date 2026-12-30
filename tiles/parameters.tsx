@@ -290,7 +290,7 @@ function FromLights() {
 	const { frames, colorMode, bayer } = found;
 	if (frames > 0 && frames < FEW_FRAMES && !draft.situations.includes("fewFrames")) {
 		const take = () => void doing?.situation("fewFrames", true);
-		offers.push({ key: "fewFrames", words: t("suggestFew", t("number", frames, 0)), take });
+		offers.push({ key: "fewFrames", words: t("suggestFew", t("number", frames, 0), FEW_FRAMES), take });
 	}
 	const set = (path: string, value: string, words: string) => {
 		offers.push({ key: path, words, take: () => void doing?.edit({ [path]: value }, "match") });
@@ -298,11 +298,11 @@ function FromLights() {
 	const mode = "data.color_mode";
 	const allowed = byPath.get(mode)?.choices.includes(JSON.stringify(colorMode)) === true;
 	if (colorMode !== null && allowed && valueAt(mode) !== JSON.stringify(colorMode))
-		set(mode, colorMode, t("suggestMode", colorMode));
+		set(mode, colorMode, t("suggestMode", colorMode, shownValue(t, valueAt(mode))));
 	const pattern = valueAt("data.bayer_pattern");
 	// `auto` leaves it to the headers: nothing to say then.
 	if (bayer !== null && pattern !== undefined && !['"auto"', '"NONE"', JSON.stringify(bayer)].includes(pattern)) {
-		set("data.bayer_pattern", bayer, t("suggestBayer", bayer));
+		set("data.bayer_pattern", bayer, t("suggestBayer", bayer, shownValue(t, pattern)));
 	}
 	return offers.map(({ key, words, take }) => (
 		<div className={styles.note} data-carries="frames" data-suggest={key} key={key}>
