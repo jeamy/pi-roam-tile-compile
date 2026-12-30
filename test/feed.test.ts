@@ -6,7 +6,7 @@ import { type Choice, sameRun } from "../contract.ts";
 import { Feed, NOTHING, type Pace, type Told } from "../feed.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun, USUAL, withStacking } from "./fake-backend.ts";
 
-const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 30, unknownMs: 100 };
+const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 30, unknownMs: 100, quietMs: 300 };
 
 const closing: (() => unknown)[] = [];
 afterEach(async () => {

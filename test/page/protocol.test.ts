@@ -119,7 +119,7 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		await shot("small");
 		await browser.click("[data-tile=protocol] [data-count=warnings]");
 		await shows("[data-large=protocol] [data-group='29']");
-		await says("[data-group='29'] summary", "29×MADE_UP outlier rejected");
+		await says("[data-group='29'] summary", "29×MADE_UP outlier rejected, reasons=low");
 		assert.equal(await browser.evaluate(`${find("[data-group='29'] details")}.open`), false);
 		await browser.click("[data-group='29'] summary");
 		assert.equal(await count("[data-group='29'] [data-case]"), 29);
@@ -177,7 +177,7 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		Object.assign(run, { status: "aborted", listed: "running", current: null });
 		backend.runs.push(run);
 		await open();
-		await says("[data-run=night-1] [data-ending=vanished]", "reason not available, last event phase_progress");
+		await says("[data-run=night-1] [data-ending=unseen]", "reason not available, last event phase_progress");
 		await says("[data-tile=protocol] [data-ending]", "no reason in: log (no end), job (not in the backend");
 		await shot("no-reason");
 	});

@@ -7,7 +7,7 @@ import { Feed, NOTHING, type Told } from "../feed.ts";
 import type { Ending } from "../protocol.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun } from "./fake-backend.ts";
 
-const PACE = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 1000, unknownMs: 100 };
+const PACE = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 1000, unknownMs: 100, quietMs: 300 };
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
 	for (const close of closing.splice(0).reverse()) await close();
@@ -113,7 +113,7 @@ describe("the runs the table doesn't show", () => {
 		const { until } = follow(backend, { watched, compared });
 		const { endings, runs } = await until(({ endings }) => endings.length === 3);
 		assert.deepEqual([of(endings, killed)?.kind, of(endings, killed)?.exitCode], ["vanished", 137]);
-		assert.deepEqual([of(endings, lost)?.kind, of(endings, lost)?.source], ["vanished", "none"]);
+		assert.deepEqual([of(endings, lost)?.kind, of(endings, lost)?.source], ["unseen", "none"]);
 		assert.deepEqual([of(endings, failed)?.kind, of(endings, failed)?.reason], ["failed", "an invented end"]);
 		assert.deepEqual(
 			runs.map(({ id, status }) => [id, status]),
@@ -131,6 +131,48 @@ describe("the runs the table doesn't show", () => {
 		assert.ok(
 			backend.asked.every((request) => /^(GET|WS) /.test(request) && !/\/status(\?|$)/.test(request)),
 			"it only reads",
+		);
+	});
+
+	it("are looked up without asking for the backend's events for each of them", async () => {
+		const runs = Array.from({ length: 30 }, (_, n) => finishedRun(`night-${n + 10}`));
+		const backend = await backendWith(...runs);
+		const events = () => backend.asked.filter((request) => request.includes("/ui-events")).length;
+		const lists = () => backend.asked.filter((request) => request === "GET /api/runs").length;
+		const { until } = follow(backend);
+		await until(({ protocol, monitor }) => protocol && monitor?.state === "ended");
+		const [before, listed] = [events(), lists()];
+		while (lists() < listed + 5) await new Promise((resolve) => setTimeout(resolve, 5));
+		assert.ok(events() - before <= 6, `${events() - before} asks for 5 lists`);
+	});
+
+	it("are told apart from one of the same id in another folder, by the job of a resume", async () => {
+		const backend = await backendWith();
+		const run = brokenRun(backend, "night-1", "aborted");
+		stop(backend, run);
+		const copy = { ...run, dir: "/made-up/copy/night-1" };
+		backend.runs.push(copy);
+		const resume = {
+			event: "run.resume",
+			ts: "2030-01-05T20:31:00Z",
+			run_id: run.id,
+			payload: { from_phase: "BGE" },
+		};
+		backend.uiEvents.push({ ...resume, job_id: "job_2" });
+		const lost = await follow(backend).until(({ endings }) => endings.length === 2);
+		assert.deepEqual([of(lost.endings, run)?.kind, of(lost.endings, copy)?.kind], ["unseen", "unseen"]);
+		const data = { run_id: run.id, run_dir: copy.dir, from_phase: "BGE" };
+		backend.jobs.set("job_2", {
+			type: "resume",
+			state: "error",
+			exit_code: 1,
+			ended_at: "2030-01-05T20:32:00Z",
+			data,
+		});
+		const known = await follow(backend).until(({ endings }) => endings.length === 2);
+		assert.deepEqual(
+			[of(known.endings, run)?.kind, of(known.endings, copy)?.kind, of(known.endings, copy)?.exitCode],
+			["stopped", "vanished", 1],
 		);
 	});
 
@@ -165,8 +207,83 @@ it("tells that a resume came to nothing before it wrote to the log", async () =>
 		...{ event: "run.resume", ts: AT, run_id: run.id, job_id: "job_7", payload: { from_phase: "BGE" } },
 	});
 	const { protocol } = await until(({ protocol }) => protocol?.ending);
-	const { kind, resumed, phase, reason } = protocol!.ending!;
-	assert.deepEqual([kind, resumed, phase, reason], ["failed", true, "BGE", "the config was refused"]);
+	const { kind, resumed, phase, reason, exitCode, stderr, stderrPart } = protocol!.ending!;
+	assert.deepEqual([kind, resumed, phase, reason, exitCode], ["vanished", true, "BGE", "", 1]);
+	assert.deepEqual([stderr, stderrPart], ["the config was refused", "start"]);
+});
+
+describe("a run the backend finds no process of", () => {
+	const now = () => new Date().toISOString();
+	const grow = (run: FakeRun, progress: number) => {
+		run.events.push({ type: "phase_progress", phase_name: "REGISTRATION", ts: now(), progress });
+		run.modified = now();
+	};
+
+	it("goes on while its log grows, and then only has no process that is found", async () => {
+		const backend = await backendWith();
+		const run = brokenRun(backend, "night-1", "aborted");
+		run.phases[3] = { phase: "REGISTRATION", status: "aborted", pct: 0.5 };
+		grow(run, 0.5);
+		const { until, now: told } = follow(backend);
+		const first = await until(({ monitor }) => monitor && monitor.state !== "reading");
+		assert.deepEqual(
+			[first.monitor?.state, first.monitor?.status, first.monitor?.phase],
+			["live", "running", "REGISTRATION"],
+		);
+		assert.equal(first.monitor?.phases[3]?.status, "running");
+		for (let n = 0; n < 12; n += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 50));
+			grow(run, 0.5 + n / 100);
+			backend.tell(run);
+			assert.deepEqual([told().monitor?.state, told().endings, told().runs[0]?.status], ["live", [], "running"]);
+		}
+		const { protocol } = await until(({ protocol }) => protocol?.ending);
+		const { kind, reason, atLast } = protocol!.ending!;
+		assert.deepEqual([kind, reason, atLast], ["unseen", "", true]);
+		assert.equal(protocol?.steps.at(-1)?.status, "unknown", "whether the phase broke off isn't known");
+		// It writes again after all.
+		grow(run, 0.9);
+		await until(({ monitor, protocol }) => monitor?.state === "live" && protocol?.ending === null);
+	});
+
+	it("goes on in the list too", async () => {
+		const backend = await backendWith(finishedRun("night-9", { day: 9 }));
+		const run = brokenRun(backend, "night-1", "aborted");
+		grow(run, 0.5);
+		const { until, now: told } = follow(backend, {
+			watched: { id: "night-9", dir: "/made-up/night-9" },
+			compared: [],
+		});
+		await until(({ protocol }) => protocol);
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		assert.deepEqual([told().endings, told().runs[1]?.status], [[], "running"]);
+		const { endings } = await until(({ endings }) => endings.length === 1);
+		assert.equal(endings[0]?.kind, "unseen");
+	});
+
+	it("is told as stopped once a stop was asked for", async () => {
+		const backend = await backendWith();
+		const run = brokenRun(backend, "night-1", "aborted");
+		const { until } = follow(backend);
+		await until(({ protocol }) => protocol?.ending?.kind === "unseen");
+		stop(backend, run);
+		await until(
+			({ protocol, endings }) => protocol?.ending?.kind === "stopped" && of(endings, run)?.kind === "stopped",
+		);
+	});
+});
+
+it("gives out only what was asked of the shown run, and hides nothing in it", async () => {
+	const backend = await backendWith();
+	const run = brokenRun(backend, "night-1", "aborted");
+	run.events.push({ type: "warning", ts: AT, message: "a\u202eb" });
+	stop(backend, run);
+	stop(backend, { ...run, id: "secret", dir: "/made-up/secret" });
+	const { until, feed } = follow(backend);
+	const { protocol } = await until(({ protocol }) => protocol?.ending);
+	assert.match(await feed.raw(run, "asked-2"), /night-1/);
+	assert.equal(await feed.raw(run, "asked-3"), "");
+	assert.match(await feed.raw(run, protocol!.warnings[0]!.cases[0]!.raw), /a\\u202eb/);
 });
 
 describe("a run in progress", () => {
