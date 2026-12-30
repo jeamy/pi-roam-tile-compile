@@ -20,7 +20,9 @@ const fact =
 		});
 		return values.every(plain) ? [{ key, values: values.map(shortened) }] : [];
 	};
-const shortened = (value: Value) => (typeof value === "number" ? Number(value.toPrecision(6)) : value);
+/** A measure loses the digits single precision made up; a count is exact. */
+const shortened = (value: Value) =>
+	typeof value === "number" && !Number.isInteger(value) ? Number(value.toPrecision(6)) : value;
 
 const CALIBRATED = ["bias", "dark", "flat", "sensor_pattern"];
 const calibration = (event: Fields): Fact[] => {

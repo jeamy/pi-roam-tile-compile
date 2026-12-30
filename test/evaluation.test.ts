@@ -264,6 +264,11 @@ describe("what a phase tells as it ends", () => {
 		assert.deepEqual(outcomes[1]?.facts, [{ key: "residual", values: [0.0801235] }]);
 	});
 
+	it("keeps every digit of a count", () => {
+		const [outcome] = outcomesOf([end("SAMPLING_GEOMETRY", { analysis_pixels: 12345678 })]);
+		assert.deepEqual(outcome?.facts, [{ key: "analysisPixels", values: [12345678] }]);
+	});
+
 	it("is shown of an unknown phase as it is, without hashes, paths and the run's name", () => {
 		const event = end("POLISHING", {
 			rounds: 3,
