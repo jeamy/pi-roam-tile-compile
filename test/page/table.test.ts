@@ -179,6 +179,10 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("compares two runs, and shows another one, everything from the tiles", async () => {
 		const { browser } = await open();
 		await browser.wait("document.querySelectorAll('[data-run]').length === 2");
+		// Tiles that fill up move the ones below: a click aimed before that would miss.
+		await says("[data-tile=parameters]", "Search 27 parameters");
+		await says("[data-tile=monitor]", "differ from this run");
+		await says("[data-tile=statistics]", "FWHM per frame");
 		await browser.click("[data-run=night-1] input");
 		await browser.wait(`${find("[data-run=night-1] input")}.checked`);
 		await browser.click("[data-run=night-2] input");
