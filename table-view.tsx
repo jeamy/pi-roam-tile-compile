@@ -111,7 +111,12 @@ export function TableScreen({ held, route }: Props) {
 		},
 	};
 	const large: Readonly<Record<TileName, () => ReactNode>> = {
-		monitor: () => (monitor === null ? nothing : <MonitorLarge measures={measures} monitor={monitor} read={read} />),
+		monitor: () =>
+			monitor === null ? (
+				nothing
+			) : (
+				<MonitorLarge online={connection.state === "online"} measures={measures} monitor={monitor} read={read} />
+			),
 		runs: () => runsTile(true),
 		statistics: () => <StatisticsLarge comparison={comparison} measures={measures} monitor={monitor} />,
 	};

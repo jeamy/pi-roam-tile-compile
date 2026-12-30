@@ -22,9 +22,11 @@ export function MonitorTile({ monitor }: { readonly monitor: Monitor }) {
 export function MonitorLarge(props: {
 	readonly monitor: Monitor;
 	readonly measures: Measures | null;
+	/** Whether the backend answers. */
+	readonly online: boolean;
 	readonly read: Reading | undefined;
 }) {
-	const { monitor, measures, read } = props;
+	const { monitor, measures, online, read } = props;
 	const t = useWords();
 	const { picture, run } = monitor;
 	return (
@@ -42,6 +44,7 @@ export function MonitorLarge(props: {
 								<p className={styles.quiet}>{t("noPicture")}</p>
 							) : (
 								<ResultPicture
+									online={online}
 									alt={t("picture", run.name)}
 									key={picture.key}
 									pictureKey={picture.key}
@@ -171,25 +174,26 @@ type PictureState = { readonly kind: "reading" | "failed" } | { readonly kind: "
 function ResultPicture(props: {
 	readonly pictureKey: string;
 	readonly alt: string;
+	readonly online: boolean;
 	readonly read: Reading | undefined;
 }) {
-	const { pictureKey, alt, read } = props;
+	const { pictureKey, alt, read, online } = props;
 	const t = useWords();
 	const action = useAction(read);
 	const [state, setState] = useState<PictureState>({ kind: "reading" });
 	const [shown, setShown] = useState(false);
 	const [tried, setTry] = useState(0);
-	const load = useEffectEvent(async (_try: number) => {
-		if (read === undefined) return;
-		setShown(false);
+	const load = useEffectEvent(async (_try: number, _online: boolean) => {
+		// Asked now it would only fail; it is asked for once the backend is back.
+		if (read === undefined || !online || shown) return;
 		setState({ kind: "reading" });
 		const result = await action.overlap((ctx) => read.pictureUrl({ key: pictureKey }, ctx));
 		if (result.kind === "done") setState({ kind: "ready", url: result.value });
 		else if (result.kind === "failed") setState({ kind: "failed" });
 	});
 	useEffect(() => {
-		void load(tried);
-	}, [tried]);
+		void load(tried, online);
+	}, [tried, online]);
 	if (state.kind === "failed") {
 		return (
 			<div className={styles.picture}>
@@ -202,7 +206,7 @@ function ResultPicture(props: {
 	}
 	return (
 		<div className={styles.picture} data-shown={shown ? "" : undefined}>
-			{!shown && <output>{t("pictureReading")}</output>}
+			{!shown && <output>{t(online ? "pictureReading" : "waiting")}</output>}
 			{state.kind === "ready" && (
 				<img alt={alt} onError={() => setState({ kind: "failed" })} onLoad={() => setShown(true)} src={state.url} />
 			)}

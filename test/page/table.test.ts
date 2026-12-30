@@ -211,6 +211,20 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await clean();
 	});
 
+	it("shows the result picture once a backend that was away is back", async () => {
+		const { browser } = await open();
+		await browser.wait("document.querySelectorAll('[data-phase]').length === 16");
+		await says("[data-tile=statistics]", "2.75 px");
+		await backend.down();
+		await shows("[data-offline]");
+		await browser.click("[data-tile=monitor] [aria-label='Open Run monitor large']");
+		await shows("[data-large=monitor]");
+		// Time for an ask that would fail now.
+		await browser.evaluate("new Promise((done) => setTimeout(done, 1500))");
+		await backend.up();
+		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
+	});
+
 	it("says where a stopped run broke off, and turns nothing any more", async () => {
 		const run = runningRun("night-3");
 		run.status = "cancelled";
