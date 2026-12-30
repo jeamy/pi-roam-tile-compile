@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1]
+
+- Blurred frames are found where 1.5 times the median FWHM lies above the measurement's ceiling: the ceiling is the limit.
+- A run that broke off shows what its finished phases took together, with how many of those begun that is.
+- The phase a proven stop broke off is named and no longer asks for a look. Errors still do.
+
 ## [0.3.0]
 
 - The tile Log: errors and warnings by kind, the run's course, a search, and each event as it was written. It takes the
