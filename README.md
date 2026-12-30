@@ -44,20 +44,23 @@ Then make a table with **+ New** › Tile Compile. It asks the backend at `http:
 ### Why a run ended
 
 A run without a result says on the run monitor, on the log and in the list of runs how it ended (stopped, failed, process
-ended without an end in the log, unknown), when, in which phase and how far, why, and where that is from. The sources
+ended without an end in the log, no process found, unknown), when, in which phase and how far, why, and where that is from. The sources
 count in this order:
 
 1. the run's log: `run_end` or `resume_end` without success, a phase that ended with an error, an `error` event. An error
    the run went on after doesn't count;
-2. the backend's job of the last attempt (`GET /api/jobs/<id>`): its state, exit code and error;
-3. a stop asked of the backend (`GET /api/app/ui-events`);
-4. the error in the run's status.
+2. the backend's job (`GET /api/jobs/<id>`): that it was cancelled, and its exit code. It counts only when it names the
+   run's id and folder, and not when the log went on after it: a run resumed on the command line has no job;
+3. a stop asked of the backend (`GET /api/app/ui-events`), unless the run went on after it or had ended before;
+4. that the run's status is cancelled, while the job can't be read.
 
-A job counts only when it names the run's id and folder. Exit codes are numbers, with the signal's name for 137, 139 and
+A job's error is the first 256 characters of its stderr, often harmless lines, so it is shown as stderr and never as the
+reason. A run the backend finds no process of may run where it doesn't look, for example in another container: the table
+says only that no process was found, and shows the run in progress while its log grows. Exit codes are numbers, with the signal's name for 137, 139 and
 143. The backend doesn't note who asked for a stop, and forgets its jobs when it restarts: the exit code is gone then, a
 stop is still known. If no source tells a reason, the table says so and names what it looked at.
 
-The end of a job's stderr is shown shortened, as plain text. Of a long one the backend keeps only the first 128 KiB; the
+The end of a job's stderr is shown shortened, as plain text, to everyone who may see the table. Of a long one the backend keeps only the first 128 KiB; the
 table says when the end is missing.
 
 What a run has not measured is said in words, never shown as 0.
@@ -97,7 +100,7 @@ The help texts are read from the backend when they are needed. Without them the 
 
 | Role on the table | May |
 | --- | --- |
-| Viewer | see runs, measurements, logs and pictures |
+| Viewer | see runs, measurements, pictures, and logs with raw events and the end of a failed run's stderr |
 | Editor | also arrange tiles, choose runs, and edit the lights' form and the draft |
 | Admin of the Pi | also browse the backend's folders, scan, check and save the config |
 | Owner of the Pi, as Admin of the table | also set the backend's address |
