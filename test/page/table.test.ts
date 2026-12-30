@@ -562,6 +562,8 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 			"artifacts/global_metrics.json": finishedRun("x", { night: CLOUDS }).files["artifacts/global_metrics.json"],
 		};
 		backend.runs.unshift(run);
+		// The status alone doesn't prove a stop.
+		backend.uiEvents.push({ event: "run.stop", ts: run.modified, run_id: run.id, payload: { run_dir: run.dir } });
 		const { browser } = await open();
 		await says("[data-tile=statistics]", "Run stopped");
 		await large();
