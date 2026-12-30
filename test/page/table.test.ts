@@ -574,6 +574,7 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 
 	it("shows where the situations chosen contradict each other instead of picking one", async () => {
 		const { browser } = await open({ viewport: WIDE });
+		await filled();
 		await browser.click("[data-situation=altaz]");
 		await says("[data-tile=parameters]", "2 changes");
 		await browser.click("[data-situation=wideField]");
