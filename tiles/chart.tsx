@@ -20,7 +20,8 @@ export function Chart(props: {
 	const y = (value: number) => height - 8 - ((value - low) / (high - low || 1)) * (height - 20);
 	const x = (at: number) => (points.length === 1 ? width / 2 : (at / (points.length - 1)) * width);
 	const text = (value: number) => {
-		const number = t("number", value, 2);
+		// A small value keeps its digits: measured as 0.004, it is not 0.
+		const number = t("number", value, Math.abs(value) < 0.1 ? 4 : 2);
 		return px ? t("px", number) : number;
 	};
 	return (

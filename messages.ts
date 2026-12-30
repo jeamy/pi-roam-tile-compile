@@ -82,7 +82,7 @@ export const messages = tileCompilePlugin.messages({
 		noLog: "No log yet.",
 
 		statusCompleted: "finished",
-		statusFinishedIn: (time: string) => `finished in ${time}`,
+		statusFinishedIn: (time: string) => `finished, phases ${time}`,
 		statusRunning: "running",
 		statusRunningAt: (share: string) => `running, ${share}`,
 		statusPending: "waiting",
@@ -236,7 +236,7 @@ export const messages = tileCompilePlugin.messages({
 		noLog: "Noch kein Protokoll.",
 
 		statusCompleted: "fertig",
-		statusFinishedIn: (time: string) => `fertig in ${time}`,
+		statusFinishedIn: (time: string) => `fertig, Phasen ${time}`,
 		statusRunning: "läuft",
 		statusRunningAt: (share: string) => `läuft, ${share}`,
 		statusPending: "wartet",

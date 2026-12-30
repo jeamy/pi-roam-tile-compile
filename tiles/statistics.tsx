@@ -1,5 +1,6 @@
 // The statistics: what the shown run measured, frame by frame and per result, and two runs side by side.
 import { Button } from "@earendil-works/elanor-react";
+import { useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
 import type { Candidate, Compared, Comparison, Measures, Monitor, Phase } from "../contract.ts";
 import { candidateName, dayTime, useWords } from "../words.ts";
@@ -43,6 +44,7 @@ export function StatisticsLarge(props: {
 	const { measures, monitor, comparison } = props;
 	const t = useWords();
 	const { fwhm = null, weight = null, correlation = null } = measures ?? {};
+	const width = useNarrowViewport() ? 340 : 640;
 	return (
 		<div className={styles.statisticsColumns}>
 			<Panel title={t("fwhmPerFrame")}>
@@ -53,19 +55,19 @@ export function StatisticsLarge(props: {
 						{fwhm === null ? (
 							<NotYet />
 						) : (
-							<Chart height={120} look="run" name={t("fwhmPerFrame")} px series={fwhm} />
+							<Chart height={120} look="run" name={t("fwhmPerFrame")} px series={fwhm} width={width} />
 						)}
 						<h3>{t("weightPerFrame")}</h3>
 						{weight === null ? (
 							<NotYet />
 						) : (
-							<Chart height={90} look="config" name={t("weightPerFrame")} series={weight} />
+							<Chart height={90} look="config" name={t("weightPerFrame")} series={weight} width={width} />
 						)}
 						<h3>{t("correlation")}</h3>
 						{correlation === null ? (
 							<NotYet />
 						) : (
-							<Chart height={90} look="frames" name={t("correlation")} series={correlation} />
+							<Chart height={90} look="frames" name={t("correlation")} series={correlation} width={width} />
 						)}
 						<p className={styles.quiet}>{t("coursePoints")}</p>
 					</>

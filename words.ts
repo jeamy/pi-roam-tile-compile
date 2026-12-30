@@ -43,7 +43,8 @@ export function statusWord(t: Words, status: string): string {
 	}
 }
 
-/** How the shown run stands: how far it is while it runs, how long its phases took once it is done. */
+/** How the shown run stands: how far it is while it runs, how long its phases took together once it is
+ * done (the run itself takes a little longer: there is time between phases). */
 export function runWord(t: Words, monitor: Monitor): string {
 	const { status, phases, progress } = monitor;
 	if (status === "running" && phases.length > 0) return t("statusRunningAt", t("percent", progress));

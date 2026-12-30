@@ -181,7 +181,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`${find("[data-run=night-2] input")}.checked`);
 		await browser.click("[data-run=night-1] button");
 		await says("[data-tile=monitor]", "night-1");
-		await browser.click("nav button:nth-of-type(3)");
+		await browser.click("[data-tile-compile] nav button:nth-of-type(3)");
 		await says("[data-comparison]", "15:00 min");
 		await says("[data-config-changes]", "registration.star_topk");
 		await says("[data-large]", "not measured");

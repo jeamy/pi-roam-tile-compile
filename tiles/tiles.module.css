@@ -380,6 +380,10 @@ button.runWords:focus-visible {
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 	font-weight: 400;
 	text-align: end;
+}
+
+/* A config's keys and values are long and have no spaces: they may break anywhere, other words may not. */
+.wide table[data-config-changes] :is(th, td) {
 	overflow-wrap: anywhere;
 }
 
