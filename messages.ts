@@ -118,8 +118,8 @@ const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>>
 	en: {
 		lostShare: "Share left out",
 		fwhmMedian: "FWHM median of the used frames",
-		pccStars: "Stars used",
-		pccResidual: "Residual (RMS)",
+		pccStars: "Stars in the PCC fit",
+		pccResidual: "Residual (RMS) after the sigma clip",
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Share of the frame weight (g_eff)",
 		failedPhases: "Phases with an error or broken off",
@@ -127,8 +127,8 @@ const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>>
 	de: {
 		lostShare: "Anteil aussortiert",
 		fwhmMedian: "FWHM-Median der verwendeten Frames",
-		pccStars: "Verwendete Sterne",
-		pccResidual: "Residuum (RMS)",
+		pccStars: "Sterne im PCC-Fit",
+		pccResidual: "Residuum (RMS) nach Sigma-Clip",
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Anteil am Frame-Gewicht (g_eff)",
 		failedPhases: "Phasen mit Fehler oder Abbruch",
@@ -182,8 +182,9 @@ const facts: { readonly en: FactWords; readonly de: FactWords } = {
 		requested: (is) => `requested: ${is}`,
 		attempted: (is) => `attempted: ${is}`,
 		success: (is) => `applied: ${is}`,
-		starsOf: (used, matched) => `${used} of ${matched} stars used`,
-		residual: (n) => `residual (RMS) ${n}`,
+		fitStars: (n) => `${n} stars in the PCC fit`,
+		clippedStars: (n) => `of them in the residual after the sigma clip: ${n}`,
+		residual: (n) => `residual (RMS) after the sigma clip ${n}`,
 		catalog: (name) => `catalogue ${name}`,
 		largestGain: (n) => `k_max ${n}`,
 		profile: (name) => `profile ${name}`,
@@ -219,8 +220,9 @@ const facts: { readonly en: FactWords; readonly de: FactWords } = {
 		requested: (is) => `angefordert: ${is}`,
 		attempted: (is) => `versucht: ${is}`,
 		success: (is) => `angewendet: ${is}`,
-		starsOf: (used, matched) => `${used} von ${matched} Sternen verwendet`,
-		residual: (n) => `Residuum (RMS) ${n}`,
+		fitStars: (n) => `${n} Sterne im PCC-Fit`,
+		clippedStars: (n) => `davon im Residuum nach Sigma-Clip: ${n}`,
+		residual: (n) => `Residuum (RMS) nach Sigma-Clip ${n}`,
 		catalog: (name) => `Katalog ${name}`,
 		largestGain: (n) => `k_max ${n}`,
 		profile: (name) => `Profil ${name}`,
@@ -344,8 +346,8 @@ export const messages = tileCompilePlugin.messages({
 		selected: "Chosen",
 		reason: "Reason",
 		device: "Computed with",
-		pccResidual: "PCC residual (RMS)",
-		pccStars: "PCC stars",
+		pccResidual: "PCC residual (RMS, after the sigma clip)",
+		pccStars: "Stars in the PCC fit",
 		took: "Duration (start to end)",
 		phasesTogether: "Duration of all phases",
 		notMeasured: "not measured",
@@ -417,10 +419,11 @@ export const messages = tileCompilePlugin.messages({
 		checkLostNone: "Frames left out",
 		checkMedians: (fwhm: string, background: string) =>
 			`Median left out / used: FWHM ${fwhm}, background ${background}.`,
-		checkPcc: (used: string, matched: string | null, residual: string) =>
-			`PCC: ${matched === null ? `${used} stars` : `${used} of ${matched} stars`} used, residual ${residual}`,
+		checkPcc: (stars: string, residual: string) =>
+			`PCC: stars in the fit ${stars}, residual ${residual} after the sigma clip`,
+		checkPccClipped: (n: string) => `Of them in the residual after the sigma clip: ${n}.`,
 		checkPccAgainst: (stars: string, residual: string) =>
-			`Comparison run: ${stars} stars used, residual ${residual}.`,
+			`Comparison run: stars in the fit ${stars}, residual ${residual}.`,
 		checkCandidate: (multiband: string, raw: string) => `FWHM median: Multiband ${multiband}, Raw ${raw}.`,
 		runnerSays: "Reason in the file",
 		checkBlurred: (limit: string, n: string) => `Used frames with an FWHM above ${limit} px: ${n}`,
@@ -429,6 +432,8 @@ export const messages = tileCompilePlugin.messages({
 		frameCeiling: "FWHM at the ceiling, no star profile measurable",
 		ceilingLine: (from: string, ceiling: string) =>
 			`Dashed: from ${from} px on at the ceiling of the FWHM measurement (${ceiling} px), no star profile measurable.`,
+		frameFwhmHelp:
+			"Comparable within one run only: values below the ceiling are above the stars' true width too, as the runner measures in cut-outs of 21 × 21 px.",
 		checkFwhm: "FWHM measurement: median at the ceiling",
 		ceilingWhy: (ceiling: string) =>
 			`The runner measures in cut-outs of 21 × 21 px. Without a star's profile that gives ${ceiling} px: values close to it are no star width.`,
@@ -790,8 +795,8 @@ export const messages = tileCompilePlugin.messages({
 		selected: "Gewählt",
 		reason: "Grund",
 		device: "Rechenweg",
-		pccResidual: "PCC-Residuum (RMS)",
-		pccStars: "PCC-Sterne",
+		pccResidual: "PCC-Residuum (RMS, nach Sigma-Clip)",
+		pccStars: "Sterne im PCC-Fit",
 		took: "Dauer (Start bis Ende)",
 		phasesTogether: "Dauer aller Phasen",
 		notMeasured: "nicht gemessen",
@@ -864,10 +869,11 @@ export const messages = tileCompilePlugin.messages({
 		checkLostNone: "Aussortierte Frames",
 		checkMedians: (fwhm: string, background: string) =>
 			`Median aussortiert / verwendet: FWHM ${fwhm}, Hintergrund ${background}.`,
-		checkPcc: (used: string, matched: string | null, residual: string) =>
-			`PCC: ${matched === null ? `${used} Sterne` : `${used} von ${matched} Sternen`} verwendet, Residuum ${residual}`,
+		checkPcc: (stars: string, residual: string) =>
+			`PCC: Sterne im Fit ${stars}, Residuum ${residual} nach Sigma-Clip`,
+		checkPccClipped: (n: string) => `Davon im Residuum nach Sigma-Clip: ${n}.`,
 		checkPccAgainst: (stars: string, residual: string) =>
-			`Vergleichslauf: ${stars} Sterne verwendet, Residuum ${residual}.`,
+			`Vergleichslauf: Sterne im Fit ${stars}, Residuum ${residual}.`,
 		checkCandidate: (multiband: string, raw: string) => `FWHM-Median: Multiband ${multiband}, Raw ${raw}.`,
 		runnerSays: "Grund laut Datei",
 		checkBlurred: (limit: string, n: string) => `Verwendete Frames mit FWHM über ${limit} px: ${n}`,
@@ -876,6 +882,8 @@ export const messages = tileCompilePlugin.messages({
 		frameCeiling: "FWHM an der Messgrenze, kein Sternprofil messbar",
 		ceilingLine: (from: string, ceiling: string) =>
 			`Gestrichelt: ab ${from} px an der Messgrenze der FWHM (${ceiling} px), kein Sternprofil messbar.`,
+		frameFwhmHelp:
+			"Nur innerhalb eines Laufs vergleichbar: Auch Werte unter der Messgrenze liegen über der wahren Sternbreite, weil der Runner in Ausschnitten von 21 × 21 px misst.",
 		checkFwhm: "FWHM-Messung: Median an der Messgrenze",
 		ceilingWhy: (ceiling: string) =>
 			`Der Runner misst in Ausschnitten von 21 × 21 px. Ohne Sternprofil ergibt das ${ceiling} px: Werte nahe daran sind keine Sternbreite.`,

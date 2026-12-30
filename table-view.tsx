@@ -69,6 +69,8 @@ export function TableScreen({ held, route }: Props) {
 		},
 		[go],
 	);
+	/** The statistics begin with their summary, however they were left. */
+	const openTile = (tile: TileName) => (tile === "statistics" ? openStatistics("summary") : go(tile));
 	const desk = useDeskOf({
 		...{ config, draft, lights, scan, address, read, arrange },
 		runGoesOn: runs.some(({ status }) => status === "running"),
@@ -222,6 +224,7 @@ export function TableScreen({ held, route }: Props) {
 										key={view}
 										onClick={() => {
 											if (view === "parameters") openParameters();
+											else if (view === "statistics" && view !== shown) openStatistics("summary");
 											else if (view !== shown) route.go(view);
 										}}
 										type="button"
@@ -253,7 +256,7 @@ export function TableScreen({ held, route }: Props) {
 										className={styles.card}
 										data-carries={at > 0 ? CARRIES[name] : undefined}
 										key={name}
-										onClick={() => (name === "parameters" ? openParameters("") : route.go(name))}
+										onClick={() => (name === "parameters" ? openParameters("") : openTile(name))}
 										type="button"
 									>
 										<span className={styles.cardHead}>
@@ -271,7 +274,7 @@ export function TableScreen({ held, route }: Props) {
 								layout={layout}
 								links={linksOf(t, { measures, monitor, comparison, connection }, desk)}
 								onCamera={setCamera}
-								onOpen={(tile) => (tile === "parameters" ? openParameters() : route.go(tile))}
+								onOpen={(tile) => (tile === "parameters" ? openParameters() : openTile(tile))}
 								tiles={tiles}
 							/>
 						)}

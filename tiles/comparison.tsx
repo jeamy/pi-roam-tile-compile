@@ -100,7 +100,9 @@ export function ComparisonTables({ comparison: { state, runs, changes } }: { rea
 								{({ measures }) => <Measure digits={3} value={measures?.pccResidual ?? null} />}
 							</Row>
 							<Row runs={runs} title={t("pccStars")}>
-								{({ measures }) => <Measure digits={0} value={measures?.pccStars ?? null} />}
+								{({ measures }) =>
+									measures?.pccStars == null ? <NotYet /> : t("number", measures.pccStars, 0)
+								}
 							</Row>
 							<Row runs={runs} title={t("phasesTogether")}>
 								{({ seconds }) => (seconds === null ? <NotYet /> : t("duration", seconds))}

@@ -173,6 +173,13 @@ describe("the checks", () => {
 		assert.equal(checked({ ...measures, pccStars: 10 }).pcc.level, "ok");
 		assert.equal(checked({ ...measures, pccStars: 10, pccResidual: 0.36 }).pcc.level, "check");
 		assert.equal(checked({ ...measures, pccStars: null, pccResidual: null }).pcc.level, "none");
+		// How many stars the sigma clip left in the residual says nothing of the fit, and stands in for nothing.
+		assert.equal(checked({ ...measures, pccStars: 16, pccClipped: 8 }).pcc.level, "ok");
+		const unknown = checked({ ...measures, pccStars: null, pccClipped: 8 }).pcc;
+		assert.deepEqual(
+			unknown.held.map(({ name }) => name),
+			["pccResidual"],
+		);
 	});
 
 	it("have the values without a verdict when the backend's defaults can't be read", () => {
@@ -292,7 +299,10 @@ describe("what a phase tells as it ends", () => {
 			{ key: "size", values: [200, 100] },
 			{ key: "calibration", values: ["dark"] },
 		]);
-		assert.deepEqual(outcomes[1]?.facts, [{ key: "residual", values: [0.0801235] }]);
+		assert.deepEqual(outcomes[1]?.facts, [
+			{ key: "clippedStars", values: [8] },
+			{ key: "residual", values: [0.0801235] },
+		]);
 	});
 
 	it("keeps every digit of a count", () => {

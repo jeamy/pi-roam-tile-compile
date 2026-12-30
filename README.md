@@ -69,15 +69,16 @@ The checks are fixed rules. Each shows its value, its limit, where the limit is 
 | --- | --- | --- |
 | Frames left out | at most 10 % | plugin |
 | FWHM measurement: shown when the median of the used frames is at the ceiling | below 13.5 px | plugin |
-| PCC stars used | at least the default of `pcc.min_stars` | the backend's defaults |
-| PCC residual | at most the default of `pcc.max_residual_rms` | the backend's defaults |
+| Stars in the PCC fit (`stars_matched`) | at least the default of `pcc.min_stars` | the backend's defaults |
+| PCC residual, after the sigma clip | at most the default of `pcc.max_residual_rms` | the backend's defaults |
 | Choice of the candidate | follows the runner's threshold `fwhm_ratio_max` for Multiband over Raw; Uniform always asks for a look | the run's config |
 | Share of the frame weight held by used frames whose FWHM is above 1.5 times the median of the run's used frames | at most 1 % | plugin |
 | Phases with an error or broken off | none | plugin |
 
 The FWHM of a frame has a ceiling: the runner measures each star in a cut-out of 21 x 21 px by its second moments, and one
 without a star's profile gives 14.26 px. From 95 % of that on (13.5 px) a value is marked as at the ceiling and is no star
-width. Where the median of the used frames is there, blurred frames can't be told, and that check doesn't apply.
+width. Values below it are wider than the stars too: the FWHM of frames compares within one run only. Where the median of the
+used frames is at the ceiling, blurred frames can't be told, and that check doesn't apply.
 
 The defaults are read from the backend as it has them. What the run's own config sets stands beside them. If they can't be read,
 the value shows without a limit.

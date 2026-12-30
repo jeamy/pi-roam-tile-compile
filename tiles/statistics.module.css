@@ -198,8 +198,8 @@
 
 .state {
 	grid-column: 1 / -1;
-	/* Two lines' room: the curves below must not jump as the pointer moves over them. */
-	min-block-size: 2lh;
+	/* Room for the reason and the note on the FWHM: the curves below must not jump as the pointer moves over them. */
+	min-block-size: 3lh;
 	color: var(--semantic-color-text-positive);
 }
 
@@ -291,7 +291,7 @@
 }
 
 .ceiling {
-	grid-column: 1 / -1;
+	display: block;
 	color: var(--semantic-color-text-warning);
 }
 

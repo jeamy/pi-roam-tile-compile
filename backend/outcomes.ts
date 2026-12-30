@@ -71,7 +71,8 @@ const FACTS: Readonly<Record<string, readonly ((event: Fields) => Fact[])[]>> = 
 	ASTROMETRY: [fact("solver", "solver"), fact("pixelScale", "pixel_scale_arcsec"), fact("rotation", "rotation_deg")],
 	BGE: [fact("requested", "requested"), fact("attempted", "attempted"), fact("success", "success")],
 	PCC: [
-		fact("starsOf", "stars_used", "stars_matched"),
+		fact("fitStars", "stars_matched"),
+		fact("clippedStars", "stars_used"),
 		fact("residual", "residual_rms"),
 		fact("catalog", "source"),
 		fact("largestGain", "k_max"),

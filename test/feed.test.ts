@@ -64,7 +64,7 @@ describe("a finished run", () => {
 		assert.equal(monitor.log.find(({ kind }) => kind === "warning")?.text, "an invented warning");
 		assert.equal(measures?.starWidth, 2.75);
 		assert.deepEqual([measures.framesUsed, measures.framesTotal], [270, 300]);
-		assert.deepEqual([measures.pccResidual, measures.pccStars], [0.05, 12]);
+		assert.deepEqual([measures.pccResidual, measures.pccStars, measures.pccClipped], [0.05, 20, 12]);
 		assert.equal(measures.device, "cuda, Made-up Card");
 		assert.equal(measures.fwhm?.points.length, 130);
 		assert.deepEqual(measures.missing, []);
@@ -355,7 +355,7 @@ describe("a backend that breaks off while it is read", () => {
 			backend.instead.clear();
 			const { monitor, measures } = await until(({ monitor, measures }) => monitor?.log.length && measures);
 			assert.notEqual(monitor?.picture, null);
-			assert.deepEqual([measures?.unreadable, measures?.starWidth, measures?.pccStars], [[], 2.75, 12]);
+			assert.deepEqual([measures?.unreadable, measures?.starWidth, measures?.pccStars], [[], 2.75, 20]);
 		});
 	}
 

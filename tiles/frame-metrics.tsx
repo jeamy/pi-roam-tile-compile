@@ -144,8 +144,8 @@ function Curves({ values }: { readonly values: FrameValues }) {
 				))}
 				<span className={styles.state} data-frame-state={group?.used === false ? "lost" : "used"}>
 					{state}
+					{ceiling !== "" && <span className={styles.ceiling}>{ceiling}</span>}
 				</span>
-				{ceiling !== "" && <span className={styles.ceiling}>{ceiling}</span>}
 			</div>
 			<div className={styles.timeline}>
 				<Drawn values={values} />
@@ -275,9 +275,10 @@ const Drawn = memo(function Drawn({ values }: { readonly values: FrameValues }) 
 						<path d={lineOf(values[of], range, WIDTH, HEIGHT, log)} data-look={look} />
 					</svg>
 				)}
-				{ceiling && (
+				{of === "fwhm" && range !== null && (
 					<p className={shared.quiet}>
-						{t("ceilingLine", t("number", FWHM_UNSURE, 1), t("number", FWHM_CEILING, 1))}
+						{ceiling && `${t("ceilingLine", t("number", FWHM_UNSURE, 1), t("number", FWHM_CEILING, 1))} `}
+						{t("frameFwhmHelp")}
 					</p>
 				)}
 			</div>

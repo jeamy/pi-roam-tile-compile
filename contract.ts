@@ -189,8 +189,10 @@ export const Measures = obj({
 	reason: MaybeText,
 	device: MaybeText,
 	pccResidual: MaybeNumber,
+	/** The stars the colour calibration was fitted to. */
 	pccStars: MaybeNumber,
-	pccMatched: MaybeNumber,
+	/** Those of them its residual was taken over, after the sigma clip. */
+	pccClipped: MaybeNumber,
 	candidates: arr(Candidate),
 	fwhm: union([Series, nul()]),
 	frameStats: union([FrameStats, nul()]),

@@ -155,21 +155,17 @@ function wordsOf(t: Words, id: CheckId, { measures, phases, against }: Shown): {
 		case "fwhm":
 			return { title: t("checkFwhm"), text: t("ceilingWhy", t("number", FWHM_CEILING, 1)) };
 		case "pcc": {
-			const { pccStars, pccMatched, pccResidual } = measures;
+			const { pccStars, pccClipped, pccResidual } = measures;
 			if (pccStars === null && pccResidual === null) return { title: "PCC", text: "" };
+			const stars = (value: number | null) => (value === null ? t("notThere") : t("number", value, 0));
 			const before = against.run?.measures ?? null;
-			return {
-				title: t(
-					"checkPcc",
-					number(pccStars, 0),
-					pccMatched === null ? null : number(pccMatched, 0),
-					number(pccResidual, 3),
-				),
-				text:
-					before === null || before.pccResidual === null
-						? ""
-						: t("checkPccAgainst", number(before.pccStars, 0), number(before.pccResidual, 3)),
-			};
+			const text = [
+				pccClipped === null ? "" : t("checkPccClipped", stars(pccClipped)),
+				before === null || before.pccResidual === null
+					? ""
+					: t("checkPccAgainst", stars(before.pccStars), number(before.pccResidual, 3)),
+			];
+			return { title: t("checkPcc", stars(pccStars), number(pccResidual, 3)), text: text.filter(Boolean).join(" ") };
 		}
 		case "candidate": {
 			if (measures.selected === null) return { title: t("selection"), text: "" };

@@ -401,7 +401,7 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		};
 		backend.schema = { properties: { ...properties, pcc } };
 		backend.instead.set("/api/config/defaults", (_request, response) =>
-			response.end(JSON.stringify({ config: { pcc: { min_stars: 15, max_residual_rms: 0.35 } } })),
+			response.end(JSON.stringify({ config: { pcc: { min_stars: 25, max_residual_rms: 0.35 } } })),
 		);
 	};
 	const clouds = () => [finishedRun("night-2", { day: 7, night: CLOUDS }), finishedRun("night-1")];
@@ -439,10 +439,13 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 			"[data-check=lost]",
 			"0.7 proxy pixels (registration.model_prediction_max_residual_px, the run's config)",
 		);
-		await says("[data-check=pcc]", "limit at least 15 (default of pcc.min_stars). In the run's config: 3.");
+		await says("[data-check=pcc]", "limit at least 25 (default of pcc.min_stars). In the run's config: 3.");
 		await says("[data-check=pcc]", "limit at most 0.35 (default of pcc.max_residual_rms).");
 		await says("[data-check=pcc]", "The run's config breaks PCC off above 0.9.");
-		await says("[data-check=pcc]", "Comparison run: 12 stars used, residual 0.05.");
+		await says(
+			"[data-check=pcc]",
+			"Of them in the residual after the sigma clip: 12. Comparison run: stars in the fit 20, residual 0.05.",
+		);
 		await says("[data-check=blurred]", "Used frames with an FWHM above 6.15 px: 0");
 		await says("[data-check=candidate]", "follows the threshold");
 		assert.equal(await browser.evaluate(`${find("[data-check=pcc]")}.dataset.level`), "check");
@@ -500,7 +503,10 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await shot("evaluation-summary-dark");
 		await openPart("phases");
 		await browser.wait("document.querySelectorAll('[data-pipeline]').length === 16");
-		await says("[data-pipeline=PCC]", "12 of 20 stars used, residual (RMS) 0.05");
+		await says(
+			"[data-pipeline=PCC]",
+			"20 stars in the PCC fit, of them in the residual after the sigma clip: 12, residual (RMS)",
+		);
 		await says("[data-pipeline=PCC]", "1:00 min");
 		await says("[data-pipeline=REGISTRATION]", "reference frame 21");
 		await says("[data-pipeline=REGISTRATION]", "8 frames left out");
@@ -534,7 +540,11 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await openPart("frames");
 		await says("[data-readout]", "used or left out: not known yet");
 		await says("[data-curve=fwhm]", "");
-		assert.equal(await browser.evaluate("document.querySelectorAll('[data-curve]').length"), 4, "no CC was written");
+		assert.equal(
+			await browser.evaluate("document.querySelectorAll('[data-curve]').length"),
+			3,
+			"neither CC nor weight was written",
+		);
 		await clean();
 	});
 
@@ -546,7 +556,7 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await says("[data-check=lost]", "Frames left out: 0 of 5000");
 		// This backend has no such parameters: the values show, without a verdict.
 		await says("[data-check=pcc]", "limit not available");
-		await says("[data-check=pcc]", "Stars used: 12");
+		await says("[data-check=pcc]", "Stars in the PCC fit: 20");
 		await openPart("frames");
 		await shows("[data-timeline]");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-curve] rect').length"), 0);
