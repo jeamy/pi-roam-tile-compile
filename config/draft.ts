@@ -184,7 +184,8 @@ export function rebased(draft: StoredDraft, { params, current }: Ground, theirs:
 		if (theirs.includes(path) || (param !== undefined && savedValue(current, param) === edit.json)) continue;
 		edits[path] = edit;
 	}
-	return next(draft, current, edits);
+	// Whatever became of a save from before: the text it sent is no longer what this draft goes on from.
+	return { ...next(draft, current, edits), sent: null };
 }
 
 /** The config with the draft's changes, or where and why its text can't take them. */
@@ -211,6 +212,10 @@ export const sending = (draft: StoredDraft, sha: string, edits: StoredDraft["edi
 	...draft,
 	sent: { sha, edits },
 });
+
+/** `draft` once the save of the text `sha` was refused: found in the file later, that text is someone else's. */
+export const refused = (draft: StoredDraft, sha: string): StoredDraft =>
+	draft.sent?.sha === sha ? { ...draft, sent: null } : draft;
 
 /**
  * `draft` with its last save taken in, once the file is the text that was sent: what changed since stays a change. The

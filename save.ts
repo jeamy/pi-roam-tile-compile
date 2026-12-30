@@ -63,11 +63,13 @@ export async function saveDraft(props: {
 	readonly draft: () => StoredDraft;
 	readonly rev: number;
 	readonly sending: (sha: string, edits: StoredDraft["edits"]) => Promise<unknown>;
+	/** Forgets what `sending` stored: the backend said no. */
+	readonly refused: (sha: string) => Promise<unknown>;
 	/** Takes the save in as the file held it, when someone else has saved since. */
 	readonly saved: (basis: Basis) => Promise<unknown>;
 	readonly signal: AbortSignal;
 }): Promise<Saved> {
-	const { address, watch, draft, rev, sending, saved, signal } = props;
+	const { address, watch, draft, rev, sending, refused, saved, signal } = props;
 	const answer = (kind: Saved["kind"], problem: Saved["problem"] = "none", errors: string[] = []): Saved => ({
 		kind,
 		problem,
@@ -88,13 +90,16 @@ export async function saveDraft(props: {
 	await sending(sha, written.edits);
 	let words: string[] = [];
 	let carried = false;
+	let conflict = false;
 	try {
 		carried = (await writeConfig(address, yaml, basis.sha, signal)) === sha;
 	} catch (error) {
 		// Only an answer that says no is a no. Anything else may have been carried out: the file tells.
-		const refused = error instanceof BackendFailure ? error.answer : undefined;
-		words = [refused?.words ?? ""].filter(Boolean);
-		if (refused !== undefined && refused.status !== 409 && refused.status < 500) {
+		const said = error instanceof BackendFailure ? error.answer : undefined;
+		words = [said?.words ?? ""].filter(Boolean);
+		conflict = said?.status === 409;
+		if (said !== undefined && !conflict && said.status < 500) {
+			await refused(sha);
 			return answer("notSaved", "refused", words);
 		}
 	}
@@ -106,9 +111,12 @@ export async function saveDraft(props: {
 			await saved({ ...basis, sha, yaml });
 			return answer("saved");
 		}
+		// Only now: whoever was faster may have saved the very same text.
+		if (conflict) await refused(sha);
 		return current.sha === basis.sha ? answer("notSaved", "refused", words) : answer("foreign");
 	} catch (error) {
 		if (carried) return answer("saved");
+		if (conflict) await refused(sha);
 		return answer("unclear", problemOf(error));
 	}
 }

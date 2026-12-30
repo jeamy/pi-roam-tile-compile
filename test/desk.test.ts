@@ -297,6 +297,52 @@ describe("a save", () => {
 		});
 	});
 
+	it("is forgotten once refused: the same text saved by someone else is theirs", async () => {
+		await atTable(async (table, ctx) => {
+			await table.editParams!(hand("registration.star_topk", "120"), ctx);
+			const { rev } = await table.review!(ctx);
+			backend.onSave = "refuse";
+			assert.equal((await table.saveConfig!({ rev }, ctx)).kind, "notSaved");
+			const sent = String(saves()[0]!.body.yaml);
+			await table.editParams!(
+				{
+					changes: [...hand("pcc.k_max", "2").changes, { path: "registration.star_topk", typed: null }],
+					from: "hand",
+				},
+				ctx,
+			);
+			backend.config = sent;
+			await table.askAgain!(ctx);
+			await until(table.config!, ({ foreign }) => foreign?.length === 1, within("their change", ctx));
+			assert.deepEqual(edits(table), { "pcc.k_max": "2" });
+		});
+	});
+
+	it("is forgotten once the draft goes on from another version: going back to it is a change of theirs", async () => {
+		await atTable(async (table, ctx) => {
+			await table.editParams!(hand("registration.star_topk", "120"), ctx);
+			const { rev } = await table.review!(ctx);
+			backend.onSave = "vanish";
+			backend.instead.set("/api/config/save", () => {
+				backend.instead.set("/api/config/current", (_request, response) => response.destroy());
+				return USUAL;
+			});
+			assert.equal((await table.saveConfig!({ rev }, ctx)).kind, "unclear");
+			const sent = backend.config;
+			backend.config = sent.replace("use_dark: false", "use_dark: true");
+			backend.instead.clear();
+			await table.askAgain!(ctx);
+			await until(table.config!, ({ foreign }) => foreign !== null, within("the other version", ctx));
+			await table.rebase!({ theirs: [] }, ctx);
+			await table.editParams!(hand("pcc.k_max", "2"), ctx);
+			assert.equal(table.config!.value.foreign, null);
+			backend.config = sent;
+			await table.askAgain!(ctx);
+			await until(table.config!, ({ foreign }) => foreign?.length === 1, within("their way back", ctx));
+			assert.deepEqual(edits(table), { "pcc.k_max": "2" });
+		});
+	});
+
 	it("says which value the file can't take, and why", async () => {
 		backend.config = `stars: &stars 80\n${CONFIG.replace("star_topk: 80 ", "star_topk: *stars ")}`;
 		await atTable(async (table, ctx) => {
