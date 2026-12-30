@@ -77,7 +77,8 @@ The checks are fixed rules. Each shows its value, its limit, where the limit is 
 The defaults are read from the backend as it has them. What the run's own config sets stands beside them. If they can't be read,
 the value shows without a limit.
 
-If the backend once made an HTML report of the run, a button opens it, on a page of its own without access to your Pi. The
+If the backend once made an HTML report of the run, a button opens it, on a page of its own without access to your Pi
+and without its scripts, so it stays in the language it was made in. The
 plugin doesn't have one made: that writes into the run's folder.
 
 ## The canvas

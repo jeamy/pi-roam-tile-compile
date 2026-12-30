@@ -23,13 +23,14 @@ import { tileCompilePlugin } from "./plugin.ts";
 type FileName = "picture" | "report";
 
 /**
- * The report is a page with scripts from the backend's folder, so it may not act as the Pi's own page: the sandbox gives
- * it an origin of its own, without the reader's sign-in, and it may load nothing and send nothing.
+ * The report is a page from the run's folder, so it may not act as the Pi's own: the sandbox gives it an origin of its own,
+ * without the reader's sign-in, no script in it runs, and it may load nothing and send nothing. Its text and pictures are
+ * in the file; what its scripts would add, such as another language, is missing.
  */
 const REPORT_CSP = [
-	...["default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'"],
+	...["default-src 'none'", "style-src 'unsafe-inline'"],
 	...["img-src data:", "font-src data:", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"],
-	"sandbox allow-scripts",
+	"sandbox",
 ].join("; ");
 
 const SERVED: Readonly<Record<FileName, { mime: string; headers: Readonly<Record<string, string>> }>> = {

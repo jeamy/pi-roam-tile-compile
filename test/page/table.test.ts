@@ -611,9 +611,9 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		const answer = await fetch(url);
 		assert.equal(answer.status, 200);
 		const policy = answer.headers.get("content-security-policy") ?? "";
-		assert.match(policy, /sandbox allow-scripts(;|$)/);
+		assert.match(policy, /(^|; )sandbox(;|$)/, "nothing is allowed in it, no script either");
 		assert.match(policy, /default-src 'none'/);
-		assert.ok(!policy.includes("allow-same-origin"));
+		assert.ok(!/allow-|script-src/.test(policy));
 		assert.equal((await fetch(url.split("?")[0]!)).status, 401);
 	});
 });
