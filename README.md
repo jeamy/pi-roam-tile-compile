@@ -130,3 +130,6 @@ Chrome or Chromium (`CHROMIUM_BIN` names one it doesn't find by itself).
 ## License
 
 [MIT](LICENSE)
+
+The values of the eight situations (`config/situations.ts`) are from tile_compile and released by its author under the MIT
+license for this plugin. Nothing else of tile_compile is in this repository.

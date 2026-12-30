@@ -1,5 +1,8 @@
-// Values that have proved useful for a kind of picture, after those of tile_compile's own web page. A path the backend's
-// schema doesn't have (any more) is left out where they are used.
+// Values for a kind of picture. The table is the one of tile_compile's own web page (its situation assistant), released
+// by tile_compile's author under the MIT license for this plugin. The release covers this table alone: tile_compile's
+// help texts and code are under its own license and stay out of this repository.
+//
+// A path the backend's schema doesn't have (any more) is left out where the values are used.
 
 export type Situation = { readonly id: SituationId; readonly values: Readonly<Record<string, string>> };
 export type SituationId =
