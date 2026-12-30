@@ -279,11 +279,17 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 						return { kind: "failed", path: path ?? "", parent: null, items: [] };
 					}
 				},
-				scanLights: async ({ besideRun }, ctx) => {
+				scanLights: async ({ folders: seen, besideRun }, ctx) => {
 					const at = reachable();
 					if (!besideRun && feed.runs.value.some(({ status }) => status === "running")) {
 						throw invalid("args", "tile-compile: a run goes on; a scan beside it slows both", {
 							message: messages.message("runGoesOn"),
+						});
+					}
+					// Not read, or not lately: a run may go on that nobody here knows of.
+					if (!besideRun && feed.connection.value.state !== "online") {
+						throw invalid("args", "tile-compile: the runs could not be read", {
+							message: messages.message("runsUnknown"),
 						});
 					}
 					if (starting || scan.value.value.scan.state === "running") {
@@ -293,6 +299,11 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 					const folders = scanned(input, filters, modeOf(known.value, draftNow()));
 					if (folders.length === 0) {
 						throw invalid("args", "tile-compile: no folder to scan", { message: messages.message("noInput") });
+					}
+					if (JSON.stringify([...seen].sort()) !== JSON.stringify([...folders].sort())) {
+						throw invalid("args", "tile-compile: the folders are others than the caller saw", {
+							message: messages.message("foldersChanged", folders.join(", ")),
+						});
 					}
 					starting = true;
 					try {

@@ -183,7 +183,7 @@ function Filters() {
 
 function ScanButton() {
 	const t = useWords();
-	const { scan, doing, machine, runGoesOn, lights } = useDesk();
+	const { scan, doing, machine, runs, folders } = useDesk();
 	const [asking, setAsking] = useState(false);
 	const [error, setError] = useState("");
 	const [sending, setSending] = useState(false);
@@ -191,7 +191,7 @@ function ScanButton() {
 	const begin = async (besideRun: boolean) => {
 		setAsking(false);
 		setSending(true);
-		const outcome = await doing.scan(besideRun);
+		const outcome = await doing.scan(folders, besideRun);
 		setSending(false);
 		setError(outcome.ok ? "" : outcome.error);
 	};
@@ -200,7 +200,7 @@ function ScanButton() {
 		<>
 			{asking ? (
 				<div className={styles.ask} role="alert">
-					<p>{t("runGoesOn")}</p>
+					<p>{t(runs === "unknown" ? "runsUnknown" : "runGoesOn")}</p>
 					<div className={styles.actions}>
 						<Button data-scan-beside="" hierarchy="secondary" onClick={() => void begin(true)}>
 							{t("scanBesideRun")}
@@ -214,9 +214,9 @@ function ScanButton() {
 				<div className={styles.actions}>
 					<Button
 						data-scan=""
-						disabled={lights.input === "" && lights.filters.length === 0}
+						disabled={folders.length === 0}
 						hierarchy="primary"
-						onClick={() => (runGoesOn ? setAsking(true) : void begin(false))}
+						onClick={() => (runs !== "none" ? setAsking(true) : void begin(false))}
 						pending={busy}
 					>
 						{t(scan.state === "none" ? "scan" : "scanAgain")}

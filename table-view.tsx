@@ -65,7 +65,12 @@ export function TableScreen({ held, route }: Props) {
 	);
 	const desk = useDeskOf({
 		...{ config, draft, lights, scan, address, read, arrange },
-		runGoesOn: runs.some(({ status }) => status === "running"),
+		runs:
+			connection.state !== "online"
+				? "unknown"
+				: runs.some(({ status }) => status === "running")
+					? "running"
+					: "none",
 		open: openParameters,
 	});
 

@@ -106,7 +106,7 @@ export const TableDesk = tileCompilePlugin.local("desk", {
 		loadValues: method(obj({ preset: union([str(), nul()]) }), obj({ changed: int(), unknown: arr(str()) })),
 		rebase: method(obj({ theirs: arr(str()) })),
 		browse: method(obj({ path: union([str(), nul()]), files: bool() }), Listing),
-		scanLights: method(obj({ besideRun: bool() })),
+		scanLights: method(obj({ folders: arr(str()), besideRun: bool() })),
 		review: method(undefined, Review),
 		saveConfig: method(obj({ rev: int() }), Saved),
 	},

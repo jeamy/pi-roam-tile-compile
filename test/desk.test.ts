@@ -55,6 +55,7 @@ async function atTable(work: Work, rung: "editor" | "admin" = "admin"): Promise<
 	const ann = await personAt("Ann", rung);
 	await k.holding(ann, k.pi, table, async (ref, ctx) => {
 		await ready(ref, ctx);
+		await until(ref.connection!, ({ state }) => state === "online", within("the runs", ctx));
 		await work(ref, ctx);
 	});
 	return table;
@@ -322,22 +323,25 @@ describe("a save", () => {
 	});
 });
 
+/** The folder most scans here are of. */
+const LIGHTS = ["/made-up/lights"];
+
 describe("a scan of the lights", () => {
 	const finish = (id: string, result: object, state = "ok") =>
 		backend.jobs.set(id, { type: "scan", state, data: { result } });
 
 	it("asks what the backend reads, and takes the result of its own job alone", async () => {
 		await atTable(async (table, ctx) => {
-			await refused(table.scanLights!({ besideRun: false }, ctx), "invalid", "noInput");
+			await refused(table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx), "invalid", "noInput");
 			await table.setLights!({ input: "/made-up/lights", object: "Invented 1", framesMin: 20 }, ctx);
-			await table.scanLights!({ besideRun: false }, ctx);
+			await table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx);
 			assert.deepEqual(backend.posts.at(-1)?.body, {
 				input_dir: "/made-up/lights",
 				object_name: "Invented 1",
 				frames_min: 20,
 				with_checksums: false,
 			});
-			await refused(table.scanLights!({ besideRun: false }, ctx), "invalid", "scanGoesOn");
+			await refused(table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx), "invalid", "scanGoesOn");
 			// Someone else's, later one: its result isn't ours.
 			finish("job_other", { ...scanResult("/made-up/other"), frames_detected: 7 });
 			finish("job_1", scanResult("/made-up/lights"));
@@ -357,10 +361,31 @@ describe("a scan of the lights", () => {
 		await atTable(async (table, ctx) => {
 			await table.setLights!({ input: "/made-up/lights" }, ctx);
 			await until(table.runs!, (runs) => runs.length === 2, within("the runs", ctx));
-			await refused(table.scanLights!({ besideRun: false }, ctx), "invalid", "runGoesOn");
+			await refused(table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx), "invalid", "runGoesOn");
 			assert.deepEqual(backend.posts, []);
-			await table.scanLights!({ besideRun: true }, ctx);
+			await table.scanLights!({ folders: LIGHTS, besideRun: true }, ctx);
 			assert.equal(backend.posts.length, 1);
+		});
+	});
+
+	it("asks first too while it isn't known whether a run goes on", async () => {
+		backend.instead.set("/api/runs", (_request, response) => response.writeHead(500).end());
+		const table = await k.thingIn(k.pi);
+		await k.holding(await personAt("Ann", "admin"), k.pi, table, async (ref, ctx) => {
+			await ready(ref, ctx);
+			await ref.setLights!({ input: "/made-up/lights" }, ctx);
+			await refused(ref.scanLights!({ folders: LIGHTS, besideRun: false }, ctx), "invalid", "runsUnknown");
+			assert.deepEqual(backend.posts, []);
+			await ref.scanLights!({ folders: LIGHTS, besideRun: true }, ctx);
+			assert.equal(backend.posts.length, 1);
+		});
+	});
+
+	it("isn't made of another folder than the one the person saw", async () => {
+		await atTable(async (table, ctx) => {
+			await table.setLights!({ input: "/made-up/other" }, ctx);
+			await refused(table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx), "invalid", "foldersChanged");
+			assert.deepEqual(backend.posts, []);
 		});
 	});
 
@@ -383,7 +408,7 @@ describe("a scan of the lights", () => {
 				],
 			);
 			await table.editParams!(hand("data.color_mode", "MONO"), ctx);
-			await table.scanLights!({ besideRun: false }, ctx);
+			await table.scanLights!({ folders: ["/made-up/ha", "/made-up/lights"], besideRun: false }, ctx);
 			assert.deepEqual(backend.posts.at(-1)?.body.input_dirs, ["/made-up/ha", "/made-up/lights"]);
 			backend.jobs.clear();
 			await until(table.scan!, ({ state }) => state === "lost", within("the loss", ctx));
@@ -393,7 +418,7 @@ describe("a scan of the lights", () => {
 	it("is given up when its state can't be read though the backend answers, and only then", async () => {
 		await atTable(async (table, ctx) => {
 			await table.setLights!({ input: "/made-up/lights" }, ctx);
-			await table.scanLights!({ besideRun: false }, ctx);
+			await table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx);
 			await backend.down();
 			await new Promise((done) => setTimeout(done, 9000));
 			assert.equal(table.scan!.value.state, "running", "a backend that is away says nothing about the scan");
@@ -401,7 +426,7 @@ describe("a scan of the lights", () => {
 			backend.instead.set("/api/jobs/job_1", (_request, response) => response.writeHead(500).end());
 			await until(table.scan!, ({ state }) => state === "lost", within("the end", ctx));
 			backend.instead.clear();
-			await table.scanLights!({ besideRun: false }, ctx);
+			await table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx);
 			await until(table.scan!, ({ state }) => state === "running", within("a new scan", ctx));
 		});
 	});
@@ -410,7 +435,7 @@ describe("a scan of the lights", () => {
 		await atTable(async (table, ctx) => {
 			await table.setLights!({ input: "/made-up/lights" }, ctx);
 			backend.instead.set("/api/scan", (_request, response) => response.destroy());
-			await table.scanLights!({ besideRun: false }, ctx);
+			await table.scanLights!({ folders: LIGHTS, besideRun: false }, ctx);
 			assert.equal(table.scan!.value.state, "unclear");
 			assert.equal(backend.asked.filter((request) => request === "POST /api/scan").length, 1);
 		});
@@ -430,7 +455,7 @@ describe("the machine behind the table", () => {
 			await table.editParams!(hand("registration.star_topk", "120"), ctx);
 			const { rev } = table.draft!.value;
 			await refused(table.browse!({ path: null, files: false }, ctx), "forbidden", "onlyPiAdmin");
-			await refused(table.scanLights!({ besideRun: true }, ctx), "forbidden", "onlyPiAdmin");
+			await refused(table.scanLights!({ folders: LIGHTS, besideRun: true }, ctx), "forbidden", "onlyPiAdmin");
 			await refused(table.review!(ctx), "forbidden", "onlyPiAdmin");
 			await refused(table.saveConfig!({ rev }, ctx), "forbidden", "onlyPiAdmin");
 			assert.deepEqual(backend.posts, []);

@@ -344,8 +344,11 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		// The four below reach the machine itself. The server lets an Admin of the Pi through, nobody else.
 		/** The folders the backend may read, `path` null for the topmost ones. */
 		browse: method(obj({ path: union([FolderPath, nul()]), files: bool() }), Listing),
-		/** Scans the lights' folders. Refused while a run goes on, unless `besideRun`. */
-		scanLights: method(obj({ besideRun: bool() })),
+		/**
+		 * Scans the lights' folders: `folders` as the caller sees them, refused when they have changed since. Refused
+		 * while a run goes on or nobody knows whether one does, unless `besideRun`.
+		 */
+		scanLights: method(obj({ folders: arr(FolderPath, { max: 40 }), besideRun: bool() })),
 		/** Has the backend check the draft, and says what a save would change. */
 		review: method(undefined, Review),
 		/** Saves the draft as `review` saw it (`rev`) as the backend's config. */

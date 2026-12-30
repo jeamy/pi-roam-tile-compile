@@ -40,7 +40,7 @@ export type Doing = {
 		id: string,
 		fields: { readonly name?: string; readonly folder?: string; readonly pattern?: string } | null,
 	) => Promise<Outcome<null>>;
-	readonly scan: (besideRun: boolean) => Promise<Outcome<null>>;
+	readonly scan: (folders: readonly string[], besideRun: boolean) => Promise<Outcome<null>>;
 	readonly browse: (path: string | null, files: boolean) => Promise<Outcome<Listing>>;
 	readonly review: () => Promise<Outcome<Review>>;
 	readonly save: (rev: number) => Promise<Outcome<Saved>>;
@@ -53,10 +53,12 @@ export type Desk = {
 	readonly scan: Scan;
 	/** The scan's result while it is of the folders chosen now. */
 	readonly found: ScanResult | null;
+	/** The folders a scan would be of. */
+	readonly folders: readonly string[];
 	readonly params: readonly Param[];
 	readonly byPath: ReadonlyMap<string, Param>;
 	readonly help: Readonly<Record<string, HelpText>>;
-	readonly runGoesOn: boolean;
+	readonly runs: "none" | "running" | "unknown";
 	/** Undefined for a reader. */
 	readonly doing: Doing | undefined;
 	/** Whether the reader may reach the machine: an Admin of the Pi. The server decides it again. */
@@ -87,10 +89,10 @@ export function useDeskOf(props: {
 	readonly address: string;
 	readonly read: Reading | undefined;
 	readonly arrange: Arranger | undefined;
-	readonly runGoesOn: boolean;
+	readonly runs: "none" | "running" | "unknown";
 	readonly open: (path?: string) => void;
 }): Desk {
-	const { config, draft, lights, scan, address, read, arrange, runGoesOn, open } = props;
+	const { config, draft, lights, scan, address, read, arrange, runs, open } = props;
 	const t = useWords();
 	const params = useParams(read, config.stamp);
 	const help = useHelp(read, t("language") === "de" ? "de" : "en", address);
@@ -113,10 +115,10 @@ export function useDeskOf(props: {
 						return before === after ? [] : [{ key: param.path, before, after }];
 					});
 		return {
-			...{ config, draft, lights, scan, found, params, byPath, help, runGoesOn, doing, machine },
+			...{ config, draft, lights, scan, found, folders, params, byPath, help, runs, doing, machine },
 			...{ valueAt, savedOf, deviations, open },
 		};
-	}, [config, draft, lights, scan, params, byPath, help, runGoesOn, doing, machine, open]);
+	}, [config, draft, lights, scan, params, byPath, help, runs, doing, machine, open]);
 }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((one) => b.includes(one));
@@ -184,7 +186,7 @@ function useDoing(arrange: Arranger | undefined): Doing | undefined {
 				run((ctx) =>
 					fields === null ? arrange.removeFilter({ id }, ctx) : arrange.setFilter({ id, ...fields }, ctx),
 				),
-			scan: (besideRun) => run((ctx) => arrange.scanLights({ besideRun }, ctx)),
+			scan: (folders, besideRun) => run((ctx) => arrange.scanLights({ folders: [...folders], besideRun }, ctx)),
 			browse: (path, files) => run((ctx) => arrange.browse({ path, files }, ctx)),
 			review: () => run((ctx) => arrange.review(ctx)),
 			save: (rev) => run((ctx) => arrange.saveConfig({ rev }, ctx)),
