@@ -1,6 +1,7 @@
 // What a run measured, condensed: its files hold up to some MiB of numbers per frame, a page gets a few hundred.
 
 import type { Candidate, Measures, RunRef, Series } from "../contract.ts";
+import { isAway } from "./failure.ts";
 import { type RunFile, readJsonFile } from "./http.ts";
 import { pccOf } from "./log.ts";
 import { type Fields, fieldsAt, listOf, numberOf, positiveOf, textOf } from "./parse.ts";
@@ -18,7 +19,10 @@ type FileName = keyof typeof FILES;
 /** How many points a course has at most. */
 const POINTS = 130;
 
-/** Reads what `run` measured. A file that is missing or can't be read leaves its values out and is named. */
+/**
+ * Reads what `run` measured. A file that is missing or can't be read leaves its values out and is named; a backend that
+ * is away rejects.
+ */
 export async function readMeasures(
 	address: string,
 	run: RunRef,
@@ -40,7 +44,8 @@ export async function readMeasures(
 		try {
 			read[name] = await readJsonFile(address, run, path, signal);
 		} catch (error) {
-			if (signal.aborted) throw error;
+			// A backend that is away says nothing about the file: the whole read is tried again.
+			if (signal.aborted || isAway(error)) throw error;
 			unreadable.push(shown);
 		}
 	}

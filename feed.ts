@@ -3,8 +3,8 @@
 // Everything comes from the backend again after a restart: the feed keeps nothing.
 
 import { configChanges } from "./backend/config-changes.ts";
-import { problemOf } from "./backend/failure.ts";
-import { type RunFile, readConfig, readFiles, readLog, readPicture, readRuns } from "./backend/http.ts";
+import { isAway, problemOf } from "./backend/failure.ts";
+import { readConfig, readFiles, readLog, readPicture, readRuns } from "./backend/http.ts";
 import { logLines } from "./backend/log.ts";
 import { readMeasures } from "./backend/measures.ts";
 import { type Picture, pictureOf } from "./backend/picture.ts";
@@ -13,6 +13,7 @@ import {
 	type Choice,
 	type Compared,
 	type Comparison,
+	type ConfigChange,
 	type Connection,
 	type Measures,
 	type Monitor,
@@ -74,7 +75,8 @@ export class Feed {
 	#life: AbortController | undefined;
 	#wake: () => void = () => {};
 	#watch: Watch | undefined;
-	#comparing: { readonly key: string; readonly over: AbortController } | undefined;
+	/** The comparison read last: `whole` once nothing of it is missing because the backend was away. */
+	#comparing: { readonly key: string; readonly over: AbortController; whole: boolean; reading: boolean } | undefined;
 	#seenAt = "";
 
 	constructor(tell: (part: Partial<Told>) => void, pace: Pace = PACE) {
@@ -207,28 +209,28 @@ export class Feed {
 			.sort((a, b) => a.modified.localeCompare(b.modified));
 		// A run that goes on is read when it is chosen and once it ends, not at each of its steps.
 		const key = JSON.stringify(chosen.map((run) => [run.id, run.dir, run.status === "running" ? "" : run.modified]));
-		if (key === (this.#comparing?.key ?? "[]")) return;
-		this.#comparing?.over.abort();
-		this.#comparing = { key, over: new AbortController() };
+		const before = this.#comparing;
+		if (key === (before?.key ?? "[]") && (before === undefined || before.whole || before.reading)) return;
+		before?.over.abort();
+		const comparing = { key, over: new AbortController(), whole: false, reading: true };
+		this.#comparing = comparing;
 		if (chosen.length === 0) {
+			comparing.whole = true;
 			this.#tell({ comparison: NO_COMPARISON });
 			return;
 		}
-		const { signal } = this.#comparing.over;
 		const address = this.#address;
-		const reading = chosen.map((run): Compared => ({ run, problem: "none", seconds: null, measures: null }));
-		this.#tell({ comparison: { state: "reading", runs: reading, changes: null } });
-		void (async () => {
-			const runs: Compared[] = [];
-			for (const run of chosen) runs.push(await readCompared(address, run, signal));
-			const changes = chosen.length === 2 ? await readChanges(address, chosen[0]!, chosen[1]!, signal) : null;
-			if (signal.aborted) return;
-			this.#tell({ comparison: { state: "ready", runs, changes } });
-			// What didn't come is read again with the next list.
-			if (runs.some(({ problem }) => problem === "unreachable" || problem === "timeout")) {
-				this.#comparing = { key: "", over: new AbortController() };
-			}
-		})();
+		// What a second try reads replaces the first one's when it is there.
+		if (key !== before?.key) {
+			const reading = chosen.map((run): Compared => ({ run, problem: "none", seconds: null, measures: null }));
+			this.#tell({ comparison: { state: "reading", runs: reading, changes: null } });
+		}
+		void readComparison(address, chosen, comparing.over.signal).then(({ comparison, whole }) => {
+			if (comparing.over.signal.aborted) return;
+			comparing.reading = false;
+			comparing.whole = whole;
+			this.#tell({ comparison });
+		});
 	}
 }
 
@@ -272,12 +274,18 @@ class Watch {
 		this.#life.abort();
 	}
 
+	/** Reads and follows again now what failed or may be old. */
 	retry(): void {
 		this.#wake();
+		if (this.#monitor.phases.length === 0) return; // its first status asks for both
+		this.#readLog.ask();
+		this.#readResults.ask();
 	}
 
 	/** The list's newest word on the run: one that was over and changed since is followed again (someone resumed it). */
 	listed(run: Run): void {
+		this.#readLog.askOwed();
+		this.#readResults.askOwed();
 		const changed = run.modified !== this.run.modified || run.status !== this.run.status;
 		this.run = run;
 		if (changed) this.#set({ run });
@@ -370,7 +378,10 @@ class Watch {
 		if (picture?.key !== this.#picture?.shown.key) this.#picture = picture === null ? undefined : { shown: picture };
 		this.#set({ picture });
 		// The log holds the colour calibration's figures: read it now rather than show an older one's.
-		const events = await readLog(this.#address, this.run, signal).catch(() => this.#log.events);
+		const events = await readLog(this.#address, this.run, signal).catch((error) => {
+			if (isAway(error)) throw error;
+			return this.#log.events;
+		});
 		const measures = await readMeasures(this.#address, this.run, files, events, signal);
 		if (!signal.aborted) this.#tell({ measures });
 	}
@@ -380,18 +391,26 @@ class Watch {
 const finished = (phases: readonly Phase[]): string =>
 	JSON.stringify(phases.filter(({ status }) => status !== "pending" && status !== "running"));
 
-/** Runs `read` when asked, one at a time and at most every `ms`: asks meanwhile become one more. */
+/**
+ * Runs `read` when asked, one at a time and at most every `ms`: asks meanwhile become one more. A read that failed a few
+ * times in a row is owed: `askOwed` tries it again.
+ */
 class Latest {
 	readonly #read: () => Promise<void>;
 	readonly #ms: number;
 	readonly #signal: AbortSignal;
 	#running = false;
 	#asked = false;
+	#owed = false;
 
 	constructor(read: () => Promise<void>, ms: number, signal: AbortSignal) {
 		this.#read = read;
 		this.#ms = ms;
 		this.#signal = signal;
+	}
+
+	askOwed(): void {
+		if (this.#owed) this.ask();
 	}
 
 	ask(): void {
@@ -407,35 +426,49 @@ class Latest {
 			try {
 				await this.#read();
 				failures = 0;
+				this.#owed = false;
 			} catch {
-				// A few more tries; after that the next change of the run asks again.
+				this.#owed = true;
 				if (++failures <= 3) this.#asked = true;
 			}
-			await sleep(this.#ms * 2 ** failures, this.#signal);
+			await sleep(this.#ms * 2 ** Math.min(failures, 3), this.#signal);
 		}
 		this.#running = false;
 	}
 }
 
-/** The two configs' differences, null when one of them can't be read. */
-async function readChanges(address: string, before: RunRef, after: RunRef, signal: AbortSignal) {
-	try {
-		return configChanges(await readConfig(address, before, signal), await readConfig(address, after, signal)) ?? null;
-	} catch {
-		return null;
+/** Two runs side by side, or one that waits for a second; `whole` unless something is missing because the backend was away. */
+async function readComparison(address: string, chosen: readonly Run[], signal: AbortSignal) {
+	let whole = true;
+	const runs: Compared[] = [];
+	for (const run of chosen) {
+		try {
+			runs.push(await readCompared(address, run, signal));
+		} catch (error) {
+			if (isAway(error)) whole = false;
+			runs.push({ run, problem: problemOf(error), seconds: null, measures: null });
+		}
 	}
+	const [before, after] = chosen;
+	let changes: ConfigChange[] | null = null;
+	if (before !== undefined && after !== undefined) {
+		try {
+			const configs = [await readConfig(address, before, signal), await readConfig(address, after, signal)] as const;
+			changes = configChanges(...configs) ?? null;
+		} catch (error) {
+			if (isAway(error)) whole = false;
+		}
+	}
+	const comparison: Comparison = { state: "ready", runs, changes };
+	return { comparison, whole };
 }
 
 async function readCompared(address: string, run: Run, signal: AbortSignal): Promise<Compared> {
-	try {
-		const { phases } = await readStatus(address, run, signal);
-		const files: RunFile[] = await readFiles(address, run, signal);
-		const log = await readLog(address, run, signal);
-		const measures = await readMeasures(address, run, files, log, signal);
-		return { run, problem: "none", seconds: secondsOf(phases), measures };
-	} catch (error) {
-		return { run, problem: problemOf(error), seconds: null, measures: null };
-	}
+	const { phases } = await readStatus(address, run, signal);
+	const files = await readFiles(address, run, signal);
+	const log = await readLog(address, run, signal);
+	const measures = await readMeasures(address, run, files, log, signal);
+	return { run, problem: "none", seconds: secondsOf(phases), measures };
 }
 
 const delayOf = ({ retryMs }: Pace, failures: number): number => retryMs[Math.min(failures, retryMs.length - 1)]!;

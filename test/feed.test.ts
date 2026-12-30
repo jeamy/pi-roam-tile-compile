@@ -16,13 +16,13 @@ afterEach(async () => {
 type Followed = { readonly feed: Feed; readonly now: () => Told; until(is: (told: Told) => unknown): Promise<Told> };
 
 /** A feed on `backend` and what it told last; `until` waits for a state, the test's timeout being its limit. */
-function follow(backend: FakeBackend, choice: Choice = { watched: null, compared: [] }): Followed {
+function follow(backend: FakeBackend, choice: Choice = { watched: null, compared: [] }, pace: Pace = PACE): Followed {
 	let told: Told = NOTHING;
 	const waiting = new Set<() => void>();
 	const feed = new Feed((part) => {
 		told = { ...told, ...part };
 		for (const look of [...waiting]) look();
-	}, PACE);
+	}, pace);
 	closing.push(() => feed.stop());
 	feed.setChoice(choice);
 	feed.setAddress(backend.address);
@@ -228,6 +228,67 @@ describe("a backend that isn't there", () => {
 		const { connection } = await until(({ connection }) => connection.state === "offline");
 		assert.deepEqual([connection.problem, connection.seenAt], ["unreachable", ""]);
 	});
+});
+
+describe("a backend that breaks off while it is read", () => {
+	/** Cuts each connection that asks for one of `ends`, and waits until each was asked for `times`. */
+	async function cut(backend: FakeBackend, ends: readonly string[], times: number, start: () => void) {
+		const asked = new Map(ends.map((end) => [end, 0]));
+		for (const end of ends) {
+			backend.instead.set(end, (_request, response) => {
+				asked.set(end, asked.get(end)! + 1);
+				return response.destroy();
+			});
+		}
+		start();
+		await settled(() => [...asked.values()].some((count) => count >= times));
+	}
+
+	for (const end of ["/logs", "/artifacts", "/artifacts/view"]) {
+		it(`reads a finished run's log, picture and measures once ${end} answers again`, async () => {
+			const backend = await backendWith(finishedRun("night-1"));
+			let followed: Followed | undefined;
+			// More often than one read is tried in a row.
+			await cut(backend, [end], 6, () => {
+				followed = follow(backend);
+			});
+			const { now, until } = followed!;
+			assert.deepEqual(now().measures?.unreadable ?? [], [], "away is not unreadable");
+			backend.instead.clear();
+			const { monitor, measures } = await until(({ monitor, measures }) => monitor?.log.length && measures);
+			assert.notEqual(monitor?.picture, null);
+			assert.deepEqual([measures?.unreadable, measures?.starWidth, measures?.pccStars], [[], 2.75, 12]);
+		});
+	}
+
+	it("reads them at once when someone asks again", async () => {
+		const backend = await backendWith(finishedRun("night-1"));
+		let followed: Followed | undefined;
+		await cut(backend, ["/logs"], 5, () => {
+			followed = follow(backend, undefined, { ...PACE, listMs: 60_000 });
+		});
+		backend.instead.clear();
+		// Whatever was still being tried has given up by now or read it; asked, it is read in any case.
+		followed!.feed.retry();
+		await followed!.until(({ monitor, measures }) => monitor?.log.length && measures);
+	});
+
+	for (const end of ["/logs", "/artifacts/view", "/config"]) {
+		it(`reads a comparison again that ${end} broke off`, async () => {
+			const runs = [finishedRun("night-2", { day: 7 }), finishedRun("night-1")];
+			const backend = await backendWith(...runs);
+			let followed: Followed | undefined;
+			await cut(backend, [end], 2, () => {
+				followed = follow(backend, { watched: null, compared: runs.map(refOf) });
+			});
+			await followed!.until(({ comparison }) => comparison.state === "ready");
+			backend.instead.clear();
+			const { comparison } = await followed!.until(
+				({ comparison }) => comparison.runs[1]?.measures && comparison.runs[0]?.measures && comparison.changes,
+			);
+			assert.equal(comparison.runs[0]?.measures?.starWidth, 2.75);
+		});
+	}
 });
 
 describe("an answer that can't be used", () => {
