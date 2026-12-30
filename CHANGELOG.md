@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0]
 
 - The tile Log: errors and warnings by kind, the run's course, a search, and each event as it was written. It takes the
   place of the log in the run monitor.
