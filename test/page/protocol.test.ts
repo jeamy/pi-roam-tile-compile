@@ -165,6 +165,7 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 			await says(place, "stop request to the backend, exit code not available (job no longer");
 		}
 		await says("[data-run=night-1] [data-tone]", "stopped");
+		await says("[data-tile=statistics] [data-partial]", "Run stopped.");
 		assert.equal(await count("[data-tone=going]"), 0);
 		await shot("restarted");
 	});

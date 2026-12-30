@@ -1,6 +1,6 @@
 // Why the listed runs ended without a result: each is looked up once and again when it changed. The run the table shows
 // is followed by its own watch, which tells its ending here.
-import { EventLog } from "./backend/event-log.ts";
+import type { EventLog } from "./backend/event-log.ts";
 import { isAway } from "./backend/failure.ts";
 import type { AskedNow, Records } from "./backend/records.ts";
 import { isOver, type RunStatus, readStatus } from "./backend/socket.ts";
@@ -14,6 +14,8 @@ type Heard = {
 	readonly told: (endings: Ending[]) => void;
 	/** The list calls a run running that is over: its log has no end. */
 	readonly over: (run: Run, status: string) => void;
+	/** The run's log, the one read already if there is one. */
+	readonly logOf: (run: RunRef) => EventLog;
 };
 
 export class Endings {
@@ -97,7 +99,7 @@ export class Endings {
 		const word = status?.status ?? run.status;
 		if (!isOver(word)) return this.set(run, null);
 		if (word === "unknown" && !this.#stays(run)) return;
-		const log = new EventLog(this.#address, run);
+		const log = this.#heard.logOf(run);
 		const read = await log.read(signal).then(
 			() => log,
 			(error) => {

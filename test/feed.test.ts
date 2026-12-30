@@ -701,6 +701,21 @@ it("reads the whole log of a run once, for its log, its measures, the comparison
 	assert.deepEqual([whole("night-2"), whole("night-1")], [1, 1]);
 });
 
+it("doesn't read a run's whole log again to tell why it ended once another one is shown", async () => {
+	const stopped = runningRun("night-2");
+	Object.assign(stopped, { status: "cancelled", current: null });
+	const backend = await backendWith(stopped, finishedRun("night-1"));
+	const { feed, until } = follow(backend);
+	await until(({ protocol, endings }) => protocol && endings.length === 1);
+	const [, { id, dir }] = backend.runs as [unknown, FakeRun];
+	feed.setChoice({ watched: { id, dir }, compared: [] });
+	const lists = () => backend.asked.filter((request) => request === "GET /api/runs").length;
+	const before = lists();
+	await settled(() => lists() >= before + 5);
+	const path = `/b64_${Buffer.from("night-2").toString("base64url")}/logs`;
+	assert.equal(backend.asked.filter((asked) => asked.includes(path) && asked.includes("tail=20000")).length, 1);
+});
+
 it("tells whether the measures were read after the run's end: those it had before aren't its evaluation", async () => {
 	const run = runningRun("night-2");
 	const backend = await backendWith(run);

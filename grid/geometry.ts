@@ -18,11 +18,11 @@ export const TILE_WIDTH: Readonly<Record<TileName, number>> = {
 export const TILE_ROOM: Readonly<Record<TileName, number>> = {
 	lights: 400,
 	calibration: 400,
-	parameters: 560,
-	monitor: 580,
+	parameters: 640,
+	monitor: 620,
 	protocol: 380,
 	runs: 520,
-	statistics: 330,
+	statistics: 360,
 };
 
 const at = (x: number, y: number): Place => ({ x, y, folded: false });

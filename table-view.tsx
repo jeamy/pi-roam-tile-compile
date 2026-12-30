@@ -65,6 +65,8 @@ export function TableScreen({ held, route }: Props) {
 		setPart(at);
 		go("statistics");
 	};
+	// The run as its ending proves it, so that every tile has the same word for it.
+	const known = monitor && { ...monitor, status: statusWith(monitor.status, protocol?.ending) };
 	const openParameters = useCallback(
 		(path?: string) => {
 			setStart(path);
@@ -160,8 +162,7 @@ export function TableScreen({ held, route }: Props) {
 		},
 		monitor: {
 			title: t("monitor"),
-			status:
-				monitor === null ? "" : runWord(t, { ...monitor, status: statusWith(monitor.status, protocol?.ending) }),
+			status: known === null ? "" : runWord(t, known),
 			glance:
 				monitor === null ? (
 					nothingWords
@@ -222,13 +223,13 @@ export function TableScreen({ held, route }: Props) {
 			status: isEvaluated(monitor, measures) ? t("evaluated") : "",
 			glance: measures === null ? t("noMeasures") : <Glance measures={measures} />,
 			body:
-				measures === null || monitor === null ? (
+				measures === null || known === null ? (
 					<NoMeasures />
 				) : (
 					<StatisticsTile
 						against={against}
 						measures={measures}
-						monitor={monitor}
+						monitor={known}
 						onOpen={() => openStatistics("summary")}
 					/>
 				),
@@ -275,7 +276,7 @@ export function TableScreen({ held, route }: Props) {
 				against={against}
 				comparison={comparison}
 				measures={measures}
-				monitor={monitor}
+				monitor={known}
 				onPart={setPart}
 				online={connection.state === "online"}
 				part={part}

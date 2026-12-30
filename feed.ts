@@ -152,6 +152,8 @@ export class Feed {
 		this.#endings = new Endings(address, this.#records, this.#pace.unknownMs, {
 			told: (endings) => this.#tell({ endings }),
 			over: (run, status) => this.#ended(run, status),
+			// Many runs are looked up once: their logs aren't kept.
+			logOf: (run) => this.#logs.get(keyOf(run)) ?? new EventLog(address, run),
 		});
 		this.#life = new AbortController();
 		void this.#list(this.#life.signal);
