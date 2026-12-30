@@ -621,6 +621,41 @@ describe("the run it is held against", () => {
 		});
 	});
 
+	it("is read once though the running run doesn't tell its lights, whose folder alone is asked for again", async () => {
+		const run = runningRun("night-3");
+		const [start] = run.events.splice(0, 1);
+		const chosen = night("night-1", 5);
+		const backend = await backendWith(run, chosen);
+		const { until, feed } = follow(backend, { watched: null, compared: [refOf(chosen)] });
+		const { against } = await until(
+			({ against, comparison, measures }) => against.state === "ready" && comparison.state === "ready" && measures,
+		);
+		const id = Buffer.from("night-1").toString("base64url");
+		const reads = () => backend.asked.filter((request) => request.includes(id)).length;
+		const heads = () => backend.asked.filter((request) => request.includes("head=")).length;
+		const [read, asked] = [reads(), heads()];
+		await settled(() => heads() >= asked + 5);
+		assert.equal(reads(), read, "nothing of the other run is read again");
+		run.events.unshift(start!);
+		const later = await until(({ against }) => against.input === "/made-up/lights");
+		assert.equal(later.against.run, against.run, "its values stay");
+		// Without a choice the folder is what finds the other run.
+		feed.setChoice({ watched: null, compared: [] });
+		assert.equal(
+			(await until(({ against }) => against.rule === "sameInput" && against.run)).against.run?.run.id,
+			"night-1",
+		);
+	});
+
+	it("is found as soon as the running run tells its lights", async () => {
+		const run = runningRun("night-3");
+		const [start] = run.events.splice(0, 1);
+		const { until } = follow(await backendWith(run, night("night-1", 5)));
+		await until(({ against, measures }) => measures && against.state === "none");
+		run.events.unshift(start!);
+		assert.equal((await until(({ against }) => against.state === "ready")).against.run?.run.id, "night-1");
+	});
+
 	it("is looked for once, not at each read of the list", async () => {
 		const backend = await backendWith(night("night-2", 6), night("night-1", 5, "/made-up/elsewhere"));
 		const { until } = follow(backend);

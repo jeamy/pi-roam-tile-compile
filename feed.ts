@@ -98,8 +98,11 @@ export class Feed {
 	#watch: Watch | undefined;
 	readonly #comparing = new Keyed();
 	readonly #relating = new Keyed();
-	/** The folders of lights the runs were started with, `""` for one that doesn't tell. */
-	readonly #inputs = new Map<string, string>();
+	/** The folders of lights the runs were started with, `""` for one that doesn't tell; `sure` once it never will. */
+	readonly #inputs = new Map<string, { readonly input: string; readonly sure: boolean }>();
+	/** The run whose folder is asked for now. */
+	#asking = "";
+	#against: Against = NO_AGAINST;
 	#seenAt = "";
 
 	constructor(tell: (part: Partial<Told>) => void, pace: Pace = PACE) {
@@ -116,6 +119,8 @@ export class Feed {
 		this.#runs = [];
 		this.#over.clear();
 		this.#inputs.clear();
+		this.#asking = "";
+		this.#against = NO_AGAINST;
 		this.#listed = false;
 		this.#seenAt = "";
 		this.#tell(NOTHING);
@@ -268,43 +273,70 @@ export class Feed {
 	#relate(): void {
 		const shown = this.#watch?.run;
 		if (shown === undefined) {
-			if (this.#relating.stop()) this.#tell({ against: NO_AGAINST });
+			this.#relating.stop();
+			this.#tellAgainst(NO_AGAINST);
 			return;
 		}
+		const known = this.#inputs.get(keyOf(shown));
+		// Its folder alone is asked for again: what was read of the other run stays.
+		if (known?.sure !== true) void this.#askInput(shown);
+		const input = known?.input ?? "";
 		const ticked = this.#choice.compared.findLast((run) => !sameRun(run, shown));
 		const chosen = ticked && shownRun(this.#runs, { watched: ticked, compared: [] })!;
 		const rule = chosen === undefined ? "sameInput" : "chosen";
+		if (chosen === undefined && input === "") {
+			this.#relating.stop();
+			this.#tellAgainst({ ...NO_AGAINST, state: known === undefined ? "reading" : "none" });
+			return;
+		}
 		const candidates = chosen === undefined ? earlier(this.#runs, shown) : [chosen];
 		// A run that goes on changes all the time; what it is held against doesn't.
 		const at = candidates.map(({ id, dir, status, modified }) => [id, dir, status === "running" ? "" : modified]);
-		const key = JSON.stringify([shown.id, shown.dir, rule, at]);
+		const key = JSON.stringify([shown.id, shown.dir, chosen === undefined ? input : null, at]);
 		const due = this.#relating.due(key);
+		if (due === "new") this.#tellAgainst({ state: "reading", rule, input, run: null });
+		else if (this.#against.input !== input) this.#tellAgainst({ ...this.#against, input });
 		if (due === "no") return;
-		if (due === "new") this.#tell({ against: { ...NO_AGAINST, state: "reading", rule } });
 		const address = this.#address;
 		this.#relating.read(key, async (signal) => {
 			let whole = true;
-			let input = "";
 			let found = chosen;
 			let run: Compared | null = null;
 			try {
-				input = await this.#input(address, shown, signal);
-				// A run that just began tells its lights a little later.
-				if (input === "" && !isOver(shown.status)) whole = false;
 				found ??= await this.#sameInput(address, candidates, input, signal);
 				if (found !== undefined) run = await readCompared(address, found, this.#pace.logMs, signal);
 			} catch (error) {
 				if (isAway(error)) whole = false;
 				if (found !== undefined) run = { run: found, problem: problemOf(error), seconds: null, measures: null };
 			}
-			const against: Against = { state: run === null ? "none" : "ready", rule, input, run };
-			return { whole, tell: () => this.#tell({ against }) };
+			const state = run === null ? "none" : "ready";
+			// The folder may have come meanwhile.
+			return { whole, tell: () => this.#tellAgainst({ state, rule, input: this.#against.input, run }) };
 		});
+	}
+
+	#tellAgainst(against: Against): void {
+		if (JSON.stringify(against) === JSON.stringify(this.#against)) return;
+		this.#against = against;
+		this.#tell({ against });
+	}
+
+	/** Asks for the shown run's folder of lights, and looks for the other run anew once there is an answer. */
+	async #askInput(shown: Run): Promise<void> {
+		const key = keyOf(shown);
+		const signal = this.#life?.signal;
+		if (this.#asking === key || signal === undefined) return;
+		this.#asking = key;
+		const before = this.#inputs.get(key);
+		// Away, it is asked again with the next list.
+		const input = await this.#input(this.#address, shown, signal).catch(() => undefined);
+		if (signal.aborted) return;
+		if (this.#asking === key) this.#asking = "";
+		if (input !== undefined && input !== before?.input) this.#relate();
 	}
 
 	/** The first of `candidates` over the lights in `input`; rejects when the backend went away before one was found. */
 	async #sameInput(address: string, candidates: readonly Run[], input: string, signal: AbortSignal) {
-		if (input === "") return undefined;
 		for (const run of candidates) {
 			if ((await this.#input(address, run, signal)) === input) return run;
 		}
@@ -313,15 +345,14 @@ export class Feed {
 
 	/** The folder of lights `run` was started with; rejects when the backend is away, which says nothing of the run. */
 	async #input(address: string, run: Run, signal: AbortSignal): Promise<string> {
-		const key = keyOf(run);
-		const known = this.#inputs.get(key);
-		if (known !== undefined) return known;
+		const known = this.#inputs.get(keyOf(run));
+		if (known?.sure === true) return known.input;
 		const input = await readLogHead(address, run, signal).then(inputOf, (error) => {
 			if (isAway(error)) throw error;
 			return "";
 		});
 		// A run that just began may not have written its start yet.
-		if (input !== "" || isOver(run.status)) this.#inputs.set(key, input);
+		if (!signal.aborted) this.#inputs.set(keyOf(run), { input, sure: input !== "" || isOver(run.status) });
 		return input;
 	}
 }
