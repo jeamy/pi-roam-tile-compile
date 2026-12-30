@@ -63,7 +63,6 @@
 
 /* Phases */
 .phases,
-.log,
 .runs,
 .times {
 	margin: 0;
@@ -227,37 +226,6 @@
 
 .picture:not([data-shown]) img {
 	block-size: 0;
-}
-
-.log {
-	max-block-size: 24rem;
-	overflow: auto;
-	font: var(--semantic-typography-code-secondary);
-	overflow-wrap: anywhere;
-}
-
-.log time {
-	color: var(--semantic-color-text-secondary);
-}
-
-.log li[data-kind="warning"] {
-	color: var(--semantic-color-text-warning);
-}
-
-.failure {
-	margin: 8px 0 0;
-	color: var(--semantic-color-text-negative);
-	overflow-wrap: anywhere;
-}
-
-.log li[data-kind="error"],
-.log li[data-tone="bad"] {
-	color: var(--semantic-color-text-negative);
-}
-
-.log li[data-kind="runEnd"] {
-	color: var(--semantic-color-text-primary);
-	font-weight: 600;
 }
 
 /* Runs */

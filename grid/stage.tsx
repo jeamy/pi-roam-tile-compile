@@ -26,6 +26,8 @@ export type Tile = {
 	/** What a folded tile still says. */
 	readonly glance: ReactNode;
 	readonly body: ReactNode;
+	/** Something in it asks to be looked at. */
+	readonly alert?: boolean;
 };
 
 /** What an Editor may do to the layout; undefined for a reader. */
@@ -275,7 +277,7 @@ function TileFrame(props: {
 }) {
 	const { name, tile, ports, spot, folded, arranging, onOpen, onPut, onSettle } = props;
 	const t = useWords();
-	const { title, status, glance, body } = tile;
+	const { title, status, glance, body, alert = false } = tile;
 	// Keys pressed on end in one save, when they are let go.
 	const keyed = useRef<Spot>(undefined);
 	const onKeyDown = (event: KeyboardEvent) => {
@@ -295,6 +297,7 @@ function TileFrame(props: {
 		<article
 			aria-label={title}
 			className={styles.tile}
+			data-alert={alert ? "" : undefined}
 			data-tile={name}
 			style={{ left: spot.x, top: spot.y, width: TILE_WIDTH[name] }}
 		>

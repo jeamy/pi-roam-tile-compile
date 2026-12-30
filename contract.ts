@@ -22,6 +22,7 @@ import {
 import { Param } from "./config/catalog.ts";
 import { messages } from "./messages.ts";
 import { tileCompilePlugin } from "./plugin.ts";
+import { Ending, Protocol } from "./protocol.ts";
 
 /** The table's one view. */
 export const TableView = tileCompilePlugin.view("table");
@@ -37,7 +38,7 @@ export type RunRef = Static<typeof RunRef>;
 export const Run = obj({ id: str(), dir: str(), name: str(), status: str(), modified: str() });
 export type Run = Static<typeof Run>;
 
-export const TileName = oneOf("lights", "calibration", "parameters", "monitor", "runs", "statistics");
+export const TileName = oneOf("lights", "calibration", "parameters", "monitor", "protocol", "runs", "statistics");
 export type TileName = Static<typeof TileName>;
 
 const Position = int({ min: -20_000, max: 20_000 });
@@ -49,6 +50,7 @@ export const Layout = obj({
 	calibration: Place,
 	parameters: Place,
 	monitor: Place,
+	protocol: Place,
 	runs: Place,
 	statistics: Place,
 });
@@ -84,16 +86,6 @@ export type Choice = Static<typeof Choice>;
 export const Phase = obj({ name: str(), status: str(), progress: num(), seconds: MaybeNumber });
 export type Phase = Static<typeof Phase>;
 
-/** A line of the run's log. `text`: the runner's own words, `""` when the kind says it all. */
-export const LogLine = obj({
-	at: str(),
-	kind: oneOf("start", "progress", "end", "warning", "error", "runStart", "runEnd", "other"),
-	phase: str(),
-	status: str(),
-	text: str(),
-});
-export type LogLine = Static<typeof LogLine>;
-
 /** The run the table shows. `state`: `reading` until its first status, `live` while followed, `ended`, or `failed`. */
 export const Monitor = obj({
 	run: Run,
@@ -105,7 +97,6 @@ export const Monitor = obj({
 	reason: str(),
 	progress: num(),
 	phases: arr(Phase),
-	log: arr(LogLine),
 	/** Why the log or the results could not be read, after some tries; `none` while all is well or still tried. */
 	unread: Problem,
 	/** The result picture: `key` changes with the file. */
@@ -286,8 +277,9 @@ export const Listing = obj({
 export type Listing = Static<typeof Listing>;
 
 export const TableKind = tileCompilePlugin.thing("table", {
-	// Version 2 added the lights, the draft and the tiles for them. What tables stored is migrated in `own.server.ts`.
-	version: 2,
+	// Version 2 added the lights, the draft and the tiles for them, version 3 the protocol in the place of the monitor's
+	// log. What tables stored is migrated in `own.server.ts`.
+	version: 3,
 	make: { atLeast: editor },
 	state: {
 		/** The address asked, `""` when the default one is unusable. */
@@ -299,6 +291,10 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		monitor: union([Monitor, nul()]),
 		measures: union([Measures, nul()]),
 		comparison: Comparison,
+		/** The shown run's errors, warnings and course. */
+		protocol: union([Protocol, nul()]),
+		/** How the listed runs ended that have no result, the shown one too. */
+		endings: arr(Ending),
 		config: Config,
 		draft: Draft,
 		lights: Lights,
@@ -357,6 +353,8 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		saveConfig: method(obj({ rev: int() }), Saved),
 		/** An address of the result picture for the caller's page. */
 		pictureUrl: method(obj({ key: str({ min: 1, max: 64 }) }), str()),
+		/** An event of the shown run's protocol as it was written, as JSON; `""` when it isn't there. */
+		rawEvent: method(obj({ run: RunRef, event: str({ min: 1, max: 100 }) }), str()),
 		/** Asks the backend again now. */
 		askAgain: method(),
 		move: method(obj({ tile: TileName, x: Position, y: Position })),
@@ -374,6 +372,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			label: messages.message("tickRead"),
 			gives: [
 				...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
+				...(["protocol", "endings", "rawEvent"] as const),
 				...(["config", "draft", "lights", "scan", "catalog", "help"] as const),
 				...(["pictureUrl", "askAgain"] as const),
 			],

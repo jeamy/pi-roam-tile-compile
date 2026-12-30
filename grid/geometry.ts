@@ -1,12 +1,15 @@
 // The canvas's geometry, without a page: where tiles start, where the wires between them run, and the camera.
 import type { Layout, Place, TileName } from "../contract.ts";
 
-export const TILE_NAMES: readonly TileName[] = ["lights", "calibration", "parameters", "monitor", "statistics", "runs"];
+export const TILE_NAMES: readonly TileName[] = [
+	...(["lights", "calibration", "parameters", "monitor", "protocol", "statistics", "runs"] as const),
+];
 export const TILE_WIDTH: Readonly<Record<TileName, number>> = {
 	lights: 350,
 	calibration: 350,
 	parameters: 400,
 	monitor: 390,
+	protocol: 430,
 	runs: 390,
 	statistics: 430,
 };
@@ -19,6 +22,7 @@ export const START_LAYOUT: Layout = {
 	monitor: at(990, 0),
 	runs: at(990, 640),
 	statistics: at(1500, 160),
+	protocol: at(1500, 640),
 };
 
 /** Where the first version put its tiles. */
@@ -33,11 +37,19 @@ const isPlace = (value: unknown): value is Place => {
 };
 
 /**
- * A layout stored by the first version with the tiles that came since. One nobody arranged gets the new start; in an
- * arranged one the old tiles stay where they are and the new ones stand to their left.
+ * A layout stored by version `from`, with the tiles that came since. Of the first version's, one nobody arranged gets
+ * the new start; in an arranged one the old tiles stay where they are and the new ones stand to their left. The
+ * protocol came with version 3 and gets a place that is free.
  */
-export function layoutOf(old: unknown): Layout {
+export function layoutOf(old: unknown, from = 1): Layout {
 	const stored = (typeof old === "object" && old !== null ? old : {}) as Readonly<Record<string, unknown>>;
+	if (from >= 2) {
+		// A place that isn't there or none at all: the start's.
+		const places = Object.fromEntries(
+			TILE_NAMES.flatMap((name) => (isPlace(stored[name]) ? [[name, stored[name]]] : [])),
+		);
+		return withProtocol({ ...START_LAYOUT, ...places });
+	}
 	const kept = Object.keys(FIRST_LAYOUT).filter((name) => isPlace(stored[name]));
 	const places = Object.fromEntries(kept.map((name) => [name, stored[name] as Place]));
 	const untouched = kept.every((name) => JSON.stringify(places[name]) === JSON.stringify(FIRST_LAYOUT[name]));
@@ -46,13 +58,69 @@ export function layoutOf(old: unknown): Layout {
 	const top = Math.min(...kept.map((name) => places[name]!.y));
 	const beside = ({ x, y }: Place): Place => at(snap(left - 990 + x), snap(top + y));
 	const { lights, calibration, parameters } = START_LAYOUT;
-	return {
+	return withProtocol({
 		...START_LAYOUT,
 		...places,
 		lights: beside(lights),
 		calibration: beside(calibration),
 		parameters: beside(parameters),
-	};
+	});
+}
+
+/** How high a tile is about, where nobody measured it. */
+const HEIGHTS: Readonly<Record<TileName, number>> = {
+	lights: 600,
+	calibration: 460,
+	parameters: 640,
+	monitor: 600,
+	protocol: 460,
+	runs: 520,
+	statistics: 460,
+};
+const FOLDED = 90;
+const GAP = 20;
+
+/** `layout` with its protocol moved to a place no other tile covers: near the run monitor, whose wire it takes. */
+function withProtocol(layout: Layout): Layout {
+	const boxes = TILE_NAMES.filter((name) => name !== "protocol").map((name): Box => {
+		const { x, y, folded } = layout[name];
+		return { x, y, width: TILE_WIDTH[name], height: folded ? FOLDED : HEIGHTS[name] };
+	});
+	const [width, height] = [TILE_WIDTH.protocol, HEIGHTS.protocol];
+	const isFree = ({ x, y }: Place) =>
+		[x, y, x + width, y + height].every((edge) => Math.abs(edge) <= 20_000) &&
+		boxes.every(
+			(box) =>
+				x >= box.x + box.width + GAP ||
+				x + width + GAP <= box.x ||
+				y >= box.y + box.height + GAP ||
+				y + height + GAP <= box.y,
+		);
+	const { monitor, statistics } = layout;
+	const right = monitor.x + TILE_WIDTH.monitor + 120;
+	const spots: Place[] = [
+		START_LAYOUT.protocol,
+		at(statistics.x, statistics.y + (statistics.folded ? FOLDED : HEIGHTS.statistics) + GAP),
+		at(right, monitor.y),
+		at(monitor.x, monitor.y + (monitor.folded ? FOLDED : HEIGHTS.monitor) + GAP),
+	];
+	// Then ever further from the monitor. Six tiles can't cover all of it.
+	for (let ring = 0; ring < 80; ring += 1) {
+		for (const [dx, dy] of [
+			[1, 0],
+			[1, 1],
+			[0, 1],
+			[-1, 1],
+			[-1, 0],
+			[-1, -1],
+			[0, -1],
+			[1, -1],
+		] as const) {
+			spots.push(at(monitor.x + dx * (ring + 1) * 500, monitor.y + dy * (ring + 1) * 500));
+		}
+	}
+	const { x, y } = spots.find(isFree) ?? START_LAYOUT.protocol;
+	return { ...layout, protocol: at(snap(x), snap(y)) };
 }
 
 /** The steps a tile moves in. */

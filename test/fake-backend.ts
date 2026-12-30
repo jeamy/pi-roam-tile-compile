@@ -16,7 +16,8 @@ export type FakeRun = {
 	current: string | null;
 	/** Why it failed, as the status tells it. */
 	error?: string;
-	events: object[];
+	/** The log; a text is a line as it is. */
+	events: (object | string)[];
 	files: Record<string, unknown>;
 	config: string;
 };
@@ -135,7 +136,9 @@ export function runningRun(id: string): FakeRun {
 /** Adds the phase STACKING, which the pipeline's list doesn't have, after MULTIBAND: the backend lists it last. */
 export function withStacking(run: FakeRun): FakeRun {
 	run.phases.push({ phase: "STACKING", status: "ok", pct: 1, duration_s: 2 });
-	const next = run.events.findIndex((event) => "phase_name" in event && event.phase_name === "ASTROMETRY");
+	const next = run.events.findIndex(
+		(event) => typeof event === "object" && "phase_name" in event && event.phase_name === "ASTROMETRY",
+	);
 	run.events.splice(
 		next,
 		0,
@@ -154,7 +157,16 @@ const PNG = Buffer.from(
 export const USUAL = Symbol("usual");
 type Answer = (request: IncomingMessage, response: ServerResponse) => unknown;
 
-export type FakeJob = { type: string; state: string; data: object; error?: string };
+export type FakeJob = {
+	type: string;
+	state: string;
+	data: object;
+	error?: string;
+	run_id?: string;
+	exit_code?: number | null;
+	started_at?: string;
+	ended_at?: string;
+};
 
 export class FakeBackend {
 	/** The config file's text, and what is made of a save: carried out, refused, or carried out without an answer. */
@@ -170,6 +182,8 @@ export class FakeBackend {
 		path_issues: [],
 	};
 	readonly jobs = new Map<string, FakeJob>();
+	/** What was asked of it, the first with the number 1. */
+	readonly uiEvents: { event: string; ts: string; run_id?: string; job_id?: string; payload: object }[] = [];
 	/** Every POST with its body. */
 	readonly posts: { path: string; body: Record<string, unknown> }[] = [];
 	folders: Record<string, { name: string; type: "dir" | "file" }[]> = {
@@ -263,6 +277,18 @@ export class FakeBackend {
 			const listed = shown.map(({ name, type }) => ({ name, type, path: `${path}/${name}` }));
 			return { value: { path, parent, parent_allowed: path !== "/made-up", items: listed } };
 		}
+		if (pathname === "/api/app/ui-events") {
+			const [after, limit] = ["after_seq", "limit"].map((name) => Number(searchParams.get(name))) as [
+				number,
+				number,
+			];
+			const items = this.uiEvents.map((event, at) => ({ seq: at + 1, source: "made up", ...event }));
+			return { value: { items: items.slice(after, after + limit), latest_seq: items.length } };
+		}
+		if (pathname === "/api/jobs") {
+			const items = [...this.jobs].map(([id, job]) => ({ job_id: id, ...job })).reverse();
+			return { value: { items: items.slice(0, Number(searchParams.get("limit"))) } };
+		}
 		const job = /^\/api\/jobs\/(.+)$/.exec(pathname)?.[1];
 		if (job === undefined) return undefined;
 		const found = this.jobs.get(job);
@@ -353,7 +379,10 @@ export class FakeBackend {
 		const run = this.#runOf(request.url!);
 		if (run === undefined) return json({ error: "no such run" }, 404);
 		const path = url.searchParams.get("path") ?? "";
-		if (url.pathname.endsWith("/logs")) return json({ lines: run.events.map((event) => JSON.stringify(event)) });
+		if (url.pathname.endsWith("/logs")) {
+			const lines = run.events.map((event) => (typeof event === "string" ? event : JSON.stringify(event)));
+			return json({ lines: lines.slice(-Number(url.searchParams.get("tail"))) });
+		}
 		if (url.pathname.endsWith("/artifacts")) {
 			return json({ items: Object.keys(run.files).map((name) => ({ path: name, size: 10 })) });
 		}

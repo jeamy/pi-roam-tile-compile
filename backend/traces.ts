@@ -12,6 +12,8 @@ const JOBS: Limits = { ms: 30_000, bytes: 24 * MIB };
 const EVENTS: Limits = { ms: 20_000, bytes: 16 * MIB };
 /** The jobs looked through when no event names the run's one: its newest. */
 const JOBS_LISTED = 20;
+/** For how long the list of jobs is good: several runs are looked up one after the other. */
+const JOBS_MS = 5000;
 /** The backend keeps this many events. */
 const EVENTS_KEPT = 5000;
 
@@ -155,6 +157,7 @@ export class Traces {
 	#asked: Asked[] = [];
 	#seq = 0;
 	#reading: Promise<readonly Asked[]> | undefined;
+	#jobs: { readonly at: number; readonly items: readonly unknown[] } | undefined;
 
 	constructor(address: string) {
 		this.#address = address;
@@ -202,10 +205,7 @@ export class Traces {
 	async job(run: RunRef, { began }: RunTrace, signal: AbortSignal): Promise<FoundJob> {
 		try {
 			const last = began.findLast(({ job }) => job !== "");
-			if (last === undefined) {
-				const listed = fieldsAt(await json(this.#address, `/api/jobs?limit=${JOBS_LISTED}`, JOBS, signal));
-				return jobAmong(listOf(listed.items), run);
-			}
+			if (last === undefined) return jobAmong(await this.#listed(signal), run);
 			const answer = await this.#job(last.job, signal);
 			if (answer === undefined) return "none";
 			const child = queuedJob(answer, run);
@@ -218,6 +218,14 @@ export class Traces {
 			if (isAway(error) || signal.aborted) throw error;
 			return "unread";
 		}
+	}
+
+	async #listed(signal: AbortSignal): Promise<readonly unknown[]> {
+		if (this.#jobs === undefined || Date.now() - this.#jobs.at > JOBS_MS) {
+			const answer = fieldsAt(await json(this.#address, `/api/jobs?limit=${JOBS_LISTED}`, JOBS, signal));
+			this.#jobs = { at: Date.now(), items: listOf(answer.items) };
+		}
+		return this.#jobs.items;
 	}
 
 	async #job(id: string, signal: AbortSignal): Promise<Fields | undefined> {

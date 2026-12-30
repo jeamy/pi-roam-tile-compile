@@ -3,12 +3,13 @@
 // Everything comes from the backend again after a restart: the feed keeps nothing.
 
 import { configChanges } from "./backend/config-changes.ts";
+import { EventLog } from "./backend/event-log.ts";
 import { isAway, problemOf } from "./backend/failure.ts";
 import { readConfig, readFiles, readLog, readPicture, readRuns } from "./backend/http.ts";
-import { logLines } from "./backend/log.ts";
 import { readMeasures } from "./backend/measures.ts";
 import { brokenOff } from "./backend/phases.ts";
 import { type Picture, pictureOf } from "./backend/picture.ts";
+import { Records } from "./backend/records.ts";
 import { followRun, isOver, type RunStatus, readStatus } from "./backend/socket.ts";
 import {
 	type Choice,
@@ -25,6 +26,8 @@ import {
 	sameRun,
 } from "./contract.ts";
 import { secondsOf } from "./durations.ts";
+import { Endings, keyOf } from "./endings.ts";
+import type { Ending, Protocol } from "./protocol.ts";
 import { sleep } from "./sleep.ts";
 
 /** What the feed tells, each part replaced whole when it changes. */
@@ -34,6 +37,10 @@ export type Told = {
 	readonly monitor: Monitor | null;
 	readonly measures: Measures | null;
 	readonly comparison: Comparison;
+	/** The shown run's errors, warnings and course. */
+	readonly protocol: Protocol | null;
+	/** How the runs ended that have no result. */
+	readonly endings: Ending[];
 };
 
 export const NO_COMPARISON: Comparison = { state: "none", runs: [], changes: null };
@@ -43,6 +50,8 @@ export const NOTHING: Told = {
 	monitor: null,
 	measures: null,
 	comparison: NO_COMPARISON,
+	protocol: null,
+	endings: [],
 };
 
 export type Pace = {
@@ -90,6 +99,8 @@ export class Feed {
 	#watch: Watch | undefined;
 	/** The comparison read last: `whole` once nothing of it is missing because the backend was away. */
 	#comparing: { readonly key: string; readonly over: AbortController; whole: boolean; reading: boolean } | undefined;
+	#records: Records | undefined;
+	#endings: Endings | undefined;
 	#seenAt = "";
 
 	constructor(tell: (part: Partial<Told>) => void, pace: Pace = PACE) {
@@ -112,6 +123,11 @@ export class Feed {
 			this.#tell({ connection: { state: "offline", problem: "badDefault", seenAt: "", nextAt: "" } });
 			return;
 		}
+		this.#records = new Records(address, ({ id }) => this.#listing.filter((run) => run.id === id).length <= 1);
+		this.#endings = new Endings(address, this.#records, this.#pace.unknownMs, {
+			told: (endings) => this.#tell({ endings }),
+			over: (run, status) => this.#ended(run, status),
+		});
 		this.#life = new AbortController();
 		void this.#list(this.#life.signal);
 	}
@@ -139,9 +155,16 @@ export class Feed {
 		return this.#watch?.picture(key);
 	}
 
+	/** An event of the shown run's log as it was written, `""` when it isn't there. */
+	async raw(run: RunRef, id: string): Promise<string> {
+		return this.#watch !== undefined && sameRun(this.#watch.run, run) ? this.#watch.raw(id) : "";
+	}
+
 	stop(): void {
 		this.#life?.abort();
 		this.#life = undefined;
+		this.#endings?.stop();
+		this.#endings = undefined;
 		this.#watch?.stop();
 		this.#watch = undefined;
 		this.#comparing?.over.abort();
@@ -167,6 +190,7 @@ export class Feed {
 				});
 				if (back) this.#watch?.retry();
 				this.#follow();
+				void this.#endings?.look(this.#runs, this.#watch?.run);
 			} catch (error) {
 				if (signal.aborted) return;
 				wait = delayOf(this.#pace, failures++);
@@ -211,12 +235,13 @@ export class Feed {
 		if (run === undefined) {
 			this.#watch?.stop();
 			this.#watch = undefined;
-			this.#tell({ monitor: null, measures: null });
+			this.#tell({ monitor: null, measures: null, protocol: null });
 		} else if (this.#watch === undefined || !sameRun(this.#watch.run, run)) {
 			this.#watch?.stop();
-			this.#watch = new Watch(this.#address, run, this.#tell, this.#pace, {
+			this.#watch = new Watch(this.#address, run, this.#tell, this.#pace, this.#records!, {
 				lost: () => this.#wake(),
 				ended: (run, status) => this.#ended(run, status),
+				ending: (run, ending) => this.#endings?.set(run, ending),
 			});
 		} else this.#watch.listed(run);
 		this.#compare();
@@ -254,10 +279,15 @@ export class Feed {
 	}
 }
 
-const keyOf = ({ id, dir }: RunRef): string => JSON.stringify([id, dir]);
+/** What a watch tells its feed: its connection broke off, its run is over, and why. */
+type WatchHeard = {
+	readonly lost: () => void;
+	readonly ended: (run: Run, status: string) => void;
+	readonly ending: (run: Run, ending: Ending | null) => void;
+};
 
-/** What a watch tells its feed: its connection broke off, or its run is over. */
-type WatchHeard = { readonly lost: () => void; readonly ended: (run: Run, status: string) => void };
+/** How often a stopped run's exit code is asked for while its process still ends. */
+const EXIT_TRIES = 20;
 
 /** Why the log and the results could not be read, `none` when they were. */
 type Went = { readonly log: Problem; readonly results: Problem };
@@ -274,30 +304,44 @@ class Watch {
 	#wake: () => void = () => {};
 	/** The run's modification when it was found over; undefined while it is followed. */
 	#overAt: string | undefined;
-	#log: { readonly events: readonly unknown[] } = { events: [] };
+	readonly #records: Records;
+	readonly #log: EventLog;
+	/** The protocol told last. */
+	#protocol = "";
+	#exitTries = 0;
+	/** The last resume that was followed though the log told nothing of it. */
+	#resumed = "";
 	#picture: { readonly shown: Picture; bytes?: Promise<Uint8Array> } | undefined;
 	#went: Went = { log: "none", results: "none" };
 	readonly #readLog: Latest;
 	readonly #readResults: Latest;
 
-	constructor(address: string, run: Run, tell: (part: Partial<Told>) => void, pace: Pace, feed: WatchHeard) {
+	constructor(
+		address: string,
+		run: Run,
+		tell: (part: Partial<Told>) => void,
+		pace: Pace,
+		records: Records,
+		feed: WatchHeard,
+	) {
 		this.#address = address;
 		this.run = run;
 		this.#tell = tell;
 		this.#pace = pace;
 		this.#feed = feed;
+		this.#records = records;
+		this.#log = new EventLog(address, run);
 		const empty = {
 			status: run.status,
 			phase: "",
 			reason: "",
 			progress: 0,
 			phases: [],
-			log: [],
 			unread: "none" as const,
 			picture: null,
 		};
 		this.#monitor = { run, state: "reading", problem: "none", ...empty };
-		tell({ monitor: this.#monitor, measures: null });
+		tell({ monitor: this.#monitor, measures: null, protocol: null });
 		this.#readLog = new Latest(
 			() => this.#logs(),
 			pace.logMs,
@@ -332,10 +376,21 @@ class Watch {
 		const changed = run.modified !== this.run.modified || run.status !== this.run.status;
 		this.run = run;
 		if (changed) this.#set({ run });
-		if (this.#overAt !== undefined && this.#overAt !== run.modified) {
-			this.#overAt = undefined;
-			void this.#follow();
-		}
+		if (this.#overAt !== undefined && this.#overAt !== run.modified) this.#followAgain();
+		else if (this.#overAt !== undefined) void this.#lookForResume(run);
+	}
+
+	#followAgain(): void {
+		this.#overAt = undefined;
+		void this.#follow();
+	}
+
+	/** A resume that ends before it writes to the log leaves the list as it was: only the backend's events tell it. */
+	async #lookForResume(run: Run): Promise<void> {
+		const resumed = await this.#records.resumedSince(run, run.modified, this.#life.signal).catch(() => "");
+		if (resumed === "" || resumed === this.#resumed || this.#overAt === undefined) return;
+		this.#resumed = resumed;
+		this.#followAgain();
 	}
 
 	picture(key: string): Promise<Uint8Array> | undefined {
@@ -434,10 +489,26 @@ class Watch {
 		if (unread !== this.#monitor.unread) this.#set({ unread });
 	}
 
+	/** Reads what the run's log and the backend have of its errors, its course and its end. */
 	async #logs(): Promise<void> {
-		const events = await readLog(this.#address, this.run, this.#life.signal);
-		this.#log = { events };
-		this.#set({ log: logLines(events) });
+		const { signal } = this.#life;
+		await this.#log.read(signal);
+		const { state, status, reason } = this.#monitor;
+		const over = state === "ended";
+		const found = await this.#records.of(this.run, this.#log, { status, reason }, over, signal);
+		if (signal.aborted) return;
+		const { protocol, ending, away, pending } = found;
+		const text = JSON.stringify(protocol);
+		if (text !== this.#protocol) this.#tell({ protocol });
+		this.#protocol = text;
+		this.#feed.ending(this.run, ending);
+		if (!pending) this.#exitTries = 0;
+		else if (this.#exitTries++ < EXIT_TRIES) this.#readLog.ask();
+		if (away !== undefined) throw away;
+	}
+
+	raw(id: string): Promise<string> {
+		return this.#records.raw(id, this.#log, this.#life.signal);
 	}
 
 	async #results(): Promise<void> {
@@ -448,10 +519,10 @@ class Watch {
 		if (picture?.key !== this.#picture?.shown.key) this.#picture = picture === null ? undefined : { shown: picture };
 		this.#set({ picture });
 		// The log holds the colour calibration's figures: read it now rather than show an older one's.
-		const events = await readLog(this.#address, this.run, signal).catch((error) => {
+		await this.#log.read(signal).catch((error) => {
 			if (isAway(error)) throw error;
-			return this.#log.events;
 		});
+		const events = this.#log.log.items.map(({ event }) => event);
 		const measures = await readMeasures(this.#address, this.run, files, events, this.#pace.logMs, signal);
 		if (!signal.aborted) this.#tell({ measures });
 	}

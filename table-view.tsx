@@ -17,17 +17,20 @@ import { messages } from "./messages.ts";
 import styles from "./table.module.css";
 import type { Shown } from "./table-route.ts";
 import { CalibrationTile, calibrationState, calibrationWords } from "./tiles/calibration.tsx";
+import { EndingNote, useProtocolWords } from "./tiles/ending.tsx";
 import { LightsLarge, LightsTile } from "./tiles/lights.tsx";
 import { MonitorLarge, MonitorTile } from "./tiles/monitor.tsx";
 import { useLabel } from "./tiles/param.tsx";
 import { ParametersLarge, ParametersTile } from "./tiles/parameters.tsx";
 import { AskAgain, RunIsOver } from "./tiles/parts.tsx";
+import { countsLine, ProtocolLarge, type ProtocolPart, ProtocolTile, useNewErrors } from "./tiles/protocol.tsx";
 import { type Choosing, Runs } from "./tiles/runs.tsx";
 import { NoMeasures, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
 import { candidateName, clock, dayTime, runWord, useWords } from "./words.ts";
 
 export const TABLE_READ = [
 	...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
+	...(["protocol", "endings"] as const),
 	...(["config", "draft", "lights", "scan"] as const),
 ] as const;
 
@@ -43,7 +46,8 @@ const ORDER: readonly TileName[] = TILE_NAMES;
 export function TableScreen({ held, route }: Props) {
 	const { t } = useMessages(messages);
 	const { address, layout, choice, connection, runs, monitor, measures, comparison } = held.data;
-	const { config, draft, lights, scan } = held.data;
+	const { config, draft, lights, scan, protocol, endings } = held.data;
+	const p = useProtocolWords();
 	const { read, arrange } = held.can;
 	const narrow = useNarrowViewport();
 	const [camera, setCamera] = useState<Camera>();
@@ -63,6 +67,19 @@ export function TableScreen({ held, route }: Props) {
 		},
 		[go],
 	);
+	// Undefined: the errors when there are some, else the course.
+	const [part, setPart] = useState<ProtocolPart>();
+	const news = useNewErrors(protocol, shown === "protocol");
+	const openProtocol = (part?: ProtocolPart) => {
+		setPart(part);
+		news.seen();
+		go("protocol");
+	};
+	const openTile = (tile: TileName) => {
+		if (tile === "parameters") openParameters();
+		else if (tile === "protocol") openProtocol();
+		else go(tile);
+	};
 	const desk = useDeskOf({
 		...{ config, draft, lights, scan, address, read, arrange },
 		runs:
@@ -101,6 +118,7 @@ export function TableScreen({ held, route }: Props) {
 				<Runs
 					choice={choice}
 					choosing={choosing}
+					endings={endings}
 					large={large}
 					monitor={monitor}
 					onAll={() => route.go("runs")}
@@ -147,13 +165,34 @@ export function TableScreen({ held, route }: Props) {
 					nothing
 				) : (
 					<>
-						<MonitorTile monitor={monitor} />
+						<MonitorTile ending={protocol?.ending ?? null} monitor={monitor} />
 						{deviating > 0 && (
 							<p className={styles.deviates} data-deviates="">
 								{t("deviates", deviating)} {t("deviatesWhen")}
 							</p>
 						)}
 					</>
+				),
+		},
+		protocol: {
+			title: t("protocol"),
+			status: protocol === null ? "" : news.n > 0 ? p("newErrors", news.n) : countsLine(p, protocol),
+			alert: news.n > 0,
+			glance:
+				protocol === null || monitor === null ? (
+					nothingWords
+				) : protocol.ending !== null ? (
+					<EndingNote ending={protocol.ending} />
+				) : (
+					`${countsLine(p, protocol)}, ${runWord(t, monitor)}`
+				),
+			body:
+				monitor === null ? (
+					nothing
+				) : protocol === null ? (
+					<p className={styles.quiet}>{p("notRead")}</p>
+				) : (
+					<ProtocolTile monitor={monitor} onOpen={openProtocol} protocol={protocol} />
 				),
 		},
 		runs: {
@@ -186,7 +225,28 @@ export function TableScreen({ held, route }: Props) {
 			monitor === null ? (
 				nothing
 			) : (
-				<MonitorLarge online={connection.state === "online"} measures={measures} monitor={monitor} read={read} />
+				<MonitorLarge
+					measures={measures}
+					monitor={monitor}
+					onProtocol={() => openProtocol()}
+					online={connection.state === "online"}
+					protocol={protocol}
+					read={read}
+				/>
+			),
+		protocol: () =>
+			monitor === null ? (
+				nothing
+			) : protocol === null ? (
+				<p className={styles.quiet}>{p("notRead")}</p>
+			) : (
+				<ProtocolLarge
+					monitor={monitor}
+					onPart={setPart}
+					part={part ?? (protocol.errorCount > 0 ? "errors" : "course")}
+					protocol={protocol}
+					read={read}
+				/>
 			),
 		runs: () => runsTile(true),
 		statistics: () => <StatisticsLarge comparison={comparison} measures={measures} monitor={monitor} />,
@@ -203,9 +263,11 @@ export function TableScreen({ held, route }: Props) {
 									<button
 										aria-current={view === shown ? "page" : undefined}
 										key={view}
+										data-view={view}
 										onClick={() => {
-											if (view === "parameters") openParameters();
-											else if (view !== shown) route.go(view);
+											if (view === "table") {
+												if (view !== shown) go(view);
+											} else if (view === "parameters" || view !== shown) openTile(view);
 										}}
 										type="button"
 									>
@@ -216,11 +278,14 @@ export function TableScreen({ held, route }: Props) {
 							</nav>
 						)}
 						<Offline address={address} connection={connection} read={read} />
+						<output className={styles.said} data-new-errors="">
+							{news.n > 0 && p("newErrors", news.n)}
+						</output>
 						{shown !== "table" ? (
 							<main className={styles.large} data-large={shown} key={shown}>
 								<header>
 									<h2>{t(shown)}</h2>
-									{(shown === "monitor" || shown === "statistics") && (
+									{(shown === "monitor" || shown === "protocol" || shown === "statistics") && (
 										<span className={styles.quiet}>{monitor?.run.name}</span>
 									)}
 									<Button hierarchy="secondary" onClick={() => route.go("table")}>
@@ -236,12 +301,15 @@ export function TableScreen({ held, route }: Props) {
 										className={styles.card}
 										data-carries={at > 0 ? CARRIES[name] : undefined}
 										key={name}
-										onClick={() => (name === "parameters" ? openParameters("") : route.go(name))}
+										data-card={name}
+										onClick={() => (name === "parameters" ? openParameters("") : openTile(name))}
 										type="button"
 									>
 										<span className={styles.cardHead}>
 											<b>{tiles[name].title}</b>
-											<span className={styles.quiet}>{tiles[name].status}</span>
+											<span className={tiles[name].alert ? styles.alert : styles.quiet}>
+												{tiles[name].status}
+											</span>
 										</span>
 										<span className={styles.glance}>{tiles[name].glance}</span>
 									</button>
@@ -252,9 +320,9 @@ export function TableScreen({ held, route }: Props) {
 								arranging={arranging}
 								camera={camera}
 								layout={layout}
-								links={linksOf(t, { measures, monitor, comparison, connection }, desk)}
+								links={linksOf(t, p, { measures, monitor, comparison, connection, protocol }, desk)}
 								onCamera={setCamera}
-								onOpen={(tile) => (tile === "parameters" ? openParameters() : route.go(tile))}
+								onOpen={openTile}
 								tiles={tiles}
 							/>
 						)}
@@ -277,6 +345,7 @@ const CARRIES: Readonly<Record<TileName, string>> = {
 	calibration: "frames",
 	parameters: "config",
 	monitor: "config",
+	protocol: "run",
 	statistics: "run",
 	runs: "run",
 };

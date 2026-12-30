@@ -115,6 +115,21 @@
 	overflow-wrap: anywhere;
 }
 
+.alert {
+	color: var(--semantic-color-text-negative);
+	font-weight: 600;
+}
+
+/* Said to a screen reader; the tile shows it. */
+.said {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 .phone {
 	display: flex;
 	flex: 1;

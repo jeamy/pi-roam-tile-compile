@@ -1,7 +1,9 @@
 // The backend's runs: a press on one shows it on the table, a tick takes it into the comparison.
 import { Button } from "@earendil-works/elanor-react";
 import { type Choice, type Monitor, type Run, type RunRef, sameRun } from "../contract.ts";
+import type { Ending } from "../protocol.ts";
 import { dayTime, statusWord, toneOf, useWords } from "../words.ts";
+import { EndingNote, endingLine, useProtocolWords } from "./ending.tsx";
 import styles from "./tiles.module.css";
 
 /** How many runs the small tile lists. */
@@ -15,6 +17,7 @@ export type Choosing = {
 export function Runs(props: {
 	readonly runs: readonly Run[];
 	readonly choice: Choice;
+	readonly endings: readonly Ending[];
 	readonly monitor: Monitor | null;
 	/** Undefined for a reader: the choice is everyone's. */
 	readonly choosing: Choosing | undefined;
@@ -22,8 +25,8 @@ export function Runs(props: {
 	readonly onAll: () => void;
 	readonly onCompare: () => void;
 }) {
-	const { runs, choice, monitor, choosing, large, onAll, onCompare } = props;
-	const t = useWords();
+	const { runs, endings, choice, monitor, choosing, large, onAll, onCompare } = props;
+	const [t, p] = [useWords(), useProtocolWords()];
 	const listed = large ? runs : runs.slice(0, FEW);
 	const more = runs.length - listed.length;
 	return (
@@ -33,11 +36,13 @@ export function Runs(props: {
 					const { id, dir, name, status, modified } = run;
 					const shown = sameRun(monitor?.run ?? null, run);
 					const compared = choice.compared.some((one) => sameRun(one, run));
+					const ending = endings.find((one) => sameRun(one.run, run));
 					const words = (
 						<>
 							<b>{name}</b>
 							<span className={styles.quiet}>{dayTime(modified)}</span>
 							{large && <span className={styles.quiet}>{dir}</span>}
+							{ending !== undefined && <EndingNote ending={ending} />}
 						</>
 					);
 					return (
@@ -53,7 +58,9 @@ export function Runs(props: {
 								<span className={styles.runWords}>{words}</span>
 							) : (
 								<button
-									aria-label={`${t("showRun", name)}, ${dayTime(modified)}`}
+									aria-label={[t("showRun", name), dayTime(modified), ending && endingLine(p, t, ending)]
+										.filter(Boolean)
+										.join(", ")}
 									aria-pressed={shown}
 									className={styles.runWords}
 									onClick={() => choosing.watch({ id, dir })}

@@ -2,19 +2,22 @@
 import { Button } from "@earendil-works/elanor-react";
 import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { useContext, useEffect, useEffectEvent, useState } from "react";
-import type { LogLine, Measures, Monitor, Phase } from "../contract.ts";
+import type { Measures, Monitor, Phase } from "../contract.ts";
+import type { Ending, Protocol } from "../protocol.ts";
 import type { Reading } from "../table-view.tsx";
-import { candidateName, clock, failureOf, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
+import { candidateName, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
+import { EndingNote } from "./ending.tsx";
 import { AskAgainButton, Facts, NotYet, Panel, RunIsOver } from "./parts.tsx";
+import { ProtocolLink } from "./protocol.tsx";
 import styles from "./tiles.module.css";
 
-export function MonitorTile({ monitor }: { readonly monitor: Monitor }) {
+export function MonitorTile({ monitor, ending }: { readonly monitor: Monitor; readonly ending: Ending | null }) {
 	return (
 		<>
 			<p className={styles.runName}>{monitor.run.name}</p>
 			<RunNote monitor={monitor} />
 			<Phases phases={monitor.phases} />
-			<Failure monitor={monitor} />
+			<Failure ending={ending} />
 			<Overall monitor={monitor} />
 		</>
 	);
@@ -26,8 +29,10 @@ export function MonitorLarge(props: {
 	/** Whether the backend answers. */
 	readonly online: boolean;
 	readonly read: Reading | undefined;
+	readonly protocol: Protocol | null;
+	readonly onProtocol: () => void;
 }) {
-	const { monitor, measures, online, read } = props;
+	const { monitor, measures, online, read, protocol, onProtocol } = props;
 	const t = useWords();
 	const { picture, run } = monitor;
 	const over = useContext(RunIsOver);
@@ -38,7 +43,7 @@ export function MonitorLarge(props: {
 				<Panel title={t("phases")}>
 					<Phases phases={monitor.phases} />
 					<p className={styles.after}>{runWord(t, monitor)}</p>
-					<Failure monitor={monitor} />
+					<Failure ending={protocol?.ending ?? null} />
 				</Panel>
 				<div className={styles.stack}>
 					<Panel title={t("result")}>
@@ -57,8 +62,8 @@ export function MonitorLarge(props: {
 							<Facts rows={resultRows(t, monitor, measures)} />
 						</div>
 					</Panel>
-					<Panel title={t("log")}>
-						<Log lines={monitor.log} />
+					<Panel title={t("protocol")}>
+						<ProtocolLink onOpen={onProtocol} protocol={protocol} />
 					</Panel>
 				</div>
 			</div>
@@ -102,12 +107,10 @@ function RunNote({ monitor: { state, problem, unread, phases } }: { readonly mon
 	return <p className={styles.quiet}>{t(state === "reading" ? "readingRun" : "noPhases")}</p>;
 }
 
-function Failure({ monitor }: { readonly monitor: Monitor }) {
-	const t = useWords();
-	const why = failureOf(monitor);
-	return why === "" ? null : (
-		<p className={styles.failure}>
-			{t("reason")}: {why}
+function Failure({ ending }: { readonly ending: Ending | null }) {
+	return ending === null ? null : (
+		<p className={styles.after}>
+			<EndingNote ending={ending} />
 		</p>
 	);
 }
@@ -158,38 +161,6 @@ function Phases({ phases }: { readonly phases: readonly Phase[] }) {
 
 /** Whether a phase without a duration has something to say in its place: one that waits has not. */
 const ended = (status: string) => status !== "pending" && toneOf(status) !== "good";
-
-function Log({ lines }: { readonly lines: readonly LogLine[] }) {
-	const t = useWords();
-	if (lines.length === 0) return <p className={styles.quiet}>{t("noLog")}</p>;
-	return (
-		<ol className={styles.log} data-selectable="">
-			{lines.map((line, at) => (
-				// biome-ignore lint/suspicious/noArrayIndexKey: lines have no id, and two may be equal
-				<li data-kind={line.kind} data-tone={lineTone(line)} key={at}>
-					<time dateTime={line.at}>{clock(line.at)}</time> {lineText(t, line)}
-				</li>
-			))}
-		</ol>
-	);
-}
-
-const lineTone = ({ kind, status }: LogLine) => (kind === "end" || kind === "runEnd" ? toneOf(status) : undefined);
-
-function lineText(t: Words, { kind, phase, status, text }: LogLine): string {
-	switch (kind) {
-		case "start":
-			return t("logStart", phase);
-		case "end":
-			return [t("logEnd", phase, status), text].filter(Boolean).join(", ");
-		case "runStart":
-			return t("logRunStart");
-		case "runEnd":
-			return [t("logRunEnd", status), text].filter(Boolean).join(", ");
-		default:
-			return [phase, text].filter(Boolean).join(" ");
-	}
-}
 
 type PictureState = { readonly kind: "reading" | "failed" } | { readonly kind: "ready"; readonly url: string };
 
