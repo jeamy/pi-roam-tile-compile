@@ -22,7 +22,7 @@ type Shown = { readonly measures: Measures; readonly monitor: Monitor; readonly 
 
 /** Whether the run ended well and its files were read since: only then is its evaluation complete. */
 export const isEvaluated = (monitor: Monitor | null, measures: Measures | null): boolean =>
-	measures !== null && monitor?.state === "ended" && monitor.status === "completed";
+	measures?.afterEnd === true && monitor?.state === "ended" && monitor.status === "completed";
 
 function useChecks({ measures, monitor: { phases } }: Pick<Shown, "measures" | "monitor">) {
 	const { byPath } = useDesk();
@@ -74,7 +74,7 @@ function RunState({ measures, monitor }: { readonly measures: Measures; readonly
 			</p>
 		);
 	}
-	const over = monitor.state === "ended";
+	const over = measures.afterEnd && monitor.state === "ended";
 	return (
 		<p className={shared.quiet} data-partial="">
 			{t(over ? "partialOver" : "partialGoing", statusWord(t, monitor.status))}

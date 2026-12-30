@@ -116,7 +116,7 @@ function measuresOf(night: Night, other: Partial<Measures> = {}): Measures {
 		},
 		run.events,
 	);
-	const rest = { run: { id: run.id, dir: run.dir }, readAt: "", missing: [], unreadable: [] };
+	const rest = { run: { id: run.id, dir: run.dir }, readAt: "", afterEnd: true, missing: [], unreadable: [] };
 	return { ...rest, ...condensed, ...other };
 }
 
@@ -237,7 +237,14 @@ describe("the checks", () => {
 
 	it("are all not applicable while a run has no file yet, none of them a 0", () => {
 		const { frames: _, ...condensed } = condense({}, []);
-		const measures = { run: { id: "a", dir: "/a" }, readAt: "", missing: [], unreadable: [], ...condensed };
+		const measures = {
+			run: { id: "a", dir: "/a" },
+			readAt: "",
+			afterEnd: true,
+			missing: [],
+			unreadable: [],
+			...condensed,
+		};
 		const checks = checksOf({ measures, phases: [], defaults: DEFAULTS });
 		assert.deepEqual(new Set(checks.map(({ level }) => level)), new Set(["none"]));
 		assert.ok(checks.every(({ held }) => held.length === 0));

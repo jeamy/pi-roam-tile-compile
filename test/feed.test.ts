@@ -686,6 +686,26 @@ it("tells every phase's result and the whole duration of a run with thousands of
 	}
 });
 
+it("tells whether the measures were read after the run's end: those it had before aren't its evaluation", async () => {
+	const run = runningRun("night-2");
+	const backend = await backendWith(run);
+	const { until } = follow(backend);
+	assert.equal((await until(({ measures }) => measures)).measures?.afterEnd, false);
+	// The backend is slow to list the files as the run ends.
+	let list: (() => void) | undefined;
+	backend.instead.set("/artifacts", (_request, response) => {
+		list = () => response.end(JSON.stringify({ items: [] }));
+	});
+	Object.assign(run, finishedRun("night-2", { day: 7 }));
+	backend.tell(run);
+	const between = await until(({ monitor }) => monitor?.state === "ended");
+	assert.equal(between.measures?.afterEnd, false);
+	await settled(() => list !== undefined);
+	backend.instead.clear();
+	list!();
+	await until(({ measures }) => measures?.afterEnd === true);
+});
+
 describe("the frames one by one", () => {
 	it("are answered as the shown run has them, their key changing with them", async () => {
 		const run = finishedRun("night-1", { night: CLOUDS });

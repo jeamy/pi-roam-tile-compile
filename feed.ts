@@ -604,6 +604,7 @@ class Watch {
 	async #results(): Promise<void> {
 		const { signal } = this.#life;
 		const done = finished(this.#monitor.phases);
+		const over = this.#monitor.state === "ended";
 		const files = await readFiles(this.#address, this.run, signal);
 		this.#set({
 			picture: this.#shows("picture", pictureOf(this.run, files, done)),
@@ -618,6 +619,7 @@ class Watch {
 			this.run,
 			files,
 			eventsOf(this.#log.log),
+			over,
 			this.#pace.logMs,
 			signal,
 		);
@@ -724,7 +726,7 @@ async function readCompared(address: string, run: Run, retryMs: number, signal: 
 	const { phases } = await readStatus(address, run, signal);
 	const files = await readFiles(address, run, signal);
 	const log = eventsOf(await new EventLog(address, run).read(signal));
-	const { measures } = await readMeasures(address, run, files, log, retryMs, signal);
+	const { measures } = await readMeasures(address, run, files, log, isOver(run.status), retryMs, signal);
 	return { run, problem: "none", seconds: secondsOf(phases), measures };
 }
 

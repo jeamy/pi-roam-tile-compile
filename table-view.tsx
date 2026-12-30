@@ -212,7 +212,7 @@ export function TableScreen({ held, route }: Props) {
 	return (
 		<DeskProvider desk={desk}>
 			<AskAgain value={askAgain}>
-				<RunIsOver value={monitor?.state === "ended" && measures !== null}>
+				<RunIsOver value={monitor?.state === "ended" && measures?.afterEnd === true}>
 					<div className={styles.table} data-tile-compile="">
 						{!narrow && (
 							<nav aria-label={t("views")} className={styles.bar}>

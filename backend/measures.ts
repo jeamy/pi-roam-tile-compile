@@ -46,6 +46,7 @@ export async function readMeasures(
 	run: RunRef,
 	files: readonly RunFile[],
 	log: readonly unknown[],
+	afterEnd: boolean,
 	retryMs: number,
 	signal: AbortSignal,
 ): Promise<Read> {
@@ -81,7 +82,7 @@ export async function readMeasures(
 	}
 	const { frames, ...condensed } = condense(read, log);
 	return {
-		measures: { run, readAt: new Date().toISOString(), ...condensed, missing, unreadable },
+		measures: { run, readAt: new Date().toISOString(), afterEnd, ...condensed, missing, unreadable },
 		frames,
 	};
 }

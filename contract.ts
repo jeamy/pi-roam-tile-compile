@@ -178,6 +178,8 @@ export type Candidate = Static<typeof Candidate>;
 export const Measures = obj({
 	run: RunRef,
 	readAt: str(),
+	/** Whether they were read once the run was over: what isn't there then won't come any more. */
+	afterEnd: bool(),
 	starWidth: MaybeNumber,
 	/** Seconds from the run's start to its end. */
 	took: MaybeNumber,
