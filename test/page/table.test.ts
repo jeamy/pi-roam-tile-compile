@@ -22,7 +22,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { type TableId, TableKind } from "../../contract.ts";
 import { FakeBackend, finishedRun, runningRun, scanResult, USUAL, withStacking } from "../fake-backend.ts";
-import { CONFIG } from "../fake-config.ts";
+import { CONFIG, SCHEMA } from "../fake-config.ts";
 import { CLOUDS } from "../fake-frames.ts";
 import { installed } from "./installed.ts";
 
@@ -389,12 +389,28 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		page!.browser.evaluate<boolean>(
 			`(() => { const e = ${find("[data-large]")}; return e.scrollWidth > e.clientWidth || document.documentElement.scrollWidth > innerWidth; })()`,
 		);
+	/** The backend's parameters with those whose defaults are limits: the schema says otherwise, the defaults count. */
+	const withLimits = () => {
+		const { properties } = SCHEMA;
+		const pcc = {
+			properties: {
+				...properties.pcc.properties,
+				min_stars: { type: "integer", default: 1 },
+				max_residual_rms: { type: "number", default: 9 },
+			},
+		};
+		backend.schema = { properties: { ...properties, pcc } };
+		backend.instead.set("/api/config/defaults", (_request, response) =>
+			response.end(JSON.stringify({ config: { pcc: { min_stars: 15, max_residual_rms: 0.35 } } })),
+		);
+	};
 	const clouds = () => [finishedRun("night-2", { day: 7, night: CLOUDS }), finishedRun("night-1")];
 
 	it("is there by itself once the run ended: hint and figures on the tile, the summary large", async () => {
 		const run = runningRun("night-3");
 		run.modified = "2030-01-08T00:00:00Z";
 		backend.runs.unshift(run);
+		withLimits();
 		const { browser } = await open();
 		await says("[data-tile=statistics]", "Run running");
 		assert.equal((await text("[data-tile=statistics]")).includes("Evaluation available"), false);
@@ -403,7 +419,7 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		backend.tell(run);
 		await says("[data-tile=statistics]", "Evaluation available");
 		await says("[data-tile=statistics]", "32 of 40");
-		await says("[data-tile=statistics]", "2 of 6 to check");
+		await says("[data-tile=statistics]", "1 of 5 to check");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-large], [role=dialog]').length"), 0);
 		await shot("evaluation-tile");
 		await large();
@@ -415,10 +431,22 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 			"[data-check=lost]",
 			"8 with a predicted position the stars don't confirm: residual not measurable for 7, above the limit of 0.7 proxy pixels for 1.",
 		);
-		await says("[data-check=lost]", "limit at most 5 % (set by the plugin)");
+		await says("[data-check=lost]", "limit at most 20 % (set by the plugin)");
 		await says("[data-check=candidate]", "threshold for Multiband: at most 0.95 (the run's config)");
 		await says("[data-check=candidate]", "Source: forward_drizzle.json, effective_config.json");
-		assert.equal(await browser.evaluate(`${find("[data-check=lost]")}.dataset.level`), "check");
+		await says("[data-check=lost]", "Median left out / used: FWHM 9 / 4.1 px, background 7 / 2.");
+		await says(
+			"[data-check=lost]",
+			"0.7 proxy pixels (registration.model_prediction_max_residual_px, the run's config)",
+		);
+		await says("[data-check=pcc]", "limit at least 15 (default of pcc.min_stars). In the run's config: 3.");
+		await says("[data-check=pcc]", "limit at most 0.35 (default of pcc.max_residual_rms).");
+		await says("[data-check=pcc]", "The run's config breaks PCC off above 0.9.");
+		await says("[data-check=pcc]", "Comparison run: 12 stars used, residual 0.05.");
+		await says("[data-check=blurred]", "Used frames with an FWHM above 6.15 px: 0");
+		await says("[data-check=candidate]", "follows the threshold");
+		assert.equal(await browser.evaluate(`${find("[data-check=pcc]")}.dataset.level`), "check");
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-check]').length"), 5);
 		await browser.wait(`(${find("[data-large] img")}?.naturalWidth ?? 0) > 0`);
 		await shot("evaluation-summary");
 		await clean();
@@ -500,7 +528,7 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		const { browser } = await open();
 		await says("[data-tile=statistics]", "Run stopped");
 		await large();
-		await says("[data-check=phases]", "Phases with an error: 1 of 15");
+		await says("[data-check=phases]", "Phases with an error or broken off: 1 of 15");
 		await says("[data-check=lost]", "not applicable");
 		assert.equal((await text("[data-large]")).includes("Evaluation available"), false);
 		await openPart("frames");
@@ -516,6 +544,9 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		const { browser } = await open();
 		await large();
 		await says("[data-check=lost]", "Frames left out: 0 of 5000");
+		// This backend has no such parameters: the values show, without a verdict.
+		await says("[data-check=pcc]", "limit not available");
+		await says("[data-check=pcc]", "Stars used: 12");
 		await openPart("frames");
 		await shows("[data-timeline]");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-curve] rect').length"), 0);

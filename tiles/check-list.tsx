@@ -45,18 +45,19 @@ export function CheckList(props: Shown) {
 		<ul className={styles.checks}>
 			{checks.map((check) => {
 				const { id, level, held, sources } = check;
+				const { positionResidual } = measures.limits;
 				const { title, text } = wordsOf(t, id, props);
 				return (
 					<li data-check={id} data-level={level} key={id}>
 						<i aria-hidden="true" />
 						<div>
 							<h4>
-								{title}{" "}
-								<span className={styles.level}>
-									{t(level === "none" && held.length > 0 ? "limitUnknown" : LEVELS[level])}
-								</span>
+								{title} <span className={styles.level}>{t(levelWord(check))}</span>
 							</h4>
 							{text !== "" && <p>{text}</p>}
+							{id === "lost" && level !== "none" && positionResidual !== null && (
+								<p className={shared.quiet}>{t("positionLimit", t("number", positionResidual, 3))}</p>
+							)}
 							{level !== "none" && more[id]}
 						</div>
 						<div className={styles.held}>
@@ -89,6 +90,11 @@ export function CheckList(props: Shown) {
 	);
 }
 
+function levelWord({ id, level, held }: Check) {
+	if (level === "none" && held.length > 0) return "limitUnknown";
+	// Its value may well be beyond the threshold: that is when Raw stays.
+	return id === "candidate" && level === "ok" ? "levelFollows" : LEVELS[level];
+}
 const LEVELS = { check: "levelCheck", ok: "levelOk", none: "levelNone" } as const;
 
 const heldText = (t: Words, { name, value, unit }: Held) => `${t("heldName", name)}: ${amount(t, unit, value)}`;

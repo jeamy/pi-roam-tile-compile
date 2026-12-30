@@ -18,9 +18,9 @@ const FILES: Limits = { ms: 20_000, bytes: 16 * MIB };
 // The backend sends a JSON file twice, parsed and as text.
 const FILE: Limits = { ms: 30_000, bytes: 48 * MIB };
 const CONFIG: Limits = { ms: 20_000, bytes: 2 * MIB };
-// It renders the picture from a FITS file of up to some hundred MiB.
-// One HTML file with its figures in it.
+// The report is one HTML file with its curves in it.
 const REPORT: Limits = { ms: 60_000, bytes: 32 * MIB };
+// It renders the picture from a FITS file of up to some hundred MiB.
 const PICTURE: Limits = { ms: 90_000, bytes: 32 * MIB };
 
 export type RunFile = { readonly path: string; readonly size: number };

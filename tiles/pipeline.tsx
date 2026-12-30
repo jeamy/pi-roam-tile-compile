@@ -81,6 +81,7 @@ function Loss(props: { readonly frames: FrameStats; readonly limit: Measures["li
 					</>
 				)}
 			</p>
+			{lost > 0 && limit !== null && <p className={shared.quiet}>{t("positionLimit", t("number", limit, 3))}</p>}
 			{lost > 0 && <p data-reasons="">{reasonsWords(t, groups, limit)}</p>}
 			{predicted > 0 && <p className={shared.quiet}>{t("predictedUsed", predicted)}</p>}
 		</>

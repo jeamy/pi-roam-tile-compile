@@ -121,7 +121,7 @@ const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>>
 		pccResidual: "Residual (RMS)",
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Share of the frame weight (g_eff)",
-		failedPhases: "Phases with an error",
+		failedPhases: "Phases with an error or broken off",
 	},
 	de: {
 		lostShare: "Anteil aussortiert",
@@ -129,7 +129,7 @@ const heldNames: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>>
 		pccResidual: "Residuum (RMS)",
 		candidateRatio: "FWHM, Multiband / Raw",
 		blurredShare: "Anteil am Frame-Gewicht (g_eff)",
-		failedPhases: "Phasen mit Fehler",
+		failedPhases: "Phasen mit Fehler oder Abbruch",
 	},
 };
 
@@ -400,12 +400,15 @@ export const messages = tileCompilePlugin.messages({
 		againstNoInput: "No comparison run: the run doesn't tell its input folder.",
 		againstReading: "The comparison run is being looked for and read.",
 		reportOpen: "Open the HTML report",
+		positionLimit: (limit: string) =>
+			`Limit for confirming a predicted position: ${limit} proxy pixels (registration.model_prediction_max_residual_px, the run's config).`,
 		reportHint: "The backend made it earlier. The evaluation here doesn't need it.",
 
 		checks: "Checks",
 		checksToLook: (n: number, of: number) => `${n} of ${of} to check`,
 		levelCheck: "check",
 		levelOk: "within the limits",
+		levelFollows: "follows the threshold",
 		levelNone: "not applicable",
 		checkLost: (lost: number, total: number, range: readonly [number, number] | undefined) =>
 			`Frames left out: ${lost} of ${total}${range === undefined ? "" : `, range ${range[0]} to ${range[1]}`}`,
@@ -421,7 +424,7 @@ export const messages = tileCompilePlugin.messages({
 		checkBlurred: (limit: string, n: string) => `Used frames with an FWHM above ${limit} px: ${n}`,
 		checkBlurredHow: (times: string, median: string) => `${times} × the median of the used frames, ${median} px.`,
 		checkBlurredNone: "Used frames with a high FWHM",
-		checkPhases: (failed: number, of: number) => `Phases with an error: ${failed} of ${of}`,
+		checkPhases: (failed: number, of: number) => `Phases with an error or broken off: ${failed} of ${of}`,
 		heldName: (name: string) => heldNames.en[name] ?? name,
 		limitAtMost: (limit: string, from: LimitFrom, param: string) =>
 			`limit at most ${limit} (${origins.en(from, param)})`,
@@ -836,12 +839,15 @@ export const messages = tileCompilePlugin.messages({
 		againstNoInput: "Kein Vergleichslauf: Der Lauf nennt seinen Eingabeordner nicht.",
 		againstReading: "Der Vergleichslauf wird gesucht und gelesen.",
 		reportOpen: "HTML-Bericht öffnen",
+		positionLimit: (limit: string) =>
+			`Grenzwert der Lagebestätigung: ${limit} Proxy-Pixel (registration.model_prediction_max_residual_px, Config des Laufs).`,
 		reportHint: "Das Backend hat ihn früher erzeugt. Die Auswertung hier braucht ihn nicht.",
 
 		checks: "Prüfpunkte",
 		checksToLook: (n: number, of: number) => `${n} von ${of} prüfen`,
 		levelCheck: "prüfen",
-		levelOk: "unauffällig",
+		levelOk: "innerhalb der Grenzwerte",
+		levelFollows: "entspricht der Schwelle",
 		levelNone: "nicht anwendbar",
 		checkLost: (lost: number, total: number, range: readonly [number, number] | undefined) =>
 			`Aussortierte Frames: ${lost} von ${total}${range === undefined ? "" : `, Bereich ${range[0]} bis ${range[1]}`}`,
@@ -857,7 +863,7 @@ export const messages = tileCompilePlugin.messages({
 		checkBlurred: (limit: string, n: string) => `Verwendete Frames mit FWHM über ${limit} px: ${n}`,
 		checkBlurredHow: (times: string, median: string) => `${times} × Median der verwendeten Frames, ${median} px.`,
 		checkBlurredNone: "Verwendete Frames mit hoher FWHM",
-		checkPhases: (failed: number, of: number) => `Phasen mit Fehler: ${failed} von ${of}`,
+		checkPhases: (failed: number, of: number) => `Phasen mit Fehler oder Abbruch: ${failed} von ${of}`,
 		heldName: (name: string) => heldNames.de[name] ?? name,
 		limitAtMost: (limit: string, from: LimitFrom, param: string) =>
 			`Grenzwert höchstens ${limit} (${origins.de(from, param)})`,
