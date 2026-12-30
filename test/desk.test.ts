@@ -232,6 +232,70 @@ describe("a save", () => {
 		});
 	});
 
+	it("is known as the table's own when the page closed before the answer", async () => {
+		const table = await k.thingIn(k.pi);
+		const ann = await personAt("Ann", "admin");
+		backend.onSave = "late";
+		await k.holding(ann, k.pi, table, async (ref, ctx) => {
+			await ready(ref, ctx);
+			await ref.editParams!(hand("registration.star_topk", "120"), ctx);
+			const { rev } = await ref.review!(ctx);
+			void ref.saveConfig!({ rev }, ctx).catch(() => {});
+			while (saves().length === 0) await new Promise((done) => setTimeout(done, 5));
+		});
+		await new Promise((done) => setTimeout(done, 600));
+		await k.holding(ann, k.pi, table, async (ref, ctx) => {
+			await until(ref.config!, ({ values }) => values["registration.star_topk"] === "120", within("the save", ctx));
+			assert.equal(ref.config!.value.foreign, null);
+			assert.deepEqual(edits(ref), {});
+		});
+	});
+
+	it("is known as the table's own when neither the answer nor the file could be read, also after a restart", async () => {
+		const table = await k.thingIn(k.pi);
+		const ann = await personAt("Ann", "admin");
+		await k.holding(ann, k.pi, table, async (ref, ctx) => {
+			await ready(ref, ctx);
+			await ref.editParams!(hand("registration.star_topk", "120"), ctx);
+			const { rev } = await ref.review!(ctx);
+			backend.onSave = "vanish";
+			backend.instead.set("/api/config/save", () => {
+				backend.instead.set("/api/config/current", (_request, response) => response.destroy());
+				return USUAL;
+			});
+			assert.equal((await ref.saveConfig!({ rev }, ctx)).kind, "unclear");
+			await ref.editParams!(hand("pcc.k_max", "2"), ctx);
+		});
+		await k.reload();
+		backend.instead.clear();
+		await k.holding(ann, k.pi, table, async (ref, ctx) => {
+			await ready(ref, ctx);
+			assert.equal(ref.config!.value.foreign, null);
+			assert.deepEqual(edits(ref), { "pcc.k_max": "2" }, "what was changed since stays");
+			// Someone else's save after ours is one.
+			backend.config = backend.config.replace("use_dark: false", "use_dark: true");
+			await ref.askAgain!(ctx);
+			await until(ref.config!, ({ foreign }) => foreign?.length === 1, within("their change", ctx));
+		});
+	});
+
+	it("is told from another one that follows it at once", async () => {
+		await atTable(async (table, ctx) => {
+			await table.editParams!(hand("registration.star_topk", "120"), ctx);
+			const { rev } = await table.review!(ctx);
+			backend.instead.set("/api/config/current", () => {
+				// The first read after the save: someone else was faster.
+				if (backend.config.includes("120"))
+					backend.config = backend.config.replace("use_dark: false", "use_dark: true");
+				return USUAL;
+			});
+			assert.equal((await table.saveConfig!({ rev }, ctx)).kind, "saved");
+			await table.editParams!(hand("pcc.k_max", "2"), ctx);
+			assert.deepEqual(edits(table), { "pcc.k_max": "2" });
+			await until(table.config!, ({ foreign }) => foreign === null, within("no own change among theirs", ctx));
+		});
+	});
+
 	it("isn't made of a draft someone changed since it was looked at, or of one with errors", async () => {
 		await atTable(async (table, ctx) => {
 			await table.editParams!(hand("registration.star_topk", "120"), ctx);

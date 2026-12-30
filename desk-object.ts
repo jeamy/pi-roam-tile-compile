@@ -7,7 +7,6 @@ import { BackendFailure, isAway } from "./backend/failure.ts";
 import { readConfig } from "./backend/http.ts";
 import { readFolder, readScan, startScan } from "./backend/scan.ts";
 import {
-	afterSave,
 	basisOf,
 	cleared,
 	DraftRefusal,
@@ -16,6 +15,8 @@ import {
 	type Ground,
 	rebased,
 	type StoredDraft,
+	sending,
+	settled,
 	withSituation,
 	withValues,
 } from "./config/draft.ts";
@@ -64,10 +65,25 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 			);
 			self.on(address.value, () => watch.value.setAddress(addressNow()));
 
+			// The object's own context: what it writes on its own isn't given up with the page that asked.
+			let live: Ctx<PiRoamPrincipal> | undefined;
+			/** The draft, a save of its own taken in as soon as the file shows it. */
+			const draftNow = (): StoredDraft => taken(known.value, draft.value.value);
+			/** Stores what `draftNow` answers: later saves by others are told from this one. */
+			function takeInSave() {
+				const { ground } = known.value;
+				if (live === undefined || ground === undefined || draftNow() === draft.value.value) return;
+				// Refused as the object ends: the next one does it.
+				draft.update((now) => stored(settled(now, ground.current)), live).catch(() => {});
+			}
+			self.on(known, () => takeInSave());
+
 			let wakeScan: () => void = () => {};
 			self.on(scan.value, () => wakeScan());
 			self.onLive(async (ctx) => {
 				const signal = ctx.abortSignal ?? new AbortController().signal;
+				live = ctx;
+				takeInSave();
 				await Promise.all([followScan(ctx, signal), followRunConfig(signal)]);
 			});
 
@@ -164,7 +180,9 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 			/** Changes the stored draft by its rules, a refused value in words for the person. */
 			const change = async (by: (now: StoredDraft) => StoredDraft, ctx: Parameters<typeof draft.update>[1]) => {
 				try {
-					await draft.update((now) => stored(by(now)), ctx);
+					const { ground } = known.value;
+					const take = (now: StoredDraft) => (ground === undefined ? now : settled(now, ground.current));
+					await draft.update((now) => stored(by(take(now))), ctx);
 				} catch (error) {
 					throw inWords(error);
 				}
@@ -176,8 +194,13 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 			const within = (ctx: Context) => ctx.abortSignal ?? AbortSignal.timeout(180_000);
 
 			return {
-				config: self.derive([known, draft.value, runConfig], ([now, kept, run]) => configOf(now, kept, run)),
-				draft: self.derive([draft.value], ([{ rev, edits, situations }]) => ({ rev, edits, situations })),
+				config: self.derive([known, draft.value, runConfig], ([now, kept, run]) =>
+					configOf(now, taken(now, kept), run),
+				),
+				draft: self.derive([known, draft.value], ([now, kept]) => {
+					const { rev, edits, situations } = taken(now, kept);
+					return { rev, edits: { ...edits }, situations: [...situations] };
+				}),
 				scan: self.derive([scan.value], ([{ scan }]) => scan),
 				askAgain: async () => {
 					watch.value.retry();
@@ -254,7 +277,7 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 						throw invalid("args", "tile-compile: a scan goes on", { message: messages.message("scanGoesOn") });
 					}
 					const { input, filters, object, framesMin } = lights.value.value;
-					const folders = scanned(input, filters, modeOf(known.value, draft.value.value));
+					const folders = scanned(input, filters, modeOf(known.value, draftNow()));
 					if (folders.length === 0) {
 						throw invalid("args", "tile-compile: no folder to scan", { message: messages.message("noInput") });
 					}
@@ -266,19 +289,22 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 					}
 					return null;
 				},
-				review: (ctx) => reviewDraft(reachable(), watch.value, () => draft.value.value, within(ctx)),
-				saveConfig: ({ rev }, ctx) => {
+				review: (ctx) => reviewDraft(reachable(), watch.value, draftNow, within(ctx)),
+				saveConfig: ({ rev }) => {
 					const at = reachable();
+					const own = live;
+					if (own === undefined) throw notRead();
+					// Not the caller's context: once begun it is seen through, also when their page closes.
 					const save = saving.then(() =>
-						saveDraft(
-							at,
-							watch.value,
-							() => draft.value.value,
+						saveDraft({
+							address: at,
+							watch: watch.value,
+							draft: draftNow,
 							rev,
-							(written, basis) => draft.update((now) => stored(afterSave(now, written, basis)), ctx),
-							// Once begun it is seen through, whoever asked for it.
-							AbortSignal.timeout(240_000),
-						),
+							sending: (sha, edits) => draft.update((now) => stored(sending(now, sha, edits)), own),
+							saved: (basis) => draft.update((now) => stored(settled(now, basis)), own),
+							signal: AbortSignal.timeout(240_000),
+						}),
 					);
 					saving = save.catch(() => {});
 					return save;
@@ -288,6 +314,10 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 		{ linger: LINGER_MS },
 	);
 }
+
+/** The stored draft with its last save taken in, if the file shows it. */
+const taken = ({ ground }: Known, draft: StoredDraft): StoredDraft =>
+	ground === undefined ? draft : settled(draft, ground.current);
 
 /** Cast: the rules hand out read-only values, the store's type has none; it takes them as they are. */
 const stored = (draft: StoredDraft) => draft as KeptDraft;

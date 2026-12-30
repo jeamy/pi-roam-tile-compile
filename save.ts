@@ -49,51 +49,62 @@ async function look(
 
 export const reviewDraft = async (...args: Parameters<typeof look>): Promise<Review> => (await look(...args)).review;
 
-/** Saves the draft at `rev`. `saved` is called with what the file holds then, before this answers. */
-export async function saveDraft(
-	address: string,
-	watch: ConfigWatch,
-	draft: () => StoredDraft,
-	rev: number,
-	saved: (written: StoredDraft, basis: Basis) => Promise<unknown>,
-	signal: AbortSignal,
-): Promise<Saved> {
+/**
+ * Saves the draft at `rev`. `sending` is called with the hash of the text before it is sent, and has to have stored it:
+ * by it the file is known as this table's own, whatever becomes of the answer.
+ */
+export async function saveDraft(props: {
+	readonly address: string;
+	readonly watch: ConfigWatch;
+	readonly draft: () => StoredDraft;
+	readonly rev: number;
+	readonly sending: (sha: string, edits: StoredDraft["edits"]) => Promise<unknown>;
+	/** Takes the save in as the file held it, when someone else has saved since. */
+	readonly saved: (basis: Basis) => Promise<unknown>;
+	readonly signal: AbortSignal;
+}): Promise<Saved> {
+	const { address, watch, draft, rev, sending, saved, signal } = props;
 	const answer = (kind: Saved["kind"], problem: Saved["problem"] = "none", errors: string[] = []): Saved => ({
 		kind,
 		problem,
 		errors,
 	});
-	if (draft().rev !== rev) return answer("moved");
 	const written = draft();
-	const ready = await look(address, watch, () => written, signal);
+	if (written.rev !== rev) return answer("moved");
+	const ready = await look(address, watch, draft, signal);
 	const { review } = ready;
+	// Someone changed the draft since it was looked at.
+	if (draft().rev !== rev) return answer("moved");
 	if (review.kind === "failed") return answer("notSaved", review.problem);
 	if (review.kind !== "ready" || !("yaml" in ready)) {
 		return answer(review.kind === "ready" ? "notSaved" : review.kind, "none", review.errors);
 	}
 	const { yaml, basis } = ready;
-	// Someone changed the draft while the backend checked it: what they see now isn't what was looked at.
-	if (draft().rev !== rev) return answer("moved");
 	const sha = hashOf(yaml);
-	const done = async () => {
-		await saved(written, { ...basis, sha, yaml });
-		watch.retry();
-		return answer("saved");
-	};
+	await sending(sha, written.edits);
+	let words: string[] = [];
+	let carried = false;
 	try {
-		if ((await writeConfig(address, yaml, basis.sha, signal)) === sha) return await done();
+		carried = (await writeConfig(address, yaml, basis.sha, signal)) === sha;
 	} catch (error) {
-		// Only an answer that says no is a no. Anything else may have been carried out.
+		// Only an answer that says no is a no. Anything else may have been carried out: the file tells.
 		const refused = error instanceof BackendFailure ? error.answer : undefined;
+		words = [refused?.words ?? ""].filter(Boolean);
 		if (refused !== undefined && refused.status !== 409 && refused.status < 500) {
-			return answer("notSaved", "refused", [refused.words].filter(Boolean));
+			return answer("notSaved", "refused", words);
 		}
 	}
 	try {
+		// Read by the watch, the file takes the save into the draft.
 		const { current } = await watch.refresh(signal);
-		if (current.sha === sha) return await done();
-		return current.sha === basis.sha ? answer("notSaved", "refused") : answer("foreign");
+		if (current.sha === sha) return answer("saved");
+		if (carried) {
+			await saved({ ...basis, sha, yaml });
+			return answer("saved");
+		}
+		return current.sha === basis.sha ? answer("notSaved", "refused", words) : answer("foreign");
 	} catch (error) {
+		if (carried) return answer("saved");
 		return answer("unclear", problemOf(error));
 	}
 }

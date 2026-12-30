@@ -65,12 +65,16 @@ const KeptDraft = obj({
 	basis: union([obj({ source: str(), sha: Hash, yaml: str() }), nul()]),
 	edits: map(Edit),
 	situations: arr(str()),
+	/** The last save sent: the hash of its text and the changes in it. Null once it is known how it went. */
+	sent: union([obj({ sha: Hash, edits: map(Edit) }), nul()]),
 });
 export type KeptDraft = Static<typeof KeptDraft>;
 export const DraftValue = tileCompilePlugin.thingValue(TableKind, "draft", {
-	version: 1,
+	version: 2,
 	schema: KeptDraft,
-	empty: { rev: 0, basis: null, edits: {}, situations: [] },
+	empty: { rev: 0, basis: null, edits: {}, situations: [], sent: null },
+	// Version 1 had no `sent`.
+	migrate: (old) => ({ ...(old as Omit<KeptDraft, "sent">), sent: null }),
 });
 export const LightsValue = tileCompilePlugin.thingValue(TableKind, "lights", {
 	version: 1,

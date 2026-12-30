@@ -159,7 +159,7 @@ export type FakeJob = { type: string; state: string; data: object; error?: strin
 export class FakeBackend {
 	/** The config file's text, and what is made of a save: carried out, refused, or carried out without an answer. */
 	config = CONFIG;
-	onSave: "save" | "refuse" | "vanish" | "lose" = "save";
+	onSave: "save" | "refuse" | "vanish" | "lose" | "late" = "save";
 	schema: unknown = SCHEMA;
 	help: object | undefined = HELP;
 	/** What the check says of any text. */
@@ -269,12 +269,12 @@ export class FakeBackend {
 		return found === undefined ? { value: { code: "NOT_FOUND" }, code: 404 } : { value: { job_id: job, ...found } };
 	}
 
-	#post(
+	async #post(
 		path: string,
 		body: Record<string, unknown>,
 		json: (value: unknown, code?: number) => unknown,
 		response: ServerResponse,
-	): unknown {
+	): Promise<unknown> {
 		if (path === "/api/config/validate") return json(this.check);
 		if (path === "/api/config/save") {
 			if (this.onSave === "lose") return response.destroy();
@@ -285,6 +285,7 @@ export class FakeBackend {
 			}
 			this.config = String(body.yaml);
 			if (this.onSave === "vanish") return response.destroy();
+			if (this.onSave === "late") await new Promise((done) => setTimeout(done, 300));
 			return json({
 				saved: true,
 				path: "/made-up/an_invented_folder_with_a_long_name_that_goes_on_and_on/config.yaml",

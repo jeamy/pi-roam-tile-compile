@@ -14,8 +14,10 @@ export type StoredDraft = {
 	readonly basis: Basis | null;
 	readonly edits: Readonly<Record<string, Edit>>;
 	readonly situations: readonly string[];
+	/** The last save sent, kept until it is known how it went: by its hash the file is recognised as this table's. */
+	readonly sent: { readonly sha: string; readonly edits: Readonly<Record<string, Edit>> } | null;
 };
-export const NO_DRAFT: StoredDraft = { rev: 0, basis: null, edits: {}, situations: [] };
+export const NO_DRAFT: StoredDraft = { rev: 0, basis: null, edits: {}, situations: [], sent: null };
 
 /** What the draft is worked on with: the parameters and the config as the backend has them now. */
 export type Ground = { readonly params: ReadonlyMap<string, Param>; readonly current: Basis };
@@ -63,7 +65,7 @@ export const savedValue = (basis: Basis, param: Param): string =>
 type Edits = Record<string, Edit>;
 
 function next(draft: StoredDraft, basis: Basis, edits: Edits, situations = draft.situations): StoredDraft {
-	return { rev: draft.rev + 1, basis, edits, situations };
+	return { rev: draft.rev + 1, basis, edits, situations, sent: draft.sent };
 }
 
 /** `edits` with `path` set to what was typed, or without it where that is what the config says anyway. */
@@ -204,11 +206,23 @@ export const draftChanges = (
 		})
 		.sort((a, b) => a.key.localeCompare(b.key));
 
-/** `draft` after `written` was saved as `basis`: what changed since stays a change. */
-export function afterSave(draft: StoredDraft, written: StoredDraft, basis: Basis): StoredDraft {
+/** `draft` with a save of `edits` under way: `sha` is the hash of the text sent. */
+export const sending = (draft: StoredDraft, sha: string, edits: StoredDraft["edits"]): StoredDraft => ({
+	...draft,
+	sent: { sha, edits },
+});
+
+/**
+ * `draft` with its last save taken in, once the file is the text that was sent: what changed since stays a change. The
+ * same draft while it isn't.
+ */
+export function settled(draft: StoredDraft, current: Basis): StoredDraft {
+	const { sent } = draft;
+	if (sent === null || sent.sha !== current.sha) return draft;
 	const edits: Edits = {};
 	for (const [path, edit] of Object.entries(draft.edits)) {
-		if (written.edits[path]?.json !== edit.json) edits[path] = edit;
+		if (sent.edits[path]?.json !== edit.json) edits[path] = edit;
 	}
-	return next(draft, basis, edits, Object.keys(edits).length === 0 ? [] : draft.situations);
+	const situations = Object.keys(edits).length === 0 ? [] : draft.situations;
+	return { rev: draft.rev + 1, basis: current, edits, situations, sent: null };
 }
