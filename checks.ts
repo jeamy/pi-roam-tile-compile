@@ -14,7 +14,7 @@ export const LIMITS = {
 	pccRatio: 1.5,
 	/** From this FWHM on, in px, a frame that was used counts as blurred. */
 	blurredPx: 8,
-	/** Share of the used frames' global weight that blurred ones hold. */
+	/** Share of the used frames' weight (`g_eff`) that blurred ones hold. */
 	blurredShare: 0.01,
 	/** Phases with an error. */
 	failedPhases: 0,
@@ -57,6 +57,7 @@ const SAMPLING = "registration_sampling.json";
 const REGISTRATION = "global_registration.json";
 const METRICS = "global_metrics.json";
 const DRIZZLE = "forward_drizzle.json";
+const WEIGHTS = "source_quality_plan.json";
 const EVENTS = "run_events.jsonl";
 const CONFIG = "effective_config.json";
 
@@ -175,7 +176,11 @@ function candidate(measures: Measures): Check {
 
 function blurred({ frameStats: frames }: Measures): Check {
 	const share = frames?.blurred?.share ?? null;
-	return judged("blurred", atMost("blurredShare", share, "percent", LIMITS.blurredShare), [METRICS, SAMPLING]);
+	return judged("blurred", atMost("blurredShare", share, "percent", LIMITS.blurredShare), [
+		WEIGHTS,
+		METRICS,
+		SAMPLING,
+	]);
 }
 
 /** A phase that ended otherwise than well. One that waits, runs or was left out is none. */

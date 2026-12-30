@@ -55,10 +55,14 @@ function files(): Record<string, unknown> {
 		},
 		"artifacts/registration_sampling.json": {
 			frames: frames.map((at) => ({
+				frame_id: `made-up:${at}`,
 				valid: at % 10 !== 0,
 				model_predicted: at % 10 === 0,
 				residual_applicable: at % 10 !== 0,
 			})),
+		},
+		"artifacts/source_quality_plan.json": {
+			quality_plan: { frames: frames.map((at) => ({ frame_id: `made-up:${at}`, g_eff: at / 300 })) },
 		},
 		"artifacts/effective_config.json": EFFECTIVE,
 		"artifacts/sampling_geometry.json": { coverage_gate: { valid_frames: 270 } },

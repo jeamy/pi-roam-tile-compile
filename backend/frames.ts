@@ -21,14 +21,23 @@ export const NO_FRAMES: FrameValues = {
 	weight: [],
 };
 
-/** Joins the three files by the frame's place in them; undefined as long as none of them tells of a frame. */
-export function framesOf(metricsFile: unknown, registrationFile: unknown, samplingFile: unknown): Frames | undefined {
-	const metrics = listOf(fieldsAt(metricsFile).metrics).map((one) => fieldsAt(one));
-	const sampling = listOf(fieldsAt(samplingFile).frames).map((one) => fieldsAt(one));
-	const cc = listOf(fieldsAt(registrationFile).cc);
+/** The runner's files that tell of single frames. */
+type FrameFiles = {
+	readonly metrics?: unknown;
+	readonly registration?: unknown;
+	readonly sampling?: unknown;
+	/** The weights the picture is made with. */
+	readonly weights?: unknown;
+};
+
+/** Joins the files by the frame's place in them, the weights by its id; undefined while none tells of a frame. */
+export function framesOf(files: FrameFiles): Frames | undefined {
+	const metrics = listOf(fieldsAt(files.metrics).metrics).map((one) => fieldsAt(one));
+	const sampling = listOf(fieldsAt(files.sampling).frames).map((one) => fieldsAt(one));
+	const cc = listOf(fieldsAt(files.registration).cc);
 	const total = sampling.length || metrics.length || cc.length;
 	if (total === 0) return undefined;
-	const { groups, group } = grouped(sampling, rejectedIn(registrationFile));
+	const { groups, group } = grouped(sampling, rejectedIn(files.registration));
 	// Files of different lengths are of different runs over the lights: their frames can't be told to be the same.
 	const measured = <T>(list: readonly T[], value: (one: T) => number | null) =>
 		list.length === total ? list.map((one) => rounded(value(one))) : new Array<null>(total).fill(null);
@@ -41,11 +50,25 @@ export function framesOf(metricsFile: unknown, registrationFile: unknown, sampli
 		stars: measured(metrics, ({ star_count }) => numberOf(star_count)),
 		// The runner writes 0 for a frame it could not register.
 		correlation: measured(cc, positiveOf),
-		weight: measured(metrics, ({ global_weight }) => numberOf(global_weight)),
+		weight: weightsOf(files.weights, sampling, total),
 	};
 	const key = createHash("sha256").update(JSON.stringify(columns)).digest("hex").slice(0, 24);
 	const values = { key, ...columns };
 	return { stats: sampling.length === 0 ? null : statsOf(values), values };
+}
+
+/**
+ * Each frame's `g_eff`: the factor its pixels go into the picture with. The `global_weight` beside the metrics is none
+ * in its place: the runner only chooses its reference frames by it.
+ */
+function weightsOf(file: unknown, sampling: readonly Fields[], total: number): (number | null)[] {
+	const plan = listOf(fieldsAt(file, "quality_plan").frames).map((one) => fieldsAt(one));
+	const byId = new Map(plan.map((one) => [textOf(one.frame_id, 300), numberOf(one.g_eff)]));
+	if (sampling.length === 0) return new Array<null>(total).fill(null);
+	return sampling.map((frame) => {
+		const id = textOf(frame.frame_id, 300);
+		return rounded(id === "" ? null : (byId.get(id) ?? null));
+	});
 }
 
 const rounded = (value: number | null) => (value === null ? null : Number(value.toPrecision(5)));

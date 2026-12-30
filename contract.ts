@@ -127,7 +127,10 @@ export const FrameGroup = obj({ code: str(), used: bool(), count: int(), first: 
 export type FrameGroup = Static<typeof FrameGroup>;
 
 const Split = obj({ used: MaybeNumber, lost: MaybeNumber });
-/** The frames used and left out, with their medians. `blurred`: those used though their FWHM is above the limit. */
+/**
+ * The frames used and left out, with their medians. `blurred`: those used though their FWHM is above the limit, with
+ * their share of the frame weight (`g_eff`), null while the weights aren't there.
+ */
 export const FrameStats = obj({
 	used: int(),
 	total: int(),

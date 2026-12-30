@@ -9,6 +9,7 @@ export type Night = {
 	readonly predicted?: (at: number) => boolean;
 	/** FWHM in px, 0 for none. */
 	readonly fwhm?: (at: number) => number;
+	/** `g_eff`; the made-up `global_weight` is another figure on purpose. */
 	readonly weight?: (at: number) => number;
 };
 
@@ -28,7 +29,7 @@ export function framesFiles(night: Night): Record<string, unknown> {
 				fwhm: fwhm(at),
 				background: lost(at) === undefined ? 2 : 7,
 				star_count: lost(at) === undefined ? 40 + (at % 5) : 3,
-				global_weight: weight(at),
+				global_weight: 50 + at,
 			})),
 		},
 		"artifacts/global_registration.json": {
@@ -39,11 +40,16 @@ export function framesFiles(night: Night): Record<string, unknown> {
 		},
 		"artifacts/registration_sampling.json": {
 			frames: list.map((at) => ({
+				frame_id: `made-up:${at}`,
 				source_index: at,
 				valid: lost(at) === undefined,
 				model_predicted: lost(at) !== undefined || predicted(at),
 				residual_applicable: lost(at) === undefined || lost(at) === "above",
 			})),
+		},
+		"artifacts/source_quality_plan.json": {
+			// By the frame's id, not by its place.
+			quality_plan: { frames: list.map((at) => ({ frame_id: `made-up:${at}`, g_eff: weight(at) })).reverse() },
 		},
 		"artifacts/sampling_geometry.json": {
 			coverage_gate: { valid_frames: list.filter((at) => lost(at) === undefined).length },

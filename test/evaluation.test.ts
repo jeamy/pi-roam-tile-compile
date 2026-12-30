@@ -16,11 +16,12 @@ import { CLOUDS, framesFiles, type Night } from "./fake-frames.ts";
 /** What the plugin makes of an invented night's frames. */
 function frames(night: Night) {
 	const files = framesFiles(night);
-	return framesOf(
-		files["artifacts/global_metrics.json"],
-		files["artifacts/global_registration.json"],
-		files["artifacts/registration_sampling.json"],
-	)!;
+	return framesOf({
+		metrics: files["artifacts/global_metrics.json"],
+		registration: files["artifacts/global_registration.json"],
+		sampling: files["artifacts/registration_sampling.json"],
+		weights: files["artifacts/source_quality_plan.json"],
+	})!;
 }
 
 describe("the frames of a run", () => {
@@ -55,26 +56,39 @@ describe("the frames of a run", () => {
 				{ fwhm: 3, background: -0.5, star_count: 9 },
 			],
 		};
-		const { values, stats } = framesOf(metrics, undefined, undefined)!;
+		const { values, stats } = framesOf({ metrics })!;
 		assert.equal(stats, null, "used or not isn't known without the sampling plan");
 		assert.deepEqual(values.fwhm, [null, 3]);
 		assert.deepEqual(values.stars, [0, 9]);
 		assert.deepEqual(values.background, [null, -0.5]);
 		assert.deepEqual(values.correlation, [null, null]);
-		assert.equal(framesOf({}, {}, {}), undefined);
+		assert.equal(framesOf({ metrics: {}, sampling: {} }), undefined);
+	});
+
+	it("have the weight they go into the picture with, by their id, and never the reference score in its place", () => {
+		const night: Night = { frames: 4, weight: (at) => at / 10 };
+		assert.deepEqual(frames(night).values.weight, [0, 0.1, 0.2, 0.3]);
+		const files = framesFiles(night);
+		const [metrics, sampling] = [
+			files["artifacts/global_metrics.json"],
+			files["artifacts/registration_sampling.json"],
+		];
+		assert.deepEqual(framesOf({ metrics, sampling })?.values.weight, [null, null, null, null]);
+		const weights = { quality_plan: { frames: [{ frame_id: "made-up:2", g_eff: 0.7 }] } };
+		assert.deepEqual(framesOf({ metrics, sampling, weights })?.values.weight, [null, null, 0.7, null]);
 	});
 
 	it("aren't matched with a file that tells of another number of them", () => {
 		const files = framesFiles({ frames: 10 });
 		const metrics = { metrics: [{ fwhm: 3 }] };
-		const { values, stats } = framesOf(metrics, undefined, files["artifacts/registration_sampling.json"])!;
+		const { values, stats } = framesOf({ metrics, sampling: files["artifacts/registration_sampling.json"] })!;
 		assert.deepEqual(values.fwhm, new Array(10).fill(null));
 		assert.deepEqual([stats?.used, stats?.blurred], [10, null]);
 	});
 
 	it("name a frame without a usable transform as such", () => {
 		const sampling = { frames: [{ valid: false, model_predicted: false, residual_applicable: true }] };
-		assert.equal(framesOf(undefined, undefined, sampling)?.stats?.groups[0]?.code, "noTransform");
+		assert.equal(framesOf({ sampling })?.stats?.groups[0]?.code, "noTransform");
 	});
 });
 
@@ -91,6 +105,7 @@ function measuresOf(night: Night, other: Partial<Measures> = {}): Measures {
 			sampling: file("registration_sampling"),
 			drizzle: file("forward_drizzle"),
 			config: file("effective_config"),
+			weights: file("source_quality_plan"),
 		},
 		run.events,
 	);
@@ -195,6 +210,7 @@ describe("the checks", () => {
 		assert.equal(measuresOf(blurry).frameStats?.blurred?.frames, 4);
 		assert.equal(blurred.level, "ok");
 		assert.equal(blurred.held[0]?.value.toFixed(4), "0.0041");
+		assert.equal(blurred.sources[0], "source_quality_plan.json");
 		assert.equal(checked(measuresOf({ ...blurry, weight: () => 1 })).blurred.level, "check");
 		const unweighed = measuresOf({ ...blurry, weight: () => Number.NaN });
 		assert.deepEqual(unweighed.frameStats?.blurred, { frames: 4, share: null });

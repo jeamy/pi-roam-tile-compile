@@ -49,7 +49,7 @@ a run that broke off or failed shows what it left and is never called evaluated.
 - **Summary**: the result picture, the key figures beside those of a comparison run, the checks, and the candidates the
   result was chosen from. The comparison run is the last one ticked in the Runs tile, else the last completed run before
   this one with the same input folder. The page says which rule applied, or that there is none.
-- **Frame metrics**: FWHM, background, stars detected, correlation and global weight of every frame, under one pointer:
+- **Frame metrics**: FWHM, background, stars detected, correlation and frame weight of every frame, under one pointer:
   mouse, finger, arrow keys (with Shift ten frames, Page Up and Down 25, Home and End) or the frame's number. Frames left
   out are marked, with the reason. Frames count from 1.
 - **Pipeline phases**: each phase with its duration and what it logged as it ended, and the frames left out by reason.
@@ -57,6 +57,10 @@ a run that broke off or failed shows what it left and is never called evaluated.
 A frame counts as used when the run's sampling plan (`registration_sampling.json`) calls it valid. The registration may
 reject a frame that is used all the same: the runner predicts its position and leaves it out only when the stars don't
 confirm that.
+
+The frame weight is `g_eff` from `source_quality_plan.json`: the factor a frame goes into the picture with. A run without that
+file has no frame weights. `global_weight` in `global_metrics.json` isn't shown in its place: the runner only chooses its
+reference frames by it.
 
 The checks are fixed rules. Each shows its value, its limit, where the limit is from, and the file. They name no causes.
 
@@ -68,7 +72,7 @@ The checks are fixed rules. Each shows its value, its limit, where the limit is 
 | PCC residual | at most `pcc.max_residual_rms` | the run's config |
 | PCC residual over the comparison run's | at most 1.5 | plugin |
 | Choice of the candidate | follows the runner's threshold `fwhm_ratio_max` for Multiband over Raw; Uniform always asks for a look | the run's config |
-| Share of the global weight held by used frames with an FWHM above 8 px | at most 1 % | plugin |
+| Share of the frame weight held by used frames with an FWHM above 8 px | at most 1 % | plugin |
 | Phases with an error | none | plugin |
 
 If the backend once made an HTML report of the run, a button opens it, on a page of its own without access to your Pi. The

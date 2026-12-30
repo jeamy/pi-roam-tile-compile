@@ -101,7 +101,7 @@ function limitText(t: Words, { name, unit, limit, side, from }: Held): string {
 }
 
 function amount(t: Words, unit: Held["unit"], value: number): string {
-	if (unit === "percent") return `${t("number", value * 100, 2)} %`;
+	if (unit === "percent") return `${t("number", value * 100, value < 0.001 ? 3 : 2)} %`;
 	return t("number", value, unit === "stars" || unit === "phases" ? 0 : 3);
 }
 

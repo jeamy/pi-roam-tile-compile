@@ -18,6 +18,7 @@ const FILES = {
 	geometry: "artifacts/sampling_geometry.json",
 	drizzle: "artifacts/forward_drizzle.json",
 	quality: "artifacts/image_quality.json",
+	weights: "artifacts/source_quality_plan.json",
 	device: "artifacts/acceleration_context.json",
 	config: "artifacts/effective_config.json",
 } as const;
@@ -91,7 +92,7 @@ export function condense(read: Partial<Record<FileName, unknown>>, log: readonly
 	const device = fieldsAt(read.device);
 	const stars = fieldsAt(read.quality, "star_profiles");
 	const pcc = pccOf(log);
-	const { stats, values } = framesOf(read.metrics, read.registration, read.sampling) ?? {
+	const { stats, values } = framesOf(read) ?? {
 		stats: null,
 		values: NO_FRAMES,
 	};
