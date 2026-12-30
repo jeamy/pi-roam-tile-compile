@@ -1,11 +1,12 @@
 {
-	"name": "jeamy-tile-compile",
+	"name": "pi-roam-tile-compile",
 	"version": "0.1.0",
-	"description": "A table for tile_compile: watch a run's phases, log and result, look through its measurements and compare two runs, on a free canvas of connected tiles. Reads from the tile_compile backend, which you run yourself.",
+	"description": "A table for tile_compile: watch a run's phases, log and result, look through its measurements and compare two runs, on a free canvas of connected tiles. It only reads, from the tile_compile backend you run yourself.",
 	"keywords": [
 		"pi-roam-plugin"
 	],
 	"license": "MIT",
+	"repository": "github:jeamy/pi-roam-tile-compile",
 	"type": "module",
 	"exports": {
 		"./contract": "./contract.ts"
@@ -23,16 +24,16 @@
 		"@testing-library/user-event": "14.6.14",
 		"@types/node": "22.19.19",
 		"@types/ws": "8.18.2",
-		"typescript": "7.1.1-rc"
+		"typescript": "7.1.1-rc",
+		"ws": "8.23.4"
 	},
 	"scripts": {
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
-		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\""
+		"test:page": "PI_ROAM_BROWSER_TESTS=1 node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=40000 --test-force-exit \"test/page/*.test.ts\""
 	},
 	"dependencies": {
-		"ws": "8.23.4",
 		"yaml": "2.9.1"
 	}
 }

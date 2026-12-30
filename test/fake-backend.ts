@@ -29,7 +29,10 @@ function files(): Record<string, unknown> {
 	const none = { applicable: false, value: null, sample_count: 0 };
 	return {
 		"artifacts/global_metrics.json": {
-			metrics: frames.map((at) => ({ fwhm: at % 10 === 0 ? 0 : 3 + Math.sin(at / 20), global_weight: 1 + at / 300 })),
+			metrics: frames.map((at) => ({
+				fwhm: at % 10 === 0 ? 0 : 3 + Math.sin(at / 20),
+				global_weight: 1 + at / 300,
+			})),
 		},
 		"artifacts/global_registration.json": {
 			num_frames: 300,
@@ -73,8 +76,22 @@ export function finishedRun(id: string, { seconds = 60, day = 5 }: { seconds?: n
 	const events: object[] = [{ type: "run_start", ts: at(0), run_id: id }];
 	NAMES.forEach((name, n) => {
 		events.push({ type: "phase_start", phase: n, phase_name: name, ts: at(n) });
-		events.push({ type: "phase_progress", phase: n, phase_name: name, ts: at(n), progress: 0.4, substep: "step 4/10" });
-		events.push({ type: "phase_progress", phase: n, phase_name: name, ts: at(n), progress: 0.9, substep: "step 9/10" });
+		events.push({
+			type: "phase_progress",
+			phase: n,
+			phase_name: name,
+			ts: at(n),
+			progress: 0.4,
+			substep: "step 4/10",
+		});
+		events.push({
+			type: "phase_progress",
+			phase: n,
+			phase_name: name,
+			ts: at(n),
+			progress: 0.9,
+			substep: "step 9/10",
+		});
 		const pcc = name === "PCC" ? { residual_rms: 0.05, stars_used: 12 } : {};
 		events.push({ type: "phase_end", phase: n, phase_name: name, ts: at(n + 1), status: "ok", ...pcc });
 	});
@@ -82,7 +99,17 @@ export function finishedRun(id: string, { seconds = 60, day = 5 }: { seconds?: n
 	events.push({ type: "run_end", ts: at(17), status: "final_image_ready", success: true });
 	const modified = new Date(Date.UTC(2030, 0, day, 21)).toISOString();
 	const config = `registration:\n  star_topk: ${100 + day}\n  engine: made_up\nbge:\n  method: auto\n`;
-	return { id, dir: `/made-up/${id}`, status: "completed", modified, phases, current: null, events, files: files(), config };
+	return {
+		id,
+		dir: `/made-up/${id}`,
+		status: "completed",
+		modified,
+		phases,
+		current: null,
+		events,
+		files: files(),
+		config,
+	};
 }
 
 /** A run in its REGISTRATION at 40 %, with no files yet. */
@@ -118,7 +145,7 @@ const PNG = Buffer.from(
 	"base64",
 );
 
-type Answer = (request: IncomingMessage, response: ServerResponse) => void;
+type Answer = (request: IncomingMessage, response: ServerResponse) => unknown;
 
 export class FakeBackend {
 	runs: FakeRun[] = [];
@@ -167,13 +194,16 @@ export class FakeBackend {
 		for (const socket of this.#sockets?.clients ?? []) socket.terminate();
 		this.#sockets?.close();
 		this.#server?.closeAllConnections();
-		await new Promise<void>((resolve) => (this.#server === undefined ? resolve() : this.#server.close(() => resolve())));
+		await new Promise<void>((resolve) =>
+			this.#server === undefined ? resolve() : this.#server.close(() => resolve()),
+		);
 		this.#server = undefined;
 	}
 
 	/** Tells everyone following a run how `run` stands now. */
 	tell(run: FakeRun): void {
-		for (const socket of this.#sockets?.clients ?? []) if (socket.readyState === WebSocket.OPEN) socket.send(status(run));
+		for (const socket of this.#sockets?.clients ?? [])
+			if (socket.readyState === WebSocket.OPEN) socket.send(status(run));
 	}
 
 	/** Sends `text` as it is. */
@@ -190,16 +220,22 @@ export class FakeBackend {
 		return same.find((run) => run.dir === dir) ?? same[0];
 	}
 
-	#answer(request: IncomingMessage, response: ServerResponse): void {
+	#answer(request: IncomingMessage, response: ServerResponse): unknown {
 		this.asked.push(`${request.method} ${request.url}`);
 		const url = new URL(request.url!, "http://x");
 		const json = (value: unknown, code = 200) => {
 			response.writeHead(code, { "Content-Type": "application/json" });
-			response.end(JSON.stringify(value));
+			return response.end(JSON.stringify(value));
 		};
 		for (const [end, answer] of this.instead) if (url.pathname.endsWith(end)) return answer(request, response);
 		if (url.pathname === "/api/runs") {
-			const items = this.runs.map(({ id, dir, status, modified }) => ({ run_id: id, name: id, path: dir, status, modified }));
+			const items = this.runs.map(({ id, dir, status, modified }) => ({
+				run_id: id,
+				name: id,
+				path: dir,
+				status,
+				modified,
+			}));
 			return json({ items, total: items.length });
 		}
 		const run = this.#runOf(request.url!);
@@ -216,9 +252,9 @@ export class FakeBackend {
 		}
 		if (url.pathname.endsWith("/image-preview")) {
 			response.writeHead(200, { "Content-Type": "image/png" });
-			return void response.end(this.picture);
+			return response.end(this.picture);
 		}
-		json({ error: "no such call" }, 404);
+		return json({ error: "no such call" }, 404);
 	}
 }
 

@@ -1,0 +1,318 @@
+// The free canvas: it pans and zooms, its tiles are dragged by their heads, and the wires between them follow. Where a
+// tile is belongs to the table and is saved; where the view is belongs to the page.
+import { Button, IconButton } from "@earendil-works/elanor-react";
+import { AddIcon, ErrorLine, ExpandLessIcon, ExpandMoreIcon, OpenInFullIcon } from "@earendil-works/pi-roam/v1/web";
+import {
+	type KeyboardEvent,
+	type PointerEvent,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import type { Layout, TileName } from "../contract.ts";
+import { useWords } from "../words.ts";
+import { type Box, type Camera, fit, STEP, snap, TILE_NAMES, TILE_WIDTH, zoomed } from "./geometry.ts";
+import styles from "./stage.module.css";
+import { type Link, Wires } from "./wires.tsx";
+
+export type Tile = {
+	readonly title: string;
+	/** In the head: how it stands. */
+	readonly status: string;
+	/** What a folded tile still says. */
+	readonly glance: ReactNode;
+	readonly body: ReactNode;
+};
+
+/** What an Editor may do to the layout; undefined for a reader. */
+export type Arranging = {
+	readonly move: (tile: TileName, x: number, y: number) => Promise<unknown>;
+	readonly fold: (tile: TileName, folded: boolean) => void;
+	readonly tidy: () => Promise<unknown>;
+	readonly error: string;
+};
+
+type Spot = { readonly x: number; readonly y: number };
+type Sizes = Readonly<Partial<Record<TileName, { readonly width: number; readonly height: number }>>>;
+type Drag = { readonly from: Spot; readonly at: Spot; readonly tile: TileName | undefined };
+
+const ARROWS: Readonly<Record<string, Spot>> = {
+	ArrowLeft: { x: -1, y: 0 },
+	ArrowRight: { x: 1, y: 0 },
+	ArrowUp: { x: 0, y: -1 },
+	ArrowDown: { x: 0, y: 1 },
+};
+
+export function Stage(props: {
+	readonly tiles: Readonly<Record<TileName, Tile>>;
+	readonly links: readonly Link[];
+	readonly layout: Layout;
+	readonly arranging: Arranging | undefined;
+	readonly onOpen: (tile: TileName) => void;
+	/** Where the view was left, undefined to show all. The page keeps it while a tile is open large. */
+	readonly camera: Camera | undefined;
+	readonly onCamera: (camera: Camera | undefined) => void;
+}) {
+	const { tiles, links, layout, arranging, onOpen, camera: kept, onCamera } = props;
+	const t = useWords();
+	const stage = useRef<HTMLDivElement>(null);
+	const [size, setSize] = useState({ width: 0, height: 0 });
+	const [sizes, setSizes] = useState<Sizes>({});
+	const [drag, setDrag] = useState<Drag>();
+	// Where the dragged tile was put last: letting go may come before that is drawn.
+	const dropped = useRef<Spot>(undefined);
+	// Where tiles were put here and the server hasn't said yet.
+	const [moved, setMoved] = useState<Readonly<Partial<Record<TileName, Spot>>>>({});
+
+	const boxes = useMemo(() => {
+		const boxOf = (name: TileName): Box => {
+			const { x, y } = moved[name] ?? layout[name];
+			return { x, y, width: TILE_WIDTH[name], height: sizes[name]?.height ?? 0 };
+		};
+		return { monitor: boxOf("monitor"), runs: boxOf("runs"), statistics: boxOf("statistics") };
+	}, [layout, moved, sizes]);
+	const measured = TILE_NAMES.every((name) => sizes[name] !== undefined) && size.width > 0;
+	const camera = kept ?? fit(Object.values(boxes), size);
+
+	useLayoutEffect(() => {
+		const element = stage.current!;
+		const observer = new ResizeObserver((entries) => {
+			for (const { target, borderBoxSize } of entries) {
+				const { inlineSize: width, blockSize: height } = borderBoxSize[0]!;
+				const name = (target as HTMLElement).dataset.tile as TileName | undefined;
+				if (name === undefined) setSize({ width, height });
+				else setSizes((now) => ({ ...now, [name]: { width, height } }));
+			}
+		});
+		observer.observe(element);
+		for (const tile of element.querySelectorAll("[data-tile]")) observer.observe(tile);
+		return () => observer.disconnect();
+	}, []);
+
+	const look = useRef({ camera, onCamera });
+	useLayoutEffect(() => {
+		look.current = { camera, onCamera };
+	});
+	useEffect(() => {
+		// React listens to the wheel passively: only a listener of our own may keep the page from scrolling along.
+		const element = stage.current!;
+		const onWheel = (event: WheelEvent) => {
+			event.preventDefault();
+			const { camera, onCamera } = look.current;
+			if (event.ctrlKey || event.metaKey) {
+				const { left, top } = element.getBoundingClientRect();
+				const zoom = camera.zoom * Math.exp(-event.deltaY * 0.002);
+				onCamera(zoomed(camera, zoom, event.clientX - left, event.clientY - top));
+			} else onCamera({ ...camera, x: camera.x - event.deltaX, y: camera.y - event.deltaY });
+		};
+		element.addEventListener("wheel", onWheel, { passive: false });
+		return () => element.removeEventListener("wheel", onWheel);
+	}, []);
+
+	const zoomBy = (by: number) => onCamera(zoomed(camera, camera.zoom * by, size.width / 2, size.height / 2));
+
+	const put = (tile: TileName, spot: Spot) => setMoved((now) => ({ ...now, [tile]: spot }));
+	/** Saves where `tile` was put; refused, it goes back. */
+	const settle = useCallback(
+		async (tile: TileName, spot: Spot) => {
+			await arranging?.move(tile, spot.x, spot.y);
+			setMoved((now) => {
+				if (now[tile] !== spot) return now; // moved on meanwhile
+				const { [tile]: _settled, ...others } = now;
+				return others;
+			});
+		},
+		[arranging],
+	);
+
+	const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+		const target = event.target as Element;
+		if (event.button !== 0 || target.closest("[data-still]") !== null) return;
+		const head = target.closest("[data-head]");
+		const tile = target.closest<HTMLElement>("[data-tile]")?.dataset.tile as TileName | undefined;
+		// A tile's body is for its content: its text can be selected.
+		if (tile !== undefined && (head === null || arranging === undefined)) return;
+		event.currentTarget.setPointerCapture(event.pointerId);
+		const at = tile === undefined ? camera : boxes[tile];
+		setDrag({ from: { x: event.clientX, y: event.clientY }, at: { x: at.x, y: at.y }, tile });
+	};
+	const onPointerMove = (event: PointerEvent) => {
+		if (drag === undefined) return;
+		const by = { x: event.clientX - drag.from.x, y: event.clientY - drag.from.y };
+		if (drag.tile === undefined) onCamera({ ...camera, x: drag.at.x + by.x, y: drag.at.y + by.y });
+		else if (by.x !== 0 || by.y !== 0) {
+			dropped.current = { x: snap(drag.at.x + by.x / camera.zoom), y: snap(drag.at.y + by.y / camera.zoom) };
+			put(drag.tile, dropped.current);
+		}
+	};
+	const onPointerEnd = () => {
+		if (drag?.tile !== undefined && dropped.current !== undefined) void settle(drag.tile, dropped.current);
+		dropped.current = undefined;
+		setDrag(undefined);
+	};
+
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
+		const arrow = ARROWS[event.key];
+		if (arrow !== undefined) onCamera({ ...camera, x: camera.x - arrow.x * 60, y: camera.y - arrow.y * 60 });
+		else if (event.key === "+") zoomBy(1.25);
+		else if (event.key === "-") zoomBy(0.8);
+		else if (event.key === "0") onCamera(undefined);
+		else return;
+		event.preventDefault();
+	};
+
+	return (
+		<div className={styles.frame}>
+			<section
+				aria-label={t("canvas")}
+				className={styles.stage}
+				data-panning={drag !== undefined && drag.tile === undefined ? "" : undefined}
+				data-stage=""
+				onKeyDown={onKeyDown}
+				onPointerCancel={onPointerEnd}
+				onPointerDown={onPointerDown}
+				// Who works in the view keeps it: it fits itself to the tiles only until then.
+				onPointerDownCapture={() => kept === undefined && onCamera(camera)}
+				onPointerMove={onPointerMove}
+				onPointerUp={onPointerEnd}
+				ref={stage}
+				style={{
+					backgroundPosition: `${camera.x}px ${camera.y}px`,
+					backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
+				}}
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: the canvas pans and zooms by keys
+				tabIndex={0}
+			>
+				<div
+					className={styles.world}
+					data-measured={measured ? "" : undefined}
+					style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})` }}
+				>
+					<Wires boxes={boxes} links={links} stage={stage} />
+					{TILE_NAMES.map((name) => (
+						<TileFrame
+							arranging={arranging}
+							folded={layout[name].folded}
+							key={name}
+							name={name}
+							onOpen={onOpen}
+							onPut={(spot) => put(name, spot)}
+							onSettle={(spot) => void settle(name, spot)}
+							spot={boxes[name]}
+							tile={tiles[name]}
+						/>
+					))}
+				</div>
+			</section>
+			<div className={styles.zoom} data-still="">
+				<IconButton aria-label={t("zoomOut")} onClick={() => zoomBy(0.8)}>
+					<span aria-hidden="true" className={styles.minus} />
+				</IconButton>
+				<Button density="compact" hierarchy="tertiary" onClick={() => onCamera(undefined)}>
+					{t("showAll")}
+				</Button>
+				<IconButton aria-label={t("zoomIn")} onClick={() => zoomBy(1.25)}>
+					<AddIcon />
+				</IconButton>
+				{arranging !== undefined && (
+					<Button
+						density="compact"
+						hierarchy="tertiary"
+						onClick={() => void arranging.tidy().then(() => onCamera(undefined))}
+					>
+						{t("tidy")}
+					</Button>
+				)}
+			</div>
+			<ul aria-label={t("legend")} className={styles.legend}>
+				<li>
+					<i aria-hidden="true" data-carries="run" />
+					{t("kindRun")}
+				</li>
+			</ul>
+			{arranging !== undefined && arranging.error !== "" && (
+				<div className={styles.error}>
+					<ErrorLine text={arranging.error} />
+				</div>
+			)}
+		</div>
+	);
+}
+
+function TileFrame(props: {
+	readonly name: TileName;
+	readonly tile: Tile;
+	readonly spot: Spot;
+	readonly folded: boolean;
+	readonly arranging: Arranging | undefined;
+	readonly onOpen: (tile: TileName) => void;
+	readonly onPut: (spot: Spot) => void;
+	readonly onSettle: (spot: Spot) => void;
+}) {
+	const { name, tile, spot, folded, arranging, onOpen, onPut, onSettle } = props;
+	const t = useWords();
+	const { title, status, glance, body } = tile;
+	// Keys pressed on end in one save, when they are let go.
+	const keyed = useRef<Spot>(undefined);
+	const onKeyDown = (event: KeyboardEvent) => {
+		const arrow = ARROWS[event.key];
+		if (arrow === undefined || arranging === undefined) return;
+		event.preventDefault();
+		const step = event.shiftKey ? STEP * 5 : STEP;
+		const from = keyed.current ?? spot;
+		keyed.current = { x: snap(from.x + arrow.x * step), y: snap(from.y + arrow.y * step) };
+		onPut(keyed.current);
+	};
+	const save = () => {
+		if (keyed.current !== undefined) onSettle(keyed.current);
+		keyed.current = undefined;
+	};
+	return (
+		<article
+			aria-label={title}
+			className={styles.tile}
+			data-tile={name}
+			style={{ left: spot.x, top: spot.y, width: TILE_WIDTH[name] }}
+		>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: a double press is a shortcut of the button beside it */}
+			<header className={styles.head} data-head="" onDoubleClick={() => onOpen(name)}>
+				<h2>
+					<button
+						aria-label={arranging === undefined ? t("open", title) : t("move", title)}
+						className={styles.grip}
+						onBlur={save}
+						// Only by keys: with a pointer the head is what the tile is dragged by.
+						onClick={(event) => event.detail === 0 && onOpen(name)}
+						onKeyDown={onKeyDown}
+						onKeyUp={save}
+						type="button"
+					>
+						{title}
+					</button>
+				</h2>
+				<span className={styles.status}>{status}</span>
+				<span className={styles.controls} data-still="">
+					{arranging !== undefined && (
+						<IconButton
+							aria-expanded={!folded}
+							aria-label={folded ? t("unfold", title) : t("fold", title)}
+							onClick={() => arranging.fold(name, !folded)}
+						>
+							{folded ? <ExpandMoreIcon /> : <ExpandLessIcon />}
+						</IconButton>
+					)}
+					<IconButton aria-label={t("open", title)} onClick={() => onOpen(name)}>
+						<OpenInFullIcon />
+					</IconButton>
+				</span>
+			</header>
+			<div className={styles.body}>{folded ? glance : body}</div>
+			<span aria-hidden="true" className={styles.port} data-side={name === "statistics" ? "in" : "out"} />
+		</article>
+	);
+}

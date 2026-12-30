@@ -1,5 +1,13 @@
 // The table on the server: its stored values, the feed they share, and the picture route.
-import { defineFacet, invalid } from "@earendil-works/pi-roam/v1";
+import {
+	type Ctx,
+	defineFacet,
+	forbidden,
+	invalid,
+	type PiRoamPrincipal,
+	Workspace,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { defaultAddress, readAddress } from "./backend/address.ts";
 import { sameRun, TableKind } from "./contract.ts";
@@ -57,6 +65,7 @@ export default defineFacet((host) => {
 					return null;
 				},
 				setAddress: async ({ address: typed }, ctx) => {
+					await checkAdmin(workspace, ctx);
 					const read = readAddress(typed);
 					if (read === undefined) {
 						throw invalid("args", "tile-compile: the address is no plain http or https origin", {
@@ -74,3 +83,20 @@ export default defineFacet((host) => {
 		},
 	});
 });
+
+/**
+ * Refuses a caller who isn't an Admin of the place. Whoever makes a table is its Admin, and an Editor may make one: that
+ * alone must not let them choose which address the Pi's server calls.
+ */
+async function checkAdmin(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	const place = await ctx.get(Workspace, { workspace });
+	try {
+		// Share is the place's Admins'.
+		if (place.setRole !== undefined) return;
+	} finally {
+		place.release();
+	}
+	throw forbidden("tile-compile: only an Admin of the place may set the backend's address", {
+		message: messages.message("onlyAdmin"),
+	});
+}

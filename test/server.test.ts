@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, until } from "@earendil-works/pi-roam/v1";
-import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, memberNames, until } from "@earendil-works/pi-roam/v1";
+import { type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { defaultAddress, readAddress } from "../backend/address.ts";
 import { type TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
@@ -28,7 +28,7 @@ afterEach(async () => {
 type Rung = Parameters<typeof k.role>[3];
 
 /** A new table and a person who is `rung` on it. */
-async function tableWith(rung: Rung): Promise<{ ann: PiRoamPrincipal; table: TableId }> {
+async function tableWith(rung: Rung): Promise<{ ann: PagePerson; table: TableId }> {
 	const ann = await k.person("Ann");
 	const table = await k.thingIn(k.pi);
 	await k.role(k.pi, table, { kind: "person", person: ann.person }, rung);
@@ -96,6 +96,7 @@ it("lets an Admin set another backend, which drops the runs chosen of the first"
 	const other = await FakeBackend.start(finishedRun("elsewhere"));
 	try {
 		const { ann, table } = await tableWith("admin");
+		await k.role(k.pi, k.pi, { kind: "person", person: ann.person }, "admin");
 		await k.holding(ann, k.pi, table, async (ref, ctx) => {
 			await until(ref.runs!, (runs) => runs.length === 2, within("the runs", ctx));
 			const { id, dir } = backend.runs[1]!;
@@ -109,6 +110,14 @@ it("lets an Admin set another backend, which drops the runs chosen of the first"
 	} finally {
 		await other.down();
 	}
+});
+
+it("keeps the address from an Editor who is Admin of a table they made", async () => {
+	const { ann, table } = await tableWith("admin");
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		await refused(ref.setAddress!({ address: "http://10.0.0.1" }, ctx), "forbidden", "onlyAdmin");
+		assert.equal(ref.address!.value, backend.address);
+	});
 });
 
 it("follows a run once however many have the table open", async () => {

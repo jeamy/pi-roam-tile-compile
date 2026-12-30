@@ -13,6 +13,7 @@ export function readAddress(text: string): string | undefined {
 	} catch {
 		return undefined;
 	}
-	const plain = url.pathname === "/" && url.search === "" && url.hash === "" && url.username === "" && url.password === "";
+	const plain =
+		url.pathname === "/" && url.search === "" && url.hash === "" && url.username === "" && url.password === "";
 	return plain && (url.protocol === "http:" || url.protocol === "https:") ? url.origin : undefined;
 }

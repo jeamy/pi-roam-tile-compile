@@ -1,0 +1,302 @@
+/* The canvas, after the plugin's mockup. Elanor's tokens; the colour of a wire says what it carries. */
+.frame {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	--carries-run: var(--semantic-color-text-positive);
+}
+
+.stage {
+	position: relative;
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	touch-action: none;
+	cursor: grab;
+	background-color: var(--semantic-color-background-surface);
+	background-image: radial-gradient(var(--semantic-color-border-secondary) 1px, transparent 1.2px);
+}
+
+.stage[data-panning] {
+	cursor: grabbing;
+}
+
+.stage:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+.world {
+	position: absolute;
+	inset-block-start: 0;
+	left: 0;
+	transform-origin: 0 0;
+	visibility: hidden;
+}
+
+/* Not before the tiles are measured: the view would jump. */
+.world[data-measured] {
+	visibility: visible;
+}
+
+.tile {
+	position: absolute;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+	box-shadow: 0 6px 18px color-mix(in srgb, var(--semantic-color-text-primary) 6%, transparent);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: auto;
+}
+
+.head {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: 7px 8px 7px 12px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	cursor: move;
+}
+
+.head h2 {
+	margin: 0;
+	font: var(--semantic-typography-ui-primary);
+}
+
+.grip {
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: inherit;
+}
+
+.grip:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 3px;
+}
+
+.status {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	text-align: end;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.controls {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.body {
+	padding: 12px;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+/* Where the wires end. */
+.port {
+	position: absolute;
+	inset-block-start: 14px;
+	inline-size: 12px;
+	block-size: 12px;
+	border: 2.5px solid var(--carries-run);
+	border-radius: 50%;
+	background: var(--semantic-color-background-canvas);
+}
+
+.port[data-side="in"] {
+	left: -6.5px;
+}
+
+.port[data-side="out"] {
+	right: -6.5px;
+}
+
+.wires {
+	position: absolute;
+	inset-block-start: 0;
+	left: 0;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: visible;
+}
+
+.wires g {
+	color: var(--carries-run);
+	cursor: pointer;
+	outline: none;
+}
+
+.wires path {
+	fill: none;
+}
+
+.line {
+	stroke: currentColor;
+	stroke-width: 2;
+	opacity: 0.65;
+	pointer-events: none;
+}
+
+.wires g:hover .line,
+.wires g:focus-visible .line,
+.wires g[data-open] .line {
+	stroke-width: 3.5;
+	opacity: 1;
+}
+
+.wires g[data-idle] .line {
+	stroke-dasharray: 6 5;
+}
+
+.wires circle {
+	fill: var(--semantic-color-background-canvas);
+	stroke: currentColor;
+	stroke-width: 2.5;
+}
+
+.hit {
+	stroke: transparent;
+	stroke-width: 16;
+	pointer-events: stroke;
+}
+
+.wires text {
+	fill: var(--semantic-color-text-secondary);
+	stroke: var(--semantic-color-background-surface);
+	stroke-width: 5px;
+	paint-order: stroke;
+	font: var(--semantic-typography-ui-tertiary);
+	text-anchor: middle;
+}
+
+.wires g:focus-visible text {
+	fill: var(--semantic-color-text-primary);
+	text-decoration: underline;
+}
+
+.flow {
+	stroke: currentColor;
+	stroke-width: 6;
+	stroke-linecap: round;
+	stroke-dasharray: 0.06 1.2;
+	pointer-events: none;
+	animation: flow 900ms ease-in-out both;
+}
+
+@keyframes flow {
+	from {
+		stroke-dashoffset: 0;
+	}
+	95% {
+		opacity: 1;
+	}
+	to {
+		stroke-dashoffset: -1;
+		opacity: 0;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.flow {
+		display: none;
+	}
+}
+
+.told {
+	position: absolute;
+	z-index: 2;
+	box-sizing: border-box;
+	inline-size: 290px;
+	padding: 10px 12px 12px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+	box-shadow: 0 6px 18px color-mix(in srgb, var(--semantic-color-text-primary) 10%, transparent);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: auto;
+}
+
+.told header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.told h3 {
+	margin: 0;
+	font: inherit;
+	font-weight: 600;
+}
+
+.told p {
+	margin: 6px 0 0;
+	overflow-wrap: anywhere;
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+}
+
+.zoom,
+.legend {
+	position: absolute;
+	inset-block-end: 12px;
+	z-index: 1;
+	display: flex;
+	align-items: center;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-canvas);
+}
+
+.zoom {
+	right: 12px;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	padding: 3px;
+}
+
+.minus {
+	inline-size: 14px;
+	block-size: 2px;
+	background: currentColor;
+}
+
+.legend {
+	left: 12px;
+	gap: var(--semantic-dimension-space-gap-medium);
+	margin: 0;
+	padding: 6px 11px;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-tertiary);
+	list-style: none;
+}
+
+.legend i {
+	display: inline-block;
+	inline-size: 15px;
+	block-size: 3px;
+	margin-inline-end: 6px;
+	border-radius: 2px;
+	background: var(--carries-run);
+	vertical-align: middle;
+}
+
+.error {
+	position: absolute;
+	inset-block-end: 60px;
+	left: 12px;
+	z-index: 1;
+}

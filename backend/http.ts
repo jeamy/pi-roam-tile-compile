@@ -81,7 +81,12 @@ export async function readConfig(address: string, run: RunRef, signal: AbortSign
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 /** A FITS file of the run as a PNG the backend renders. */
-export async function readPicture(address: string, run: RunRef, path: string, signal: AbortSignal): Promise<Uint8Array> {
+export async function readPicture(
+	address: string,
+	run: RunRef,
+	path: string,
+	signal: AbortSignal,
+): Promise<Uint8Array> {
 	const bytes = await body(address, runPath(run, "image-preview", { path }), PICTURE, signal);
 	if (!PNG.every((byte, at) => bytes[at] === byte)) throw bad("the picture");
 	return bytes;
@@ -110,7 +115,10 @@ async function body(address: string, path: string, limits: Limits, signal: Abort
 	const late = AbortSignal.timeout(limits.ms);
 	try {
 		// Never followed elsewhere: only the address an Admin set is asked.
-		const answer = await fetch(new URL(path, address), { redirect: "error", signal: AbortSignal.any([signal, late]) });
+		const answer = await fetch(new URL(path, address), {
+			redirect: "error",
+			signal: AbortSignal.any([signal, late]),
+		});
 		if (!answer.ok) {
 			await answer.body?.cancel();
 			throw new BackendFailure("refused", `the backend answered ${answer.status}`);
@@ -120,7 +128,8 @@ async function body(address: string, path: string, limits: Limits, signal: Abort
 		// Leaving the loop by a throw cancels the stream.
 		for await (const chunk of answer.body ?? []) {
 			size += chunk.byteLength;
-			if (size > limits.bytes) throw new BackendFailure("tooLarge", `an answer is larger than ${limits.bytes} bytes`);
+			if (size > limits.bytes)
+				throw new BackendFailure("tooLarge", `an answer is larger than ${limits.bytes} bytes`);
 			chunks.push(chunk);
 		}
 		return Buffer.concat(chunks);

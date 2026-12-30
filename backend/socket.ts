@@ -1,7 +1,7 @@
 // The run's WebSocket: the backend's one source of a run's status and phases that takes the run's folder and writes
 // nothing (`http.ts` says why `/status` isn't used).
 
-import { WebSocket } from "ws";
+import { WebSocket } from "@earendil-works/pi-roam/v1/server";
 import type { Phase, RunRef } from "../contract.ts";
 import { BackendFailure } from "./failure.ts";
 import { idSegment } from "./http.ts";
@@ -81,7 +81,8 @@ export function followRun(address: string, run: RunRef, heard: Heard, signal: Ab
 				return end(new BackendFailure("badAnswer", "a message of the run is no JSON"));
 			}
 			if (!isFields(message)) return end(new BackendFailure("badAnswer", "a message of the run is no object"));
-			if (message.type === "run_stream_error") return end(new BackendFailure("refused", "the backend can't read the run"));
+			if (message.type === "run_stream_error")
+				return end(new BackendFailure("refused", "the backend can't read the run"));
 			if (message.type !== "run_status") return heard.event();
 			const payload = message.payload;
 			if (!isFields(payload) || !Array.isArray(payload.phases) || typeof payload.status !== "string") {

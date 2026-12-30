@@ -1,0 +1,72 @@
+// The backend's words as people read them, and times as their page writes them.
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import type { Monitor } from "./contract.ts";
+import { secondsOf } from "./durations.ts";
+import { messages } from "./messages.ts";
+
+export const useWords = () => useMessages(messages).t;
+export type Words = ReturnType<typeof useWords>;
+
+/** How a run or a phase stands, for its colour. */
+export type Tone = "good" | "going" | "bad" | "quiet";
+
+export function toneOf(status: string): Tone {
+	if (status === "completed" || status === "ok" || status === "done") return "good";
+	if (status === "running") return "going";
+	return ["failed", "error", "aborted"].includes(status) ? "bad" : "quiet";
+}
+
+export function statusWord(t: Words, status: string): string {
+	switch (status) {
+		case "completed":
+		case "ok":
+		case "done":
+			return t("statusCompleted");
+		case "running":
+			return t("statusRunning");
+		case "pending":
+			return t("statusPending");
+		case "failed":
+		case "error":
+		case "aborted":
+			return t("statusFailed");
+		case "cancelled":
+		case "stopped":
+			return t("statusCancelled");
+		case "skipped":
+			return t("statusSkipped");
+		case "unknown":
+		case "":
+			return t("statusUnknown");
+		default:
+			return status;
+	}
+}
+
+/** How the shown run stands: how far it is while it runs, how long its phases took once it is done. */
+export function runWord(t: Words, monitor: Monitor): string {
+	const { status, phases, progress } = monitor;
+	if (status === "running" && phases.length > 0) return t("statusRunningAt", t("percent", progress));
+	const seconds = status === "completed" ? secondsOf(phases) : null;
+	return seconds === null ? statusWord(t, status) : t("statusFinishedIn", t("duration", seconds));
+}
+
+export function candidateName(t: Words, name: string): string {
+	switch (name) {
+		case "drizzle_raw":
+			return t("raw");
+		case "drizzle_uniform":
+			return t("uniform");
+		case "drizzle_multiband":
+			return t("multiband");
+		default:
+			return name;
+	}
+}
+
+const written = (at: string, format: Intl.DateTimeFormatOptions): string => {
+	const time = new Date(at);
+	return Number.isNaN(time.getTime()) ? "–" : time.toLocaleString([], format);
+};
+export const dayTime = (at: string) => written(at, { dateStyle: "medium", timeStyle: "short" });
+export const clock = (at: string) => written(at, { timeStyle: "medium" });

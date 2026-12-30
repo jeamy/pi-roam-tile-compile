@@ -1,0 +1,80 @@
+// What needs no server: the canvas's geometry, the condensed courses, the config's differences, and the texts.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { configChanges } from "../backend/config-changes.ts";
+import { seriesOf } from "../backend/measures.ts";
+import { secondsOf } from "../durations.ts";
+import { type Box, fit, wire, zoomed } from "../grid/geometry.ts";
+import { TableRoute } from "../table-route.ts";
+
+const box = (x: number, y: number): Box => ({ x, y, width: 400, height: 300 });
+
+describe("the canvas", () => {
+	it("fits every tile into the stage, never larger than life", () => {
+		const boxes = [box(-500, 0), box(900, 700)];
+		const { x, y, zoom } = fit(boxes, { width: 1000, height: 600 });
+		for (const one of boxes) {
+			assert.ok(one.x * zoom + x >= 0 && (one.x + one.width) * zoom + x <= 1000);
+			assert.ok(one.y * zoom + y >= 0 && (one.y + one.height) * zoom + y <= 600);
+		}
+		assert.equal(fit([box(0, 0)], { width: 4000, height: 4000 }).zoom, 1);
+	});
+
+	it("zooms around the point given, within its bounds", () => {
+		const camera = { x: 40, y: -20, zoom: 0.5 };
+		const next = zoomed(camera, 1, 300, 200);
+		assert.equal((300 - camera.x) / camera.zoom, (300 - next.x) / next.zoom);
+		assert.equal(zoomed(camera, 99, 0, 0).zoom, 2);
+		assert.equal(zoomed(camera, 0, 0, 0).zoom, 0.2);
+	});
+
+	it("joins tiles side by side at their sides, and in a column at foot and top", () => {
+		assert.equal(wire(box(0, 0), box(800, 0)).ends.length, 0);
+		assert.deepEqual(wire(box(0, 0), box(20, 500)).ends, [
+			{ x: 200, y: 300 },
+			{ x: 220, y: 500 },
+		]);
+	});
+});
+
+describe("a course over the frames", () => {
+	it("keeps a gap where nothing was measured, and is none when nothing was at all", () => {
+		assert.deepEqual(seriesOf([1, null, 3]), { frames: 3, points: [1, null, 3] });
+		assert.equal(seriesOf([null, null]), null);
+		assert.equal(seriesOf([]), null);
+	});
+
+	it("condenses many frames to medians that leave out what is missing", () => {
+		const series = seriesOf(Array.from({ length: 1300 }, (_, at) => (at % 10 === 0 ? null : 5)));
+		assert.equal(series?.points.length, 130);
+		assert.ok(series.points.every((point) => point === 5));
+	});
+});
+
+describe("two configs", () => {
+	it("differ value by value, a missing one as none", () => {
+		assert.deepEqual(configChanges("a:\n  b: 1\n  c: [1, 2]\n", "a:\n  b: 1.0\n  c: [1, 3]\nd: x\n"), [
+			{ key: "a.c", before: "[1,2]", after: "[1,3]" },
+			{ key: "d", before: null, after: '"x"' },
+		]);
+	});
+
+	it("aren't compared when one is no config", () => {
+		assert.equal(configChanges("a: 1", "just words"), undefined);
+		assert.equal(configChanges("a: [", "a: 1"), undefined);
+	});
+});
+
+it("adds up the phases that ran, and nothing when one of them has no duration", () => {
+	const phase = (status: string, seconds: number | null) => ({ name: "P", status, progress: 1, seconds });
+	assert.equal(secondsOf([phase("ok", 3), phase("skipped", null), phase("pending", null)]), 3);
+	assert.equal(secondsOf([phase("ok", 3), phase("running", null)]), null);
+	assert.equal(secondsOf([]), null);
+});
+
+it("reads a tile's piece of the address and no other", () => {
+	assert.equal(TableRoute.parse([])?.value, "table");
+	assert.equal(TableRoute.parse(["monitor"])?.value, "monitor");
+	assert.equal(TableRoute.parse(["monitor", "x"]), undefined);
+	assert.equal(TableRoute.parse(["lights"]), undefined);
+});

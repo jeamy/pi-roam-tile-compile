@@ -97,7 +97,12 @@ describe("a running run", () => {
 		const backend = await backendWith(run, finishedRun("night-1"));
 		const { until, feed } = follow(backend);
 		const first = await until(({ monitor, measures }) => monitor?.state === "live" && measures);
-		assert.deepEqual(first.monitor?.phases[3], { name: "REGISTRATION", status: "running", progress: 0.4, seconds: null });
+		assert.deepEqual(first.monitor?.phases[3], {
+			name: "REGISTRATION",
+			status: "running",
+			progress: 0.4,
+			seconds: null,
+		});
 		assert.equal(first.measures?.starWidth, null);
 		assert.equal(first.measures?.fwhm, null);
 		assert.ok(first.measures?.missing.includes("global_metrics.json"));

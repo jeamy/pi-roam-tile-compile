@@ -21,6 +21,7 @@ import {
 	type RunRef,
 	sameRun,
 } from "./contract.ts";
+import { secondsOf } from "./durations.ts";
 
 /** What the feed tells, each part replaced whole when it changes. */
 export type Told = {
@@ -175,7 +176,10 @@ export class Feed {
 		if (key === (this.#comparing?.key ?? "[]")) return;
 		this.#comparing?.over.abort();
 		this.#comparing = { key, over: new AbortController() };
-		if (chosen.length === 0) return this.#tell({ comparison: NO_COMPARISON });
+		if (chosen.length === 0) {
+			this.#tell({ comparison: NO_COMPARISON });
+			return;
+		}
 		const { signal } = this.#comparing.over;
 		const address = this.#address;
 		const reading = chosen.map((run): Compared => ({ run, problem: "none", seconds: null, measures: null }));
@@ -290,7 +294,10 @@ class Watch {
 			} catch (error) {
 				const problem = problemOf(error);
 				// What is known stays on the page; `problem` says that it may be old.
-				this.#set({ state: this.#monitor.phases.length > 0 && problem !== "otherFolder" ? "live" : "failed", problem });
+				this.#set({
+					state: this.#monitor.phases.length > 0 && problem !== "otherFolder" ? "live" : "failed",
+					problem,
+				});
 				if (failures === 0) this.#lost();
 			}
 			if (signal.aborted) return;
@@ -373,9 +380,7 @@ class Latest {
 /** The two configs' differences, null when one of them can't be read. */
 async function readChanges(address: string, before: RunRef, after: RunRef, signal: AbortSignal) {
 	try {
-		return (
-			configChanges(await readConfig(address, before, signal), await readConfig(address, after, signal)) ?? null
-		);
+		return configChanges(await readConfig(address, before, signal), await readConfig(address, after, signal)) ?? null;
 	} catch {
 		return null;
 	}
@@ -391,13 +396,6 @@ async function readCompared(address: string, run: Run, signal: AbortSignal): Pro
 	} catch (error) {
 		return { run, problem: problemOf(error), seconds: null, measures: null };
 	}
-}
-
-/** What the phases that ran took together; null while one of them has no duration: a sum without it would be wrong. */
-export function secondsOf(phases: readonly Phase[]): number | null {
-	const ran = phases.filter(({ status }) => status !== "skipped" && status !== "pending");
-	if (ran.length === 0 || ran.some(({ seconds }) => seconds === null)) return null;
-	return ran.reduce((sum, { seconds }) => sum + seconds!, 0);
 }
 
 const delayOf = ({ retryMs }: Pace, failures: number): number => retryMs[Math.min(failures, retryMs.length - 1)]!;

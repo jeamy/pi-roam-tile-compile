@@ -1,0 +1,170 @@
+.table {
+	container-type: inline-size;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px;
+	padding: 6px 12px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+}
+
+.bar button {
+	padding: 4px 9px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.bar button:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.bar button[aria-current] {
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+}
+
+.bar button:focus-visible,
+.card:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.connection {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-inline-start: auto;
+	color: var(--semantic-color-text-secondary);
+}
+
+.connection i {
+	inline-size: 8px;
+	block-size: 8px;
+	border-radius: 50%;
+	background: var(--semantic-color-text-secondary);
+}
+
+.connection[data-state="online"] i {
+	background: var(--semantic-color-text-positive);
+}
+
+.connection[data-state="offline"] i {
+	background: var(--semantic-color-text-negative);
+}
+
+.offline {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	padding: 8px 12px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	border-inline-start: 3px solid var(--semantic-color-text-warning);
+	background: var(--semantic-color-background-canvas);
+}
+
+.offline output {
+	flex: 1 1 16rem;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.large {
+	flex: 1;
+	min-block-size: 0;
+	padding: 14px;
+	overflow: auto;
+}
+
+.large > header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 10px;
+	margin-block-end: 12px;
+}
+
+.large > header h2 {
+	margin: 0;
+	font: var(--semantic-typography-heading-app-5);
+}
+
+.large > header > button {
+	margin-inline-start: auto;
+}
+
+.quiet {
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	overflow-wrap: anywhere;
+}
+
+.phone {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 24px;
+	min-block-size: 0;
+	padding: 12px 12px calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	overflow: auto;
+}
+
+.card {
+	position: relative;
+	flex: none;
+	min-block-size: 58px;
+	padding: 11px 13px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.card[data-carries]::before {
+	content: "";
+	position: absolute;
+	inset-block: -25px auto;
+	inset-inline-start: 24px;
+	inline-size: 2px;
+	block-size: 24px;
+	background: var(--semantic-color-text-positive);
+}
+
+.cardHead {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.cardHead > b {
+	flex: none;
+}
+
+.cardHead > span {
+	overflow-wrap: anywhere;
+	text-align: end;
+}
+
+.glance {
+	display: block;
+	overflow-wrap: anywhere;
+}
