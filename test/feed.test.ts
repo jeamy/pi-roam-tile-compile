@@ -6,7 +6,7 @@ import { type Choice, sameRun } from "../contract.ts";
 import { Feed, NOTHING, type Pace, type Told } from "../feed.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun, withStacking } from "./fake-backend.ts";
 
-const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5 };
+const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5, pingMs: 30, unknownMs: 100 };
 
 const closing: (() => unknown)[] = [];
 afterEach(async () => {
@@ -227,6 +227,65 @@ describe("a backend that isn't there", () => {
 		const { until } = follow(backend);
 		const { connection } = await until(({ connection }) => connection.state === "offline");
 		assert.deepEqual([connection.problem, connection.seenAt], ["unreachable", ""]);
+	});
+});
+
+describe("a run's connection", () => {
+	const lives = ({ asked }: FakeBackend) => asked.filter((request) => request.startsWith("WS")).length;
+
+	it("is made anew when it went dead without a word, what is known staying", async () => {
+		const backend = new FakeBackend();
+		backend.runs = [runningRun("night-2")];
+		backend.pongs = false;
+		await backend.up();
+		closing.push(() => backend.down());
+		const { until, now } = follow(backend);
+		await until(({ monitor }) => monitor?.problem === "timeout");
+		assert.equal(now().monitor?.phases.length, 15);
+		await until(({ monitor }) => monitor?.problem === "none");
+		assert.ok(lives(backend) >= 2);
+	});
+
+	it("is kept while the backend answers its pings", async () => {
+		const backend = await backendWith(runningRun("night-2"));
+		await follow(backend).until(({ monitor }) => monitor?.state === "live");
+		await new Promise((resolve) => setTimeout(resolve, PACE.pingMs * 8));
+		assert.equal(lives(backend), 1);
+	});
+});
+
+describe("a run of unknown state", () => {
+	/** Between two phases a run without a job of the backend's own has no state it can tell. */
+	const between = () => {
+		const run = runningRun("night-2");
+		run.current = null;
+		run.phases[3] = { phase: "REGISTRATION", status: "ok", pct: 1, duration_s: 90 };
+		return run;
+	};
+
+	it("is followed on: it may be between two phases", async () => {
+		const run = runningRun("night-2");
+		const backend = await backendWith(run);
+		const { until } = follow(backend);
+		await until(({ monitor }) => monitor?.state === "live");
+		Object.assign(run, between(), { status: "unknown" });
+		backend.tell(run);
+		const { monitor } = await until(({ monitor }) => monitor?.status === "unknown");
+		assert.equal(monitor?.state, "live");
+		run.status = "running";
+		run.phases[4] = { phase: "NORMALIZED_CACHE", status: "running", pct: 0.1 };
+		backend.tell(run);
+		await until(({ monitor }) => monitor?.status === "running");
+		assert.equal(backend.asked.filter((request) => request.startsWith("WS")).length, 1);
+	});
+
+	it("is taken for over once it stays unknown", async () => {
+		const run = Object.assign(between(), { status: "unknown" });
+		const backend = await backendWith(run);
+		const { until } = follow(backend);
+		await until(({ monitor }) => monitor?.state === "live");
+		await until(({ monitor }) => monitor?.state === "ended");
+		await settled(() => backend.connections === 0);
 	});
 });
 

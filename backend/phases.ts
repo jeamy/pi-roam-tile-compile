@@ -10,6 +10,10 @@ export const KNOWN_PHASES: readonly string[] = [
 	...["BGE", "PCC", "HYPERMETRIC_STRETCH"],
 ];
 
+/** `phases` of a run that is over: one still running broke off with it. */
+export const brokenOff = (phases: readonly Phase[]): Phase[] =>
+	phases.map((phase) => (phase.status === "running" ? { ...phase, status: "aborted" } : phase));
+
 /**
  * `phases` with each one the pipeline's list doesn't have moved behind the phase that started before it, as far as
  * `events` (the run's last ones) tell; without a word about it, it stays at the end.

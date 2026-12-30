@@ -7,6 +7,7 @@ import { isAway, problemOf } from "./backend/failure.ts";
 import { readConfig, readFiles, readLog, readPicture, readRuns } from "./backend/http.ts";
 import { logLines } from "./backend/log.ts";
 import { readMeasures } from "./backend/measures.ts";
+import { brokenOff } from "./backend/phases.ts";
 import { type Picture, pictureOf } from "./backend/picture.ts";
 import { followRun, isOver, type RunStatus, readStatus } from "./backend/socket.ts";
 import {
@@ -49,8 +50,18 @@ export type Pace = {
 	readonly retryMs: readonly number[];
 	/** Between two reads of the log of a run that goes on. */
 	readonly logMs: number;
+	/** Between two pings of the run's connection: one unanswered by the next ends it. */
+	readonly pingMs: number;
+	/** How long a run may stay of unknown state before it counts as over. */
+	readonly unknownMs: number;
 };
-const PACE: Pace = { listMs: 15_000, retryMs: [2000, 4000, 8000, 15_000], logMs: 3000 };
+const PACE: Pace = {
+	listMs: 15_000,
+	retryMs: [2000, 4000, 8000, 15_000],
+	logMs: 3000,
+	pingMs: 30_000,
+	unknownMs: 60_000,
+};
 
 /** The run the table shows: the one chosen, else the newest that runs, else the newest. */
 export const shownRun = (runs: readonly Run[], choice: Choice): Run | undefined => {
@@ -318,6 +329,11 @@ class Watch {
 		while (!signal.aborted) {
 			const over = new AbortController();
 			let ended = false;
+			let unknown: ReturnType<typeof setTimeout> | undefined;
+			const finish = (status: RunStatus) => {
+				this.#heard({ ...status, phases: brokenOff(status.phases) }, true);
+				over.abort();
+			};
 			try {
 				await followRun(
 					this.#address,
@@ -325,12 +341,17 @@ class Watch {
 					{
 						status: (status) => {
 							failures = 0;
+							clearTimeout(unknown);
 							ended = isOver(status.status);
-							this.#heard(status, ended);
-							if (ended) over.abort();
+							// Between two phases the backend can't tell the state of a run it has no job of.
+							const waits = status.status === "unknown";
+							if (waits) unknown = setTimeout(() => finish(status), this.#pace.unknownMs);
+							this.#heard(status, ended && !waits);
+							if (ended && !waits) over.abort();
 						},
 						event: () => this.#readLog.ask(),
 					},
+					this.#pace.pingMs,
 					AbortSignal.any([signal, over.signal]),
 				);
 				if (ended && !signal.aborted) {
@@ -347,6 +368,8 @@ class Watch {
 					problem,
 				});
 				if (failures === 0) this.#feed.lost();
+			} finally {
+				clearTimeout(unknown);
 			}
 			if (signal.aborted) return;
 			await sleep(delayOf(this.#pace, failures++), signal, (wake) => {

@@ -6,7 +6,7 @@ import type { Phase, RunRef } from "../contract.ts";
 import { BackendFailure } from "./failure.ts";
 import { idSegment } from "./http.ts";
 import { fieldsAt, isFields, listOf, numberOf, positiveOf, textOf } from "./parse.ts";
-import { orderPhases } from "./phases.ts";
+import { brokenOff, orderPhases } from "./phases.ts";
 
 /** A status holds the run's last 200 events. */
 const MESSAGE_BYTES = 8 * 1024 * 1024;
@@ -22,7 +22,7 @@ export type RunStatus = {
 };
 
 const OVER = new Set(["completed", "failed", "cancelled", "aborted", "stopped", "error", "unknown"]);
-/** Whether a run in `status` goes on no more, unless someone resumes it. */
+/** Whether a run in `status` goes on no more, unless someone resumes it. `unknown`: as far as a list can tell. */
 export const isOver = (status: string): boolean => OVER.has(status);
 
 export type Heard = {
@@ -34,9 +34,16 @@ export type Heard = {
 
 /**
  * Follows `run` until `signal` ends or the connection does. Resolves when `signal` ended it; rejects with a
- * `BackendFailure` otherwise. The connection is closed either way.
+ * `BackendFailure` otherwise. The connection is closed either way. It is pinged every `pingMs`: one that went dead tells nothing by
+ * itself.
  */
-export function followRun(address: string, run: RunRef, heard: Heard, signal: AbortSignal): Promise<void> {
+export function followRun(
+	address: string,
+	run: RunRef,
+	heard: Heard,
+	pingMs: number,
+	signal: AbortSignal,
+): Promise<void> {
 	return new Promise((resolve, reject) => {
 		const url = new URL(`/api/ws/runs/${idSegment(run.id)}?${new URLSearchParams({ run_dir: run.dir })}`, address);
 		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -51,6 +58,7 @@ export function followRun(address: string, run: RunRef, heard: Heard, signal: Ab
 			if (over) return;
 			over = true;
 			clearTimeout(first);
+			clearInterval(beat);
 			signal.removeEventListener("abort", stop);
 			// Closing says goodbye; a backend that doesn't answer it is cut off.
 			if (socket.readyState === WebSocket.OPEN) {
@@ -63,6 +71,16 @@ export function followRun(address: string, run: RunRef, heard: Heard, signal: Ab
 		};
 		const stop = () => end();
 		const first = setTimeout(() => end(new BackendFailure("timeout", "the run's status did not come")), FIRST_MS);
+		let answered = true;
+		const beat = setInterval(() => {
+			if (socket.readyState !== WebSocket.OPEN) return;
+			if (!answered) return end(new BackendFailure("timeout", "the run's connection went dead"));
+			answered = false;
+			socket.ping();
+		}, pingMs);
+		socket.on("pong", () => {
+			answered = true;
+		});
 		// Kept for the socket's whole life: an error after the end must not go unheard.
 		socket.on("error", (error) =>
 			end(
@@ -112,7 +130,7 @@ export async function readStatus(address: string, run: RunRef, signal: AbortSign
 		},
 		event: () => {},
 	};
-	await followRun(address, run, heard, AbortSignal.any([signal, done.signal]));
+	await followRun(address, run, heard, FIRST_MS, AbortSignal.any([signal, done.signal]));
 	if (read === undefined) throw new BackendFailure("unreachable", "the read was given up");
 	return read;
 }
@@ -120,21 +138,20 @@ export async function readStatus(address: string, run: RunRef, signal: AbortSign
 /** The payload's status. A phase the backend leaves running in a run that is over broke off with it. */
 function statusOf(payload: Readonly<Record<string, unknown>>): RunStatus {
 	const runStatus = textOf(payload.status, 40).toLowerCase() || "unknown";
-	const over = isOver(runStatus) && runStatus !== "unknown";
 	const phases = listOf(payload.phases).flatMap((item): Phase[] => {
 		const phase = fieldsAt(item);
 		const name = textOf(phase.phase, 80);
 		if (name === "") return [];
-		const said = textOf(phase.status, 40).toLowerCase() || "pending";
-		const status = over && said === "running" ? "aborted" : said;
+		const status = textOf(phase.status, 40).toLowerCase() || "pending";
 		const seconds = numberOf(phase.duration_s);
 		return [{ name, status, progress: share(phase.pct), seconds: seconds !== null && seconds >= 0 ? seconds : null }];
 	});
+	const ordered = orderPhases(phases, listOf(payload.events));
 	return {
 		status: runStatus,
 		phase: textOf(payload.current_phase, 80),
 		progress: share(payload.progress),
-		phases: orderPhases(phases, listOf(payload.events)),
+		phases: isOver(runStatus) && runStatus !== "unknown" ? brokenOff(ordered) : ordered,
 	};
 }
 

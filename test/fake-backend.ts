@@ -156,6 +156,8 @@ export class FakeBackend {
 	/** Answers in the place of the usual ones, by the path's end (`/api/runs`, `/logs`). */
 	readonly instead = new Map<string, Answer>();
 	picture = PNG;
+	/** Whether the next `up` answers pings: without, its connections look alive and are dead. */
+	pongs = true;
 	port = 0;
 	#server: Server | undefined;
 	#sockets: WebSocketServer | undefined;
@@ -178,7 +180,7 @@ export class FakeBackend {
 
 	async up(): Promise<void> {
 		const server = createServer((request, response) => this.#answer(request, response));
-		const sockets = new WebSocketServer({ server });
+		const sockets = new WebSocketServer({ server, autoPong: this.pongs });
 		sockets.on("connection", (socket, request) => {
 			this.asked.push(`WS ${request.url}`);
 			const run = this.#runOf(request.url!);
