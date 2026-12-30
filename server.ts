@@ -1,21 +1,75 @@
-// The counter kind on the server: its count, a value per counter that the base stores, versions and retires with the
-// counter, and what a counter is for one caller (the things layer admits; nothing here checks a caller).
-import { defineFacet, int } from "@earendil-works/pi-roam/v1";
+// The table on the server: its stored values, the feed they share, and the picture route.
+import { defineFacet, invalid } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
-import { CounterKind } from "./contract.ts";
-import { tileCompilePlugin } from "./plugin.ts";
-
-/** A counter's count: 0 until first incremented. */
-const Count = tileCompilePlugin.thingValue(CounterKind, "count", { version: 1, schema: int(), empty: 0 });
+import { defaultAddress, readAddress } from "./backend/address.ts";
+import { sameRun, TableKind } from "./contract.ts";
+import { serveFeed } from "./feed-object.ts";
+import { START_LAYOUT } from "./grid/geometry.ts";
+import { messages } from "./messages.ts";
+import { AddressValue, ChoiceValue, LayoutValue, TableFeed } from "./own.server.ts";
+import { pictureUrl, servePictures } from "./picture-route.ts";
 
 export default defineFacet((host) => {
-	thingServer(host, CounterKind, {
-		values: [Count],
-		implement: ({ thing, self }) => {
-			const count = Count.at(self, thing);
+	serveFeed(host);
+	servePictures(host);
+	thingServer(host, TableKind, {
+		values: [AddressValue, LayoutValue, ChoiceValue],
+		implement: ({ thing, workspace, self }) => {
+			const address = AddressValue.at(self, thing);
+			const layout = LayoutValue.at(self, thing);
+			const choice = ChoiceValue.at(self, thing);
+			const feed = self.get(TableFeed, { table: thing });
 			return {
-				count: () => count.value,
-				increment: (ctx) => count.update((n) => n + 1, ctx),
+				address: () => self.derive([address.value], ([set]) => set || defaultAddress()),
+				layout: () => layout.value,
+				choice: () => choice.value,
+				connection: () => feed.connection,
+				runs: () => feed.runs,
+				monitor: () => feed.monitor,
+				measures: () => feed.measures,
+				comparison: () => feed.comparison,
+				pictureUrl: ({ key }, ctx) => pictureUrl(workspace, thing, key, ctx),
+				askAgain: (ctx) => feed.askAgain(ctx),
+				move: async ({ tile, x, y }, ctx) => {
+					await layout.update((now) => ({ ...now, [tile]: { ...now[tile], x, y } }), ctx);
+					return null;
+				},
+				fold: async ({ tile, folded }, ctx) => {
+					await layout.update((now) => ({ ...now, [tile]: { ...now[tile], folded } }), ctx);
+					return null;
+				},
+				tidy: async (ctx) => {
+					await layout.update(() => START_LAYOUT, ctx);
+					return null;
+				},
+				watchRun: async ({ run }, ctx) => {
+					if (run !== null) await feed.listed({ run }, ctx);
+					await choice.update((now) => ({ ...now, watched: run }), ctx);
+					return null;
+				},
+				compare: async ({ run, on }, ctx) => {
+					// One that is gone from the list can still be taken out.
+					if (on) await feed.listed({ run }, ctx);
+					await choice.update((now) => {
+						const others = now.compared.filter((one) => !sameRun(one, run));
+						return { ...now, compared: on ? [...others, run].slice(-2) : others };
+					}, ctx);
+					return null;
+				},
+				setAddress: async ({ address: typed }, ctx) => {
+					const read = readAddress(typed);
+					if (read === undefined) {
+						throw invalid("args", "tile-compile: the address is no plain http or https origin", {
+							message: messages.message("badAddress"),
+						});
+					}
+					// The runs chosen are the other backend's.
+					if (read !== (address.value.value || defaultAddress())) {
+						await choice.update(() => ({ watched: null, compared: [] }), ctx);
+					}
+					await address.update(() => read, ctx);
+					return null;
+				},
 			};
 		},
 	});

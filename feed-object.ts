@@ -1,0 +1,61 @@
+// The feed as an object of the server: it lives while someone has the table open and a little longer, so that a reload
+// finds the run's connection still there.
+import { type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { defaultAddress } from "./backend/address.ts";
+import { Feed, NOTHING } from "./feed.ts";
+import { messages } from "./messages.ts";
+import { AddressValue, ChoiceValue, TableFeed } from "./own.server.ts";
+
+const LINGER_MS = 10_000;
+
+export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(
+		TableFeed,
+		({ table }, self) => {
+			const address = AddressValue.at(self, table);
+			const choice = ChoiceValue.at(self, table);
+			const connection = self.writable(NOTHING.connection);
+			const runs = self.writable(NOTHING.runs);
+			const monitor = self.writable(NOTHING.monitor);
+			const measures = self.writable(NOTHING.measures);
+			const comparison = self.writable(NOTHING.comparison);
+			const feed = self.open(
+				async () => {
+					// `stop` comes before the attempt ends: nothing is set after it.
+					const opened = new Feed((part) => {
+						if (part.connection !== undefined) connection.set(part.connection);
+						if (part.runs !== undefined) runs.set(part.runs);
+						if (part.monitor !== undefined) monitor.set(part.monitor);
+						if (part.measures !== undefined) measures.set(part.measures);
+						if (part.comparison !== undefined) comparison.set(part.comparison);
+					});
+					opened.setChoice(choice.value.value);
+					opened.setAddress(address.value.value || defaultAddress());
+					return opened;
+				},
+				(opened) => opened.stop(),
+			);
+			self.on(address.value, ({ value }) => feed.value.setAddress(value || defaultAddress()));
+			self.on(choice.value, ({ value }) => feed.value.setChoice(value));
+			return {
+				connection: self.derive([connection], ([value]) => value),
+				runs: self.derive([runs], ([value]) => value),
+				monitor: self.derive([monitor], ([value]) => value),
+				measures: self.derive([measures], ([value]) => value),
+				comparison: self.derive([comparison], ([value]) => value),
+				askAgain: async () => {
+					feed.value.retry();
+					return null;
+				},
+				listed: async ({ run }) => {
+					if (feed.value.lists(run)) return null;
+					throw invalid("args", "tile-compile: the backend lists no such run", {
+						message: messages.message("noSuchRun"),
+					});
+				},
+				picture: async ({ key }) => (await feed.value.picture(key)) ?? null,
+			};
+		},
+		{ linger: LINGER_MS },
+	);
+}

@@ -1,0 +1,132 @@
+// What the table reads from the backend over HTTP: one function per call, each with a time and a size limit, its answer
+// checked here. There is no general proxy, and nothing here changes a run.
+//
+// `GET /api/runs/<id>/status` is left out on purpose: for a finished run the backend writes a file into the run's
+// folder when it answers it. The run's WebSocket (`socket.ts`) tells the same status and phases, and writes nothing.
+
+import type { Run, RunRef } from "../contract.ts";
+import { BackendFailure } from "./failure.ts";
+import { isFields, listOf, numberOf, textOf } from "./parse.ts";
+
+const KIB = 1024;
+const MIB = 1024 * KIB;
+
+type Limits = { readonly ms: number; readonly bytes: number };
+const LIST: Limits = { ms: 20_000, bytes: 2 * MIB };
+const LOG: Limits = { ms: 20_000, bytes: 16 * MIB };
+const FILES: Limits = { ms: 20_000, bytes: 16 * MIB };
+// The backend sends a JSON file twice, parsed and as text.
+const FILE: Limits = { ms: 30_000, bytes: 48 * MIB };
+const CONFIG: Limits = { ms: 20_000, bytes: 2 * MIB };
+// It renders the picture from a FITS file of up to some hundred MiB.
+const PICTURE: Limits = { ms: 90_000, bytes: 32 * MIB };
+
+/** The log's last lines read: enough for a whole run with its progress lines. */
+const LOG_LINES = 2000;
+
+export type RunFile = { readonly path: string; readonly size: number };
+
+/** The backend's runs, the newest first. */
+export async function readRuns(address: string, signal: AbortSignal): Promise<Run[]> {
+	const answer = await json(address, "/api/runs", LIST, signal);
+	if (!isFields(answer) || !Array.isArray(answer.items)) throw bad("the list of runs");
+	return answer.items.flatMap((item): Run[] => {
+		if (!isFields(item)) return [];
+		const id = textOf(item.run_id, 1024);
+		const dir = textOf(item.path, 4096);
+		if (id === "" || dir === "") return [];
+		const status = textOf(item.status, 40).toLowerCase();
+		return [{ id, dir, name: textOf(item.name, 300) || id, status, modified: textOf(item.modified, 40) }];
+	});
+}
+
+/** The last lines of the run's event log, each a JSON object. */
+export async function readLog(address: string, run: RunRef, signal: AbortSignal): Promise<unknown[]> {
+	const answer = await json(address, runPath(run, "logs", { tail: String(LOG_LINES) }), LOG, signal);
+	if (!isFields(answer) || !Array.isArray(answer.lines)) throw bad("the log");
+	return answer.lines.flatMap((line) => {
+		try {
+			return [JSON.parse(String(line)) as unknown];
+		} catch {
+			return []; // a line being written
+		}
+	});
+}
+
+/** The files in the run's folder. */
+export async function readFiles(address: string, run: RunRef, signal: AbortSignal): Promise<RunFile[]> {
+	const answer = await json(address, runPath(run, "artifacts"), FILES, signal);
+	if (!isFields(answer) || !Array.isArray(answer.items)) throw bad("the list of files");
+	return listOf(answer.items).flatMap((item): RunFile[] => {
+		if (!isFields(item)) return [];
+		const path = textOf(item.path, 4096);
+		return path === "" ? [] : [{ path, size: numberOf(item.size) ?? 0 }];
+	});
+}
+
+/** A JSON file of the run. `path` is one of the plugin's own, never a page's. */
+export async function readJsonFile(address: string, run: RunRef, path: string, signal: AbortSignal): Promise<unknown> {
+	const answer = await json(address, runPath(run, "artifacts/view", { path }), FILE, signal);
+	if (!isFields(answer) || answer.is_json !== true) throw bad(path);
+	return answer.json;
+}
+
+/** The run's config, as YAML. */
+export async function readConfig(address: string, run: RunRef, signal: AbortSignal): Promise<string> {
+	const answer = await json(address, runPath(run, "config"), CONFIG, signal);
+	if (!isFields(answer) || typeof answer.config !== "string") throw bad("the config");
+	return answer.config;
+}
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/** A FITS file of the run as a PNG the backend renders. */
+export async function readPicture(address: string, run: RunRef, path: string, signal: AbortSignal): Promise<Uint8Array> {
+	const bytes = await body(address, runPath(run, "image-preview", { path }), PICTURE, signal);
+	if (!PNG.every((byte, at) => bytes[at] === byte)) throw bad("the picture");
+	return bytes;
+}
+
+/** A run's id in an address, in the backend's own encoding: an id may hold slashes. */
+export const idSegment = (id: string): string => `b64_${Buffer.from(id, "utf8").toString("base64url")}`;
+
+function runPath(run: RunRef, call: string, query: Readonly<Record<string, string>> = {}): string {
+	return `/api/runs/${idSegment(run.id)}/${call}?${new URLSearchParams({ ...query, run_dir: run.dir })}`;
+}
+
+const bad = (what: string) => new BackendFailure("badAnswer", `the backend's answer for ${what} is not as expected`);
+
+async function json(address: string, path: string, limits: Limits, signal: AbortSignal): Promise<unknown> {
+	const bytes = await body(address, path, limits, signal);
+	try {
+		return JSON.parse(new TextDecoder().decode(bytes));
+	} catch {
+		throw bad(path.split("?")[0]!);
+	}
+}
+
+/** The body of `GET address/path`, read up to `limits`; the read stops at the first byte too many. */
+async function body(address: string, path: string, limits: Limits, signal: AbortSignal): Promise<Uint8Array> {
+	const late = AbortSignal.timeout(limits.ms);
+	try {
+		// Never followed elsewhere: only the address an Admin set is asked.
+		const answer = await fetch(new URL(path, address), { redirect: "error", signal: AbortSignal.any([signal, late]) });
+		if (!answer.ok) {
+			await answer.body?.cancel();
+			throw new BackendFailure("refused", `the backend answered ${answer.status}`);
+		}
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		// Leaving the loop by a throw cancels the stream.
+		for await (const chunk of answer.body ?? []) {
+			size += chunk.byteLength;
+			if (size > limits.bytes) throw new BackendFailure("tooLarge", `an answer is larger than ${limits.bytes} bytes`);
+			chunks.push(chunk);
+		}
+		return Buffer.concat(chunks);
+	} catch (error) {
+		if (error instanceof BackendFailure || signal.aborted) throw error;
+		if (late.aborted) throw new BackendFailure("timeout", `no answer within ${limits.ms} ms`);
+		throw new BackendFailure("unreachable", `${address} can't be reached`);
+	}
+}

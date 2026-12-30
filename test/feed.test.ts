@@ -1,0 +1,278 @@
+// The feed against a made-up backend: what it tells of a finished and a running run, of phases it doesn't know, of files
+// that are missing, and of a backend that goes away, comes back or answers nonsense.
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+import { type Choice, sameRun } from "../contract.ts";
+import { Feed, NOTHING, type Pace, type Told } from "../feed.ts";
+import { FakeBackend, type FakeRun, finishedRun, runningRun, withStacking } from "./fake-backend.ts";
+
+const PACE: Pace = { listMs: 40, retryMs: [20, 40], logMs: 5 };
+
+const closing: (() => unknown)[] = [];
+afterEach(async () => {
+	for (const close of closing.splice(0).reverse()) await close();
+});
+
+type Followed = { readonly feed: Feed; readonly now: () => Told; until(is: (told: Told) => unknown): Promise<Told> };
+
+/** A feed on `backend` and what it told last; `until` waits for a state, the test's timeout being its limit. */
+function follow(backend: FakeBackend, choice: Choice = { watched: null, compared: [] }): Followed {
+	let told: Told = NOTHING;
+	const waiting = new Set<() => void>();
+	const feed = new Feed((part) => {
+		told = { ...told, ...part };
+		for (const look of [...waiting]) look();
+	}, PACE);
+	closing.push(() => feed.stop());
+	feed.setChoice(choice);
+	feed.setAddress(backend.address);
+	const until = (is: (told: Told) => unknown) =>
+		new Promise<Told>((resolve) => {
+			const look = () => {
+				if (!is(told)) return;
+				waiting.delete(look);
+				resolve(told);
+			};
+			waiting.add(look);
+			look();
+		});
+	return { feed, now: () => told, until };
+}
+
+async function backendWith(...runs: FakeRun[]): Promise<FakeBackend> {
+	const backend = await FakeBackend.start(...runs);
+	closing.push(() => backend.down());
+	return backend;
+}
+
+const refOf = ({ id, dir }: FakeRun) => ({ id, dir });
+const statusCalls = ({ asked }: FakeBackend) => asked.filter((request) => /\/status(\?|$)/.test(request));
+
+describe("a finished run", () => {
+	it("tells its phases, log, picture and measures, and lets go of its connection", async () => {
+		const backend = await backendWith(finishedRun("night-1"));
+		const { until } = follow(backend);
+		const { monitor, measures } = await until(({ measures, monitor }) => measures !== null && monitor?.log.length);
+		assert.equal(monitor?.state, "ended");
+		assert.equal(monitor.phases.length, 15);
+		assert.deepEqual(monitor.phases[0], { name: "SCAN_INPUT", status: "ok", progress: 1, seconds: 60 });
+		assert.equal(monitor.picture?.file, "outputs/stacked_rgb_hms.fits");
+		assert.equal(monitor.log.filter(({ kind }) => kind === "progress").length, 15, "one progress line per phase");
+		assert.equal(monitor.log.find(({ kind }) => kind === "warning")?.text, "an invented warning");
+		assert.equal(measures?.starWidth, 2.75);
+		assert.deepEqual([measures.framesUsed, measures.framesTotal], [270, 300]);
+		assert.deepEqual([measures.pccResidual, measures.pccStars], [0.05, 12]);
+		assert.equal(measures.device, "cuda, Made-up Card");
+		assert.equal(measures.fwhm?.points.length, 130);
+		assert.deepEqual(measures.missing, []);
+		await settled(() => backend.connections === 0);
+	});
+
+	it("shows a measure that doesn't apply as none, never as 0", async () => {
+		const { until } = follow(await backendWith(finishedRun("night-1")));
+		const { measures } = await until(({ measures }) => measures);
+		const uniform = measures!.candidates.find(({ name }) => name === "drizzle_uniform");
+		assert.deepEqual(uniform, { name: "drizzle_uniform", fwhm: null, p90: null, elongation: null, noise: 0.21 });
+		assert.ok(measures!.fwhm!.points.every((point) => point !== 0));
+		assert.ok(measures!.correlation!.points.every((point) => point !== 0));
+	});
+
+	it("is followed again once the list says that it changed: someone resumed it", async () => {
+		const run = finishedRun("night-1");
+		const backend = await backendWith(run);
+		const { until } = follow(backend);
+		await until(({ monitor }) => monitor?.state === "ended");
+		run.status = "running";
+		run.current = "BGE";
+		run.phases[12] = { phase: "BGE", status: "running", pct: 0.5 };
+		run.modified = "2030-01-07T00:00:00Z";
+		const { monitor } = await until(({ monitor }) => monitor?.state === "live");
+		assert.equal(monitor?.phase, "BGE");
+	});
+});
+
+describe("a running run", () => {
+	it("follows the phases live over one connection and reads the files as a phase ends", async () => {
+		const run = runningRun("night-2");
+		const backend = await backendWith(run, finishedRun("night-1"));
+		const { until, feed } = follow(backend);
+		const first = await until(({ monitor, measures }) => monitor?.state === "live" && measures);
+		assert.deepEqual(first.monitor?.phases[3], { name: "REGISTRATION", status: "running", progress: 0.4, seconds: null });
+		assert.equal(first.measures?.starWidth, null);
+		assert.equal(first.measures?.fwhm, null);
+		assert.ok(first.measures?.missing.includes("global_metrics.json"));
+		assert.equal(first.monitor?.picture, null);
+
+		run.phases[3] = { phase: "REGISTRATION", status: "ok", pct: 1, duration_s: 90 };
+		run.files = finishedRun("other").files;
+		backend.tell(run);
+		const later = await until(({ measures }) => measures?.framesTotal === 300);
+		assert.equal(later.monitor?.phases[3]?.seconds, 90);
+		assert.equal(backend.connections, 1);
+		assert.equal(backend.asked.filter((request) => request.startsWith("WS")).length, 1);
+		feed.stop();
+		await settled(() => backend.connections === 0);
+	});
+
+	it("goes before a newer finished one when the table shows the newest", async () => {
+		const newer = finishedRun("night-3", { day: 9 });
+		const { until } = follow(await backendWith(newer, runningRun("night-2")));
+		assert.equal((await until(({ monitor }) => monitor)).monitor?.run.id, "night-2");
+	});
+});
+
+it("shows a phase it doesn't know where the run had it", async () => {
+	const { until } = follow(await backendWith(withStacking(finishedRun("night-1"))));
+	const { monitor } = await until(({ monitor }) => monitor?.phases.length);
+	const names = monitor!.phases.map(({ name }) => name);
+	assert.equal(names.length, 16);
+	assert.equal(names[names.indexOf("MULTIBAND") + 1], "STACKING");
+	assert.equal(names[names.indexOf("STACKING") + 1], "ASTROMETRY");
+});
+
+it("never asks for /status, which writes into the run's folder", async () => {
+	const runs = [finishedRun("night-2", { day: 6 }), finishedRun("night-1")];
+	const backend = await backendWith(...runs);
+	const { until, feed } = follow(backend, { watched: null, compared: runs.map(refOf) });
+	const { monitor } = await until(({ comparison, measures }) => comparison.state === "ready" && measures);
+	await feed.picture(monitor!.picture!.key);
+	assert.ok(backend.asked.some((request) => request.includes("/image-preview")));
+	assert.deepEqual(statusCalls(backend), []);
+	assert.ok(
+		backend.asked.every((request) => /^(GET|WS) /.test(request)),
+		"it only reads",
+	);
+	const ofRuns = backend.asked.filter((request) => request.includes("/runs/"));
+	assert.ok(
+		ofRuns.every((request) => request.includes("run_dir=")),
+		"each names the run's folder too",
+	);
+});
+
+describe("a backend that isn't there", () => {
+	it("is tried again until it is back, what was known staying", async () => {
+		const run = runningRun("night-2");
+		const backend = await backendWith(run);
+		const { until } = follow(backend);
+		await until(({ monitor }) => monitor?.state === "live");
+		await backend.down();
+		const away = await until(({ connection }) => connection.state === "offline");
+		assert.equal(away.connection.problem, "unreachable");
+		assert.notEqual(away.connection.seenAt, "");
+		assert.notEqual(away.connection.nextAt, "");
+		assert.equal(away.runs.length, 1);
+		assert.equal(away.monitor?.phases.length, 15);
+		run.phases[3] = { phase: "REGISTRATION", status: "running", pct: 0.7 };
+		await backend.up();
+		const back = await until(({ monitor }) => monitor?.phases[3]?.progress === 0.7);
+		assert.equal(back.monitor?.problem, "none");
+		await until(({ connection }) => connection.state === "online");
+	});
+
+	it("is said from the start when it never answered", async () => {
+		const backend = await backendWith();
+		await backend.down();
+		const { until } = follow(backend);
+		const { connection } = await until(({ connection }) => connection.state === "offline");
+		assert.deepEqual([connection.problem, connection.seenAt], ["unreachable", ""]);
+	});
+});
+
+describe("an answer that can't be used", () => {
+	it("is refused when it isn't as expected, too large or an error", async () => {
+		const backend = await backendWith(finishedRun("night-1"));
+		const { until } = follow(backend);
+		await until(({ connection }) => connection.state === "online");
+		backend.instead.set("/api/runs", (_request, response) => response.end("<html>"));
+		await until(({ connection }) => connection.problem === "badAnswer");
+		backend.instead.set("/api/runs", (_request, response) => response.end('{"items":7}'));
+		await until(({ connection }) => connection.problem === "badAnswer");
+		backend.instead.set("/api/runs", (_request, response) => response.end(Buffer.alloc(3 * 1024 * 1024, 32)));
+		await until(({ connection }) => connection.problem === "tooLarge");
+		backend.instead.set("/api/runs", (_request, response) => response.writeHead(500).end());
+		await until(({ connection }) => connection.problem === "refused");
+		backend.instead.clear();
+		await until(({ connection }) => connection.state === "online");
+	});
+
+	it("is not followed to another address", async () => {
+		const other = await backendWith(finishedRun("elsewhere"));
+		const backend = await backendWith();
+		backend.instead.set("/api/runs", (_request, response) =>
+			response.writeHead(302, { Location: `${other.address}/api/runs` }).end(),
+		);
+		const { until } = follow(backend);
+		await until(({ connection }) => connection.state === "offline");
+		assert.deepEqual(other.asked, []);
+	});
+
+	it("leaves a file's values out and names the file", async () => {
+		const run = finishedRun("night-1");
+		run.files["artifacts/global_metrics.json"] = undefined; // listed, but not there to read
+		delete run.files["artifacts/image_quality.json"];
+		const { until } = follow(await backendWith(run));
+		const { measures } = await until(({ measures }) => measures);
+		assert.deepEqual(measures?.unreadable, ["global_metrics.json"]);
+		assert.deepEqual(measures?.missing, ["image_quality.json"]);
+		assert.deepEqual([measures?.fwhm, measures?.starWidth], [null, null]);
+		assert.equal(measures?.framesTotal, 300, "from the registration");
+	});
+
+	it("ends a run's connection that tells nonsense or too much, and says so", async () => {
+		const backend = await backendWith(runningRun("night-2"));
+		const { until } = follow(backend);
+		await until(({ monitor }) => monitor?.state === "live");
+		backend.say("{");
+		await until(({ monitor }) => monitor?.problem === "badAnswer");
+		await until(({ monitor }) => monitor?.problem === "none");
+		backend.say(" ".repeat(9 * 1024 * 1024));
+		await until(({ monitor }) => monitor?.problem === "tooLarge");
+		await until(({ monitor }) => monitor?.problem === "none");
+	});
+
+	it("is not shown when it is of a run in another folder", async () => {
+		const run = finishedRun("night-1");
+		const backend = await backendWith(run);
+		backend.instead.set("/api/runs", (_request, response) => {
+			const { id, status, modified } = run;
+			response.end(JSON.stringify({ items: [{ run_id: id, path: "/made-up/copy", name: id, status, modified }] }));
+		});
+		const { until } = follow(backend);
+		const { monitor } = await until(({ monitor }) => monitor?.state === "failed");
+		assert.equal(monitor?.problem, "otherFolder");
+		assert.deepEqual(monitor.phases, []);
+	});
+});
+
+describe("the choice", () => {
+	it("shows the run chosen, and compares two, the older first, with what their configs differ in", async () => {
+		const [older, newer] = [finishedRun("night-1", { seconds: 10 }), finishedRun("night-2", { day: 7 })];
+		const { feed, until } = follow(await backendWith(newer, older));
+		await until(({ monitor }) => monitor?.run.id === "night-2");
+		feed.setChoice({ watched: refOf(older), compared: [refOf(newer), refOf(older)] });
+		await until(({ monitor }) => sameRun(monitor?.run ?? null, older));
+		const { comparison } = await until(({ comparison }) => comparison.state === "ready");
+		assert.deepEqual(
+			comparison.runs.map(({ run, seconds }) => [run.id, seconds]),
+			[
+				["night-1", 150],
+				["night-2", 900],
+			],
+		);
+		assert.deepEqual(comparison.changes, [{ key: "registration.star_topk", before: "105", after: "107" }]);
+		feed.setChoice({ watched: null, compared: [] });
+		await until(({ comparison }) => comparison.state === "none");
+	});
+
+	it("says when a config can't be read instead of showing no differences", async () => {
+		const runs = [finishedRun("night-2", { day: 7 }), finishedRun("night-1")];
+		runs[0]!.config = "a: [";
+		const { until } = follow(await backendWith(...runs), { watched: null, compared: runs.map(refOf) });
+		assert.equal((await until(({ comparison }) => comparison.state === "ready")).comparison.changes, null);
+	});
+});
+
+/** Waits until `is` holds of something the feed doesn't tell. */
+async function settled(is: () => boolean): Promise<void> {
+	while (!is()) await new Promise((resolve) => setTimeout(resolve, 5));
+}

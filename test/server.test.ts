@@ -1,38 +1,133 @@
-// The counter kind on the server: Write increments and the count follows; a Viewer reads it and can't increment.
+// The table on the server: who may do what, what a table keeps, its backend's address, and the one feed everyone shares.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
-import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { CounterKind } from "../contract.ts";
+import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, until } from "@earendil-works/pi-roam/v1";
+import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { defaultAddress, readAddress } from "../backend/address.ts";
+import { type TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
-import counterServer from "../server.ts";
+import tableServer from "../server.ts";
+import { FakeBackend, finishedRun, runningRun } from "./fake-backend.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
-let k: KindServer<typeof CounterKind>;
+let k: KindServer<typeof TableKind>;
+let backend: FakeBackend;
 beforeEach(async () => {
-	k = await kindServer({ name: tileCompilePlugin.name, root: ROOT, server: counterServer }, CounterKind, context);
+	backend = await FakeBackend.start(finishedRun("night-2", { day: 7 }), finishedRun("night-1"));
+	process.env.TILE_COMPILE_ADDRESS = backend.address;
+	k = await kindServer({ name: tileCompilePlugin.name, root: ROOT, server: tableServer }, TableKind, context);
 });
-afterEach(() => k.close());
+afterEach(async () => {
+	await k.close();
+	await backend.down();
+	delete process.env.TILE_COMPILE_ADDRESS;
+});
 
-it("increments for a Participant (Write)", async () => {
+type Rung = Parameters<typeof k.role>[3];
+
+/** A new table and a person who is `rung` on it. */
+async function tableWith(rung: Rung): Promise<{ ann: PiRoamPrincipal; table: TableId }> {
 	const ann = await k.person("Ann");
-	const counter = await k.thingIn(k.pi);
-	await k.role(k.pi, counter, { kind: "person", person: ann.person }, "participant");
-	await k.holding(ann, k.pi, counter, async (ref, ctx) => {
-		await ref.increment!(ctx);
-		await ref.increment!(ctx);
-		await until(ref.count!, (count) => count === 2, within("the count", ctx));
+	const table = await k.thingIn(k.pi);
+	await k.role(k.pi, table, { kind: "person", person: ann.person }, rung);
+	return { ann, table };
+}
+
+it("gives a Viewer everything to read and nothing to change", async () => {
+	const { ann, table } = await tableWith("viewer");
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		await until(ref.runs!, (runs) => runs.length === 2, within("the runs", ctx));
+		await until(ref.monitor!, (monitor) => monitor?.state === "ended", within("the run", ctx));
+		await ref.askAgain!(ctx);
+		for (const member of ["move", "fold", "tidy", "watchRun", "compare", "setAddress"] as const) {
+			assert.equal(ref[member], undefined, member);
+		}
 	});
 });
 
-it("lets a Viewer read the count, not increment it", async () => {
-	const ann = await k.person("Ann");
-	const counter = await k.thingIn(k.pi);
-	await k.role(k.pi, counter, { kind: "person", person: ann.person }, "viewer");
-	await k.holding(ann, k.pi, counter, async (ref, ctx) => {
-		assert.equal(ref.increment, undefined);
-		await until(ref.count!, (count) => count === 0, within("the count", ctx));
+it("lets an Editor arrange and choose, but not set the address", async () => {
+	const { ann, table } = await tableWith("editor");
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		assert.equal(ref.setAddress, undefined);
+		await Promise.all([
+			ref.move!({ tile: "runs", x: 700, y: -30 }, ctx),
+			ref.fold!({ tile: "runs", folded: true }, ctx),
+			ref.move!({ tile: "monitor", x: 50, y: 60 }, ctx),
+		]);
+		await until(ref.layout!, ({ runs }) => runs.x === 700 && runs.folded, within("the layout", ctx));
+		assert.deepEqual(ref.layout!.value.monitor, { x: 50, y: 60, folded: false });
+		await ref.tidy!(ctx);
+		await until(ref.layout!, ({ monitor }) => monitor.x === 0, within("the first layout", ctx));
 	});
+});
+
+it("offers no way to start, stop, resume, save or delete", () => {
+	const { state, methods, events } = memberNames(TableKind.contract);
+	const members = [...state, ...methods, ...events];
+	assert.ok(members.includes("watchRun"));
+	assert.ok(members.every((name) => !/start|stop|resume|save|delete/i.test(name)));
+});
+
+it("shows a chosen run after a restart too, and takes at most two into the comparison", async () => {
+	const { ann, table } = await tableWith("editor");
+	const [newer, older] = backend.runs.map(({ id, dir }) => ({ id, dir }));
+	backend.runs.push(finishedRun("night-0", { day: 2 }));
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		await until(ref.runs!, (runs) => runs.length === 3, within("the runs", ctx));
+		await ref.watchRun!({ run: older! }, ctx);
+		await until(ref.monitor!, (monitor) => monitor?.run.id === "night-1", within("the chosen run", ctx));
+		for (const { id, dir } of backend.runs) await ref.compare!({ run: { id, dir }, on: true }, ctx);
+		await until(ref.choice!, ({ compared }) => compared.length === 2, within("the choice", ctx));
+		assert.deepEqual(
+			ref.choice!.value.compared.map(({ id }) => id),
+			["night-1", "night-0"],
+		);
+		await refused(ref.watchRun!({ run: { ...newer!, dir: "/elsewhere" } }, ctx), "invalid", "noSuchRun");
+	});
+	await k.reload();
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		await until(ref.monitor!, (monitor) => monitor?.run.id === "night-1", within("the chosen run", ctx));
+	});
+});
+
+it("lets an Admin set another backend, which drops the runs chosen of the first", async () => {
+	const other = await FakeBackend.start(finishedRun("elsewhere"));
+	try {
+		const { ann, table } = await tableWith("admin");
+		await k.holding(ann, k.pi, table, async (ref, ctx) => {
+			await until(ref.runs!, (runs) => runs.length === 2, within("the runs", ctx));
+			const { id, dir } = backend.runs[1]!;
+			await ref.watchRun!({ run: { id, dir } }, ctx);
+			await refused(ref.setAddress!({ address: "file:///etc" }, ctx), "invalid", "badAddress");
+			await ref.setAddress!({ address: `${other.address}/` }, ctx);
+			await until(ref.monitor!, (monitor) => monitor?.run.id === "elsewhere", within("the other's run", ctx));
+			assert.equal(ref.address!.value, other.address);
+			assert.equal(ref.choice!.value.watched, null);
+		});
+	} finally {
+		await other.down();
+	}
+});
+
+it("follows a run once however many have the table open", async () => {
+	backend.runs = [runningRun("night-3")];
+	const table = await k.thingIn(k.pi);
+	const people = [await k.person("Ann"), await k.person("Ben"), await k.person("Cem")];
+	const { held } = await k.holders(people, k.pi, table);
+	for (const { ref, ctx } of held) {
+		await until(ref.monitor!, (monitor) => monitor?.state === "live", within("the run", ctx));
+	}
+	assert.equal(backend.connections, 1);
+	assert.equal(backend.asked.filter((request) => request.startsWith("WS")).length, 1);
+});
+
+it("takes a plain origin as an address and nothing else", () => {
+	assert.equal(readAddress(" http://pc.example:8080/ "), "http://pc.example:8080");
+	for (const text of ["", "pc:8080", "ftp://pc", "http://a:b@pc", "http://pc/x", "http://pc/?q", "javascript:1"]) {
+		assert.equal(readAddress(text), undefined, text);
+	}
+	delete process.env.TILE_COMPILE_ADDRESS;
+	assert.equal(defaultAddress(), "http://127.0.0.1:8080");
 });
