@@ -2,6 +2,7 @@
 // person's call of `ask` alone, once: it is written down before it is sent, and neither a broken connection, a restart
 // nor another try of the page sends it again. Everything else here reads, or acts on a card a person pressed.
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { checkCaller } from "../admin.ts";
 import { defaultAddress } from "../backend/address.ts";
 import { BackendFailure, problemOf } from "../backend/failure.ts";
@@ -26,6 +27,7 @@ import {
 	readUsage,
 	refer,
 	removeTalk,
+	type Stored,
 	setupOf,
 	talkOfRef,
 } from "./calls.ts";
@@ -50,6 +52,8 @@ import {
 	type Usage,
 } from "./model.ts";
 import { AiValue, TableAi } from "./own.server.ts";
+import { piPrices } from "./pi-prices.ts";
+import { comparedWith, PriceNotes } from "./price-notes.ts";
 import { NO_TALK } from "./reading.ts";
 import { formOf, kindOf } from "./subjects.ts";
 
@@ -79,6 +83,10 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 			const desk = self.get(TableDesk, { table });
 			const feed = self.get(TableFeed, { table });
 			const holds = keeperOf(self.get(Holds, {}));
+			const runtime = self.registry(ServerRuntime);
+			const notes = self.get(PriceNotes, {});
+			const besidePi = async (stored: Stored, ctx: Ctx<PiRoamPrincipal>) =>
+				comparedWith(await piPrices(runtime, stored.offers), stored, notes, ctx);
 			const reach = self.writable<Reach>({ state: "reading", problem: "none", closed: false });
 			const setup = self.writable<Setup | null>(null);
 			const usage = self.writable<Usage | null>(null);
@@ -107,8 +115,8 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 			async function readNow(signal: AbortSignal, from?: string): Promise<{ setup: Setup; usage: Usage }> {
 				try {
 					const at = from ?? reachable();
-					const [settings, used] = await Promise.all([readSettings(at, signal), readUsage(at, signal)]);
-					const now = setupOf(settings);
+					const [stored, used] = await Promise.all([readSettings(at, signal), readUsage(at, signal)]);
+					const now = setupOf({ ...stored, ...(await besidePi(stored, own())) });
 					if (at === addressNow()) {
 						setup.set(now);
 						usage.set(used);

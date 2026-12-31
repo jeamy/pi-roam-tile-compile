@@ -33,7 +33,7 @@ export function Runs(props: {
 		<>
 			<ul className={styles.runs}>
 				{listed.map((run) => {
-					const { id, dir, name, modified } = run;
+					const { id, dir, name, modified, result } = run;
 					const shown = sameRun(monitor?.run ?? null, run);
 					const compared = choice.compared.some((one) => sameRun(one, run));
 					const ending = endings.find((one) => sameRun(one.run, run));
@@ -46,6 +46,12 @@ export function Runs(props: {
 							<span className={styles.runTime}>
 								{ending === undefined ? dayTime(modified) : <EndingBrief ending={ending} />}
 							</span>
+							{/* One that ended well has one: small, only the others say so. */}
+							{result === true && (large || run.status !== "completed") && (
+								<span className={styles.quiet} data-has-result="">
+									{t("hasResult")}
+								</span>
+							)}
 							{large && <span className={styles.quiet}>{dir}</span>}
 							{choosing === undefined && <span className={styles.hidden}>{why}</span>}
 						</>
@@ -67,7 +73,14 @@ export function Runs(props: {
 											<span className={styles.runWords} tabIndex={why === undefined ? undefined : 0} />
 										) : (
 											<button
-												aria-label={[t("showRun", name), dayTime(modified), why].filter(Boolean).join(", ")}
+												aria-label={[
+													t("showRun", name),
+													dayTime(modified),
+													why,
+													result === true && t("hasResult"),
+												]
+													.filter(Boolean)
+													.join(", ")}
 												aria-pressed={shown}
 												className={styles.runWords}
 												onClick={() => choosing.watch({ id, dir })}

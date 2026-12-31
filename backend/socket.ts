@@ -21,6 +21,8 @@ export type RunStatus = {
 	readonly reason: string;
 	readonly progress: number;
 	readonly phases: readonly Phase[];
+	/** What makes the backend call it running, in its own word; `""` where it doesn't say. */
+	readonly activity: string;
 };
 
 const OVER = new Set(["completed", "failed", "cancelled", "aborted", "stopped", "error", "unknown"]);
@@ -154,6 +156,7 @@ function statusOf(payload: Readonly<Record<string, unknown>>): RunStatus {
 		phase: textOf(payload.current_phase, 80),
 		reason: textOf(payload.error, 600).trim(),
 		progress: share(payload.progress),
+		activity: textOf(payload.activity, 40),
 		// The backend calls a run completed as PCC ends: what runs after it goes on.
 		phases: isOver(runStatus) && !["unknown", "completed"].includes(runStatus) ? brokenOff(ordered) : ordered,
 	};

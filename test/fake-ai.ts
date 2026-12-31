@@ -89,6 +89,10 @@ export class FakeAi {
 		} as Fields,
 		budget: { monat_usd: 10 } as Fields,
 	};
+	/** A backend from before price tiers leaves them out without a word. */
+	hasTiers = true;
+	/** What a newer one fills in for a model where the prices saved say nothing, as it answers. */
+	fills: Record<string, Fields> = {};
 	readonly keys = new Map([["invented", "stored-long-ago"]]);
 	spent = 1.5;
 	readonly talks = new Map<string, Fields>();
@@ -264,10 +268,12 @@ export class FakeAi {
 					if (Number((body.grenzen as Fields | undefined)?.max_runden) === 13) {
 						return no(400, "INVALID_ARGUMENTS", "grenzen.max_runden ist erfunden falsch");
 					}
-					Object.assign(this.settings, body);
+					const { preise, ...others } = body;
+					Object.assign(this.settings, others);
+					if (preise !== undefined) this.settings.preise = this.#priced(preise as Record<string, Fields>);
 					if (body.modus !== undefined) this.settings.modus_wirksam = String(body.modus);
 				}
-				return json({ ...this.settings, keys: this.#keyStates() });
+				return json({ ...this.settings, preise: this.#filled(), keys: this.#keyStates() });
 			}
 			case "key":
 				if (method === "PUT") this.keys.set(id, String(body.key));
@@ -308,6 +314,25 @@ export class FakeAi {
 		}
 	}
 
+	#filled(): Fields {
+		return Object.fromEntries(
+			Object.entries(this.settings.preise as Record<string, Fields>).map(([model, price]) => {
+				const more = Object.entries(this.fills[model] ?? {}).filter(([name]) => price[name] === null);
+				return [model, { ...price, ...Object.fromEntries(more) }];
+			}),
+		);
+	}
+	/** The new prices are all there are; a model without word of its tiers keeps those it had. */
+	#priced(prices: Record<string, Fields>): Fields {
+		const before = this.settings.preise as Record<string, Fields>;
+		return Object.fromEntries(
+			Object.entries(prices).map(([model, { stufen = before[model]?.stufen, ...rate }]) => [
+				model,
+				// An empty list stays: deleted is something else than never set.
+				this.hasTiers && Array.isArray(stufen) ? { ...rate, stufen } : rate,
+			]),
+		);
+	}
 	#keyStates() {
 		return Object.fromEntries(
 			this.settings.angebote.map(({ kennung }) => [

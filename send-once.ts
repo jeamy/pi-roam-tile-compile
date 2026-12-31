@@ -174,16 +174,25 @@ export type Sent<T> =
 
 /**
  * The run's folder is worked in: `stopping` while a stopped run's process has not ended, `deleting` while it goes.
+ * `recent`: its log grew a short while ago and has no end, so a container or another machine may compute it; `someRun`: a
+ * runner computes one of the runs beside it, and nobody can tell which.
  * `twoFolders`: the run's id is that of two, and the backend doesn't take one of them for the one meant.
  */
-export type Busy = "active" | "stopping" | "deleting" | "twoFolders";
+export type Busy = "active" | "stopping" | "deleting" | "recent" | "someRun" | "twoFolders";
+const REASONS: Readonly<Record<string, Busy>> = {
+	being_deleted: "deleting",
+	job_stopping: "stopping",
+	log_recent: "recent",
+	process_unknown_run: "someRun",
+};
+/** What a backend's word for what keeps a run's folder busy stands for. */
+export const busyBy = (reason: string): Busy => (Object.hasOwn(REASONS, reason) ? REASONS[reason]! : "active");
 /** A backend that guards its folders says so with 409 `RUN_ACTIVE`; nothing was carried out then. */
 export function busyOf(error: unknown): Busy | undefined {
 	const answer = error instanceof BackendFailure ? error.answer : undefined;
 	if (answer?.code === "RUN_ID_AMBIGUOUS") return "twoFolders";
 	if (answer?.code !== "RUN_ACTIVE") return undefined;
-	if (answer.reason === "being_deleted") return "deleting";
-	return answer.reason === "job_stopping" ? "stopping" : "active";
+	return busyBy(answer.reason ?? "");
 }
 
 /** The folders a run's id stands for, as a backend names them that was asked by the id alone; `""` without any. */

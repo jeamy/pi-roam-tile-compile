@@ -1,4 +1,5 @@
 // The texts of starting, reporting and deleting runs and of allowing folders, a catalog of their own.
+import { UNSEEN, unseenOf } from "./busy-messages.ts";
 import { tileCompilePlugin } from "./plugin.ts";
 
 /** The backend's own checks (`scan_routes.cpp`). */
@@ -181,6 +182,9 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Not started: another run is being computed.";
 					case "active":
 						return `Not started: the backend says a run is being computed. ${words}`;
+					case "recent":
+					case "someRun":
+						return `Not started. ${UNSEEN.en[kind]}`;
 					case "stopping":
 						return `Not started: the backend is still ending a run. ${words}`;
 					case "deleting":
@@ -285,6 +289,7 @@ export const launchMessages = tileCompilePlugin.messages(
 					return `Not possible: this is the folder for runs, an allowed folder or one above it: ${what}`;
 				if (kind === "lightsInside")
 					return `Not possible: with the folder, raw data would be lost too (lights, darks, flats or bias): ${what}`;
+				if (kind === "active" && unseenOf(what) !== undefined) return `Not possible. ${UNSEEN.en[unseenOf(what)!]}`;
 				if (kind === "active")
 					return "Not possible: the run is computed, or was written to within the last 2 minutes.";
 				if (kind === "notListed") return "Not possible: the backend doesn't list this run.";
@@ -302,6 +307,9 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Not deleted: the backend doesn't list this run.";
 					case "active":
 						return "Not deleted: the run is computed, a report is being created, or it was just written to.";
+					case "recent":
+					case "someRun":
+						return `Not deleted. ${UNSEEN.en[kind]}`;
 					case "rawInside":
 						return "Not deleted: with the folder, raw data would be lost too (lights, darks, flats or bias). It needs another place before.";
 					case "mounted":
@@ -572,6 +580,9 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Nicht gestartet: Ein anderer Lauf rechnet.";
 					case "active":
 						return `Nicht gestartet: Das Backend meldet einen rechnenden Lauf. ${words}`;
+					case "recent":
+					case "someRun":
+						return `Nicht gestartet. ${UNSEEN.de[kind]}`;
 					case "stopping":
 						return `Nicht gestartet: Das Backend beendet noch einen Lauf. ${words}`;
 					case "deleting":
@@ -676,6 +687,8 @@ export const launchMessages = tileCompilePlugin.messages(
 					return `Nicht möglich: Das ist der Ordner für Läufe, ein freigegebener Ordner oder einer darüber: ${what}`;
 				if (kind === "lightsInside")
 					return `Nicht möglich: Mit dem Ordner gingen auch Rohdaten verloren (Lights, Darks, Flats oder Bias): ${what}`;
+				if (kind === "active" && unseenOf(what) !== undefined)
+					return `Nicht möglich. ${UNSEEN.de[unseenOf(what)!]}`;
 				if (kind === "active")
 					return "Nicht möglich: Der Lauf rechnet oder wurde in den letzten 2 Minuten beschrieben.";
 				if (kind === "notListed") return "Nicht möglich: Das Backend führt diesen Lauf nicht auf.";
@@ -693,6 +706,9 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Nicht gelöscht: Das Backend führt diesen Lauf nicht auf.";
 					case "active":
 						return "Nicht gelöscht: Der Lauf rechnet, ein Bericht wird erstellt, oder er wurde gerade beschrieben.";
+					case "recent":
+					case "someRun":
+						return `Nicht gelöscht. ${UNSEEN.de[kind]}`;
 					case "rawInside":
 						return "Nicht gelöscht: Mit dem Ordner gingen auch Rohdaten verloren (Lights, Darks, Flats oder Bias). Sie brauchen vorher einen anderen Platz.";
 					case "mounted":

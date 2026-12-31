@@ -65,8 +65,11 @@ const MaybeText = union([str(), nul()]);
 export const RunRef = obj({ id: str({ min: 1, max: 1024 }), dir: str({ min: 1, max: 4096 }) });
 export type RunRef = Static<typeof RunRef>;
 
-/** A run as the backend lists it. `modified`: ISO, `""` when not given. */
-export const Run = obj({ id: str(), dir: str(), name: str(), status: str(), modified: str() });
+/**
+ * A run as the backend lists it. `modified`: ISO, `""` when not given. `result`: whether it has a result picture, also
+ * when a later resume broke off; a backend from before 86e5d800 doesn't say.
+ */
+export const Run = obj({ id: str(), dir: str(), name: str(), status: str(), modified: str(), result: opt(bool()) });
 export type Run = Static<typeof Run>;
 
 export const TileName = oneOf(
@@ -242,7 +245,12 @@ export const Measures = obj({
 });
 export type Measures = Static<typeof Measures>;
 
-export const Compared = obj({ run: Run, problem: Problem, seconds: MaybeNumber, measures: union([Measures, nul()]) });
+/** The result picture of a run: `key` changes with the file. */
+const PictureRef = union([obj({ key: str(), file: str() }), nul()]);
+export const Compared = obj({
+	...{ run: Run, problem: Problem, seconds: MaybeNumber, measures: union([Measures, nul()]) },
+	picture: PictureRef,
+});
 export type Compared = Static<typeof Compared>;
 
 /** A config value two runs differ in, as JSON; null where a run doesn't set it. */
@@ -592,7 +600,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			obj({ kind: OrderKind, stem: FolderPath, address: Address, token: str({ max: 100 }), gone: bool() }),
 			Released,
 		),
-		/** An address of the result picture for the caller's page. */
+		/** An address of the shown run's result picture, or a compared one's, for the caller's page. */
 		pictureUrl: method(obj({ key: str({ min: 1, max: 64 }) }), str()),
 		/** An event of the shown run's protocol as it was written, as JSON; `""` when it isn't there. */
 		rawEvent: method(obj({ run: RunRef, event: str({ min: 1, max: 100 }) }), str()),

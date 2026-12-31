@@ -215,8 +215,33 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		backend.runs.push(run);
 		await open();
 		await says("[data-run=night-1]", "reason not available, last event phase_progress");
+		// As the backend calls it, in every tile: neither in progress nor of an unknown state.
+		await says("[data-run=night-1] [data-tone]", "broken off");
+		await says("[data-tile=monitor]", "broken off");
+		assert.equal(await count("[data-tone=going]"), 0);
 		await says("[data-tile=protocol] [data-ending]", "no reason in: log (no end), job (not in the backend");
 		await shot("no-reason");
+	});
+
+	it("shows a run whose resume broke off as that, also where it has a result from before", async () => {
+		const run = finishedRun("night-1");
+		Object.assign(run, { status: "aborted", result: true });
+		run.phases = run.phases.map((phase, at) => {
+			if (at < 11) return phase;
+			return { phase: phase.phase, status: at === 11 ? "aborted" : "pending", pct: at === 11 ? 0.3 : 0 };
+		});
+		run.events.push(
+			{ type: "phase_start", phase_name: "ASTROMETRY", ts: "2030-01-05T23:00:00Z" },
+			{ type: "phase_progress", phase_name: "ASTROMETRY", ts: "2030-01-05T23:00:09Z", progress: 0.3 },
+		);
+		backend.runs.push(run);
+		await open(DESKTOP, "de-DE");
+		await says("[data-run=night-1] [data-tone]", "abgebrochen");
+		await says("[data-run=night-1] [data-has-result]", "Ergebnisbild vorhanden");
+		await says("[data-tile=monitor]", "Backend findet keinen laufenden Prozess");
+		await says("[data-tile=monitor]", "abgebrochen");
+		await shot("resume-broken-off");
+		assert.deepEqual([page!.browser.errors, page!.server.errors], [[], []]);
 	});
 
 	it("keeps every row of the list where it is when a reason comes late, and tells it in full by hover and keys", async () => {

@@ -239,6 +239,16 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		);
 		await says("[data-large]", "not measured");
 		await shot("statistics");
+		// Both pictures over each other, asked for on a press alone.
+		const asked = () => backend.asked.filter((request) => request.includes("image-preview")).length;
+		const before = asked();
+		assert.equal(await browser.evaluate("document.querySelector('[data-split-line]')"), null);
+		await browser.click("[data-compare-pictures]");
+		await shows("[data-compared-pictures] [data-split-line]");
+		await says("[data-compared-pictures] [data-side=left]", "night-1");
+		await says("[data-compared-pictures] [data-side=right]", "night-2");
+		assert.ok(asked() - before <= 2);
+		await shot("compared");
 		await clean();
 	});
 

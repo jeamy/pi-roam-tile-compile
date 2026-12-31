@@ -6,6 +6,7 @@ import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type ThingId } from "@earendil-works/pi-roam/v1";
+import { loadProvider } from "@earendil-works/pi-roam/v1/server";
 import {
 	BROWSER_SKIP,
 	DESKTOP,
@@ -492,6 +493,73 @@ describe("the AI on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-ai-probe]", "It costs a few tokens, also when the budget is reached.");
 		assert.ok(backend.ai.calls.every(({ call }) => !call.endsWith("/pruefen")));
 		assert.equal(backend.ai.questions.length, 0);
+		await clean();
+	});
+
+	it("fills in Pi's prices, sends them all on one press, and keeps an own one until Pi's is taken", async () => {
+		const models = (await loadProvider("anthropic"))!.getModels();
+		const big = models.find(({ cost }) => (cost.tiers?.length ?? 0) > 0)!;
+		const small = models.find(({ cost }) => cost.tiers === undefined && cost.input !== 7)!;
+		Object.assign(backend.ai.settings.angebote[0]!, {
+			...{ adresse: "https://api.anthropic.com", modelle: [big.id, small.id, "model-a"] },
+		});
+		backend.ai.settings.preise = {
+			"model-a": { eingabe: 2, ausgabe: 10, cache_schreiben: null, cache_lesen: null },
+			[small.id]: { eingabe: 7, ausgabe: small.cost.output, cache_schreiben: null, cache_lesen: null },
+		};
+		backend.ai.settings.wahl = { angebot: "invented", modell: small.id, effort: "medium" };
+		const puts = () => backend.ai.calls.filter(({ call }) => call === "PUT /api/ki/einstellungen");
+		const browser = await open({ language: "de-DE" });
+		await click("[data-view=ai]");
+		await says("[data-ai-price-hint=open]", "Pis Liste hat für dieses Modell einen anderen Preis.");
+		await shot("price-hint");
+		await click("[data-ai-part=settings]");
+		const row = (model: string) => `[data-ai-price-row="${model}"]`;
+		const field = (model: string, at: number) => `${find(row(model))}.querySelectorAll("input")[${at}]`;
+		await says("[data-ai-prices-waiting='2']", "Bei 2 Modellen ist der Preis von Pi eingetragen");
+		await says(row(small.id), "gespeichert: 7");
+		assert.equal(await browser.evaluate(`${field(small.id, 0)}.value`), String(small.cost.input));
+		await shows(`${row(big.id)} [data-ai-tier]`);
+		await browser.evaluate(`${find("[data-ai-prices]")}.scrollIntoView({ block: "center" })`);
+		await shot("prices-filled");
+		assert.deepEqual(puts(), [], "nothing goes out by looking");
+		await click("[data-ai-save-prices]");
+		await shows(`${row(small.id)}[data-stand=same]`);
+		await shows(`${row(big.id)}[data-stand=same]`);
+		assert.equal(puts().length, 1);
+		const sent = puts()[0]!.body.preise as Record<string, { eingabe: number; stufen: unknown[] }>;
+		assert.deepEqual(Object.keys(sent).sort(), [big.id, small.id, "model-a"].sort());
+		assert.deepEqual([sent["model-a"]!.eingabe, sent[big.id]!.stufen.length], [2, big.cost.tiers!.length]);
+		await browser.evaluate(`(() => { const e = ${field(small.id, 0)}; e.focus(); e.select(); })()`);
+		await browser.call("Input.insertText", { text: "7,5" });
+		await says(row(small.id), "eigener Preis");
+		await click("[data-ai-save-prices]");
+		await browser.wait(`${find("[data-ai-save-prices]")}.disabled`);
+		await browser.reload();
+		await click("[data-ai-part=settings]");
+		await shows(`${row(small.id)}[data-stand=own]`);
+		assert.equal(await browser.evaluate(`${field(small.id, 0)}.value`), "7.5");
+		await browser.evaluate(`${find("[data-ai-prices]")}.scrollIntoView({ block: "center" })`);
+		await shot("prices-own");
+		await click(`${row(small.id)} [data-ai-take-price]`);
+		await shows(`${row(small.id)}[data-stand=filled]`);
+		assert.equal(puts().length, 2);
+		await clean();
+	});
+
+	it("says that a backend from before price tiers leaves them out", async () => {
+		const big = (await loadProvider("anthropic"))!.getModels().find(({ cost }) => (cost.tiers?.length ?? 0) > 0)!;
+		Object.assign(backend.ai.settings.angebote[0]!, { adresse: "https://api.anthropic.com", modelle: [big.id] });
+		backend.ai.settings.wahl = { angebot: "invented", modell: big.id, effort: "medium" };
+		backend.ai.hasTiers = false;
+		await open();
+		await click("[data-view=ai]");
+		await click("[data-ai-part=settings]");
+		await click("[data-ai-save-prices]");
+		await says("[data-ai-no-tiers]", "large requests cost more than it reckons");
+		await shows(`[data-ai-price-row="${big.id}"][data-stand=tiers]`);
+		await click("[data-ai-part=talk]");
+		await says("[data-ai-price-hint=dearer]", "Large requests cost more than shown here");
 		await clean();
 	});
 

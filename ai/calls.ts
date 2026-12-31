@@ -36,12 +36,18 @@ const APIS = { anthropic: "anthropic", openai: "openai_kompatibel" } as const;
 
 const whole = (value: unknown, fallback: number) => Math.round(numberOf(value) ?? fallback);
 
+/** What the backend itself says of its settings: how its prices are to Pi's is found out here. */
+export type Stored = Omit<Settings, "fromPi" | "noTiers"> & {
+	/** The models whose tiers someone deleted, unlike those that never had any. */
+	readonly tierless: readonly string[];
+};
+
 /** The settings as the backend has them. It tells whether there is a key, never the key. */
-export async function readSettings(address: string, signal: AbortSignal): Promise<Settings> {
+export async function readSettings(address: string, signal: AbortSignal): Promise<Stored> {
 	return settingsOf(address, await askFields(address, "/api/ki/einstellungen", signal));
 }
 
-function settingsOf(address: string, raw: Fields): Settings {
+function settingsOf(address: string, raw: Fields): Stored {
 	const mode = MODES[textOf(raw.modus)];
 	if (mode === undefined || !Array.isArray(raw.angebote)) throw bad("the AI's settings");
 	const offers = raw.angebote.flatMap((item): Offer[] => {
@@ -77,9 +83,11 @@ function settingsOf(address: string, raw: Fields): Settings {
 			outputTokens: whole(grenzen.max_ausgabe_tokens, 16_000),
 			seconds: whole(grenzen.zeitlimit_s, 300),
 		} satisfies Limits,
-		prices: Object.fromEntries(
-			Object.entries(fieldsAt(raw.preise)).map(([model, price]) => [model, priceOf(fieldsAt(price))]),
-		),
+		prices: pricesOf(raw),
+		tierless: Object.entries(fieldsAt(raw.preise)).flatMap(([model, price]) => {
+			const { stufen } = fieldsAt(price);
+			return Array.isArray(stufen) && stufen.length === 0 ? [model] : [];
+		}),
 		budget: numberOf(fieldsAt(raw.budget).monat_usd),
 	};
 	const keys = Object.fromEntries(
@@ -104,27 +112,57 @@ function settingsOf(address: string, raw: Fields): Settings {
 	};
 }
 
+const pricesOf = (raw: Fields): Record<string, Price> =>
+	Object.fromEntries(Object.entries(fieldsAt(raw.preise)).map(([model, price]) => [model, priceOf(fieldsAt(price))]));
+
+const rateOf = (rate: Fields) => ({
+	input: numberOf(rate.eingabe),
+	output: numberOf(rate.ausgabe),
+	cacheWrite: numberOf(rate.cache_schreiben),
+	cacheRead: numberOf(rate.cache_lesen),
+});
 const priceOf = (price: Fields): Price => ({
-	input: numberOf(price.eingabe),
-	output: numberOf(price.ausgabe),
-	cacheWrite: numberOf(price.cache_schreiben),
-	cacheRead: numberOf(price.cache_lesen),
+	...rateOf(price),
+	tiers: listOf(price.stufen)
+		.flatMap((item) => {
+			const tier = fieldsAt(item);
+			const from = whole(tier.ab_eingabe_tokens, 0);
+			return from < 1 ? [] : [{ from, ...rateOf(tier) }];
+		})
+		.sort((a, b) => a.from - b.from)
+		.slice(0, 10),
+});
+const rateBody = ({ input, output, cacheWrite, cacheRead }: Omit<Price, "tiers">): Fields => ({
+	...{ eingabe: input, ausgabe: output, cache_schreiben: cacheWrite, cache_lesen: cacheRead },
 });
 
 /** What someone who asks needs of the settings: no provider's address, no variable. */
-export const setupOf = ({ backend, effective, offers, keys, choice, limits, prices, budget }: Settings): Setup => ({
-	...{ backend, mode: effective, choice, limits, prices, budget },
-	offers: offers.map(({ id, name, models, needsKey, images }) => ({
+export const setupOf = (settings: Settings): Setup => ({
+	...{ backend: settings.backend, mode: settings.effective, choice: settings.choice, limits: settings.limits },
+	...{ prices: settings.prices, budget: settings.budget },
+	fromPi: Object.fromEntries(
+		Object.entries(settings.fromPi).map(([model, { stand, changed, dearer }]) => [model, { stand, changed, dearer }]),
+	),
+	offers: settings.offers.map(({ id, name, models, needsKey, images }) => ({
 		...{ id, name, models, needsKey, images },
-		key: keys[id]?.state ?? "missing",
+		key: settings.keys[id]?.state ?? "missing",
 	})),
 });
 
-/** Sets one part of the settings; the backend keeps the others as they are. */
-export const writeSettings = (address: string, change: Change, signal: AbortSignal) =>
-	askFields(address, "/api/ki/einstellungen", signal, { method: "PUT", body: changeBody(change) });
+/**
+ * Sets one part of the settings; the backend keeps the others as they are. `before`: as it had them. Answers the prices it
+ * has then.
+ */
+export async function writeSettings(
+	before: Stored,
+	change: Change,
+	signal: AbortSignal,
+): Promise<Record<string, Price>> {
+	const body = changeBody(change, before.prices);
+	return pricesOf(await askFields(before.backend, "/api/ki/einstellungen", signal, { method: "PUT", body }));
+}
 
-function changeBody(change: Change): Fields {
+function changeBody(change: Change, before: Stored["prices"]): Fields {
 	switch (change.part) {
 		case "mode":
 			return { modus: MODE_NAMES[change.mode] };
@@ -139,11 +177,18 @@ function changeBody(change: Change): Fields {
 		case "budget":
 			return { budget: { monat_usd: change.budget } };
 		case "prices":
+			// All of them: the backend forgets those it isn't sent. An empty list deletes a model's tiers for good, so it is
+			// sent only where there were some; a backend from before tiers leaves them out.
 			return {
 				preise: Object.fromEntries(
-					Object.entries(change.prices).map(([model, { input, output, cacheWrite, cacheRead }]) => [
+					Object.entries(change.prices).map(([model, price]) => [
 						model,
-						{ eingabe: input, ausgabe: output, cache_schreiben: cacheWrite, cache_lesen: cacheRead },
+						{
+							...rateBody(price),
+							...(price.tiers.length === 0 && (before[model]?.tiers.length ?? 0) === 0
+								? {}
+								: { stufen: price.tiers.map((tier) => ({ ab_eingabe_tokens: tier.from, ...rateBody(tier) })) }),
+						},
 					]),
 				),
 			};

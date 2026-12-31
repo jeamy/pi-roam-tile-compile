@@ -166,6 +166,21 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		const edited = await src();
 		assert.ok(edited.startsWith(`${page!.origin}/x/jeamy.tile-compile/edit/`), edited);
 		assert.equal((await fetch(edited.split("?")[0]!)).status, 401, "its address signs in this page alone");
+		// Unedited against edited, the look at the next command included.
+		await browser.click("[data-compare=split]");
+		await shows("[data-split-line]");
+		await says("[data-side=left]", "Unedited");
+		await says("[data-side=right]", "Edited");
+		await browser.click("[data-command=saturation]");
+		await type("amount", "0.5");
+		await says("[data-badge]", "Preview, not applied yet");
+		await shows("[data-split-line]");
+		await shot("split");
+		await browser.click("[data-command=crop]");
+		await gone("[data-split-line]");
+		await shows("[data-crop-frame]");
+		await browser.click("[data-command=brightness]");
+		await browser.click("[data-compare=picture]");
 		await browser.click("[data-compare=original]");
 		await browser.wait(`${find("[data-viewer] img")}.src !== ${JSON.stringify(edited)}`);
 		await browser.click("[data-undo-step]");

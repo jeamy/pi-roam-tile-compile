@@ -24,6 +24,7 @@ import {
 import { type Fields, fieldsAt, listOf, textOf } from "./backend/parse.ts";
 import { cancelJob } from "./backend/resume.ts";
 import { findStart } from "./backend/start-trace.ts";
+import { unseenOf } from "./busy-messages.ts";
 import { grantRefusal, tidied } from "./config/folders.ts";
 import { queueIds, runId } from "./config/run-names.ts";
 import type { RunRef } from "./contract.ts";
@@ -730,7 +731,8 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 		const { path, reason } = fieldsAt(issue);
 		return { path: textOf(path, 1024), reason: textOf(reason, 200) };
 	});
-	const kind = WHY_NOT[said?.code ?? ""] ?? "refused";
+	const unseen = sent.kind === "refused" ? unseenOf(sent.busy ?? "") : undefined;
+	const kind = unseen ?? WHY_NOT[said?.code ?? ""] ?? "refused";
 	// One code for both: a mount that was there before, and one that came while the files went (tile_compile 8e7974c7).
 	const isLate = kind === "mounted" && /^Deleting was broken off\b/.test(said?.words ?? "");
 	return { ...more, kind: isLate ? "mountedLate" : kind, issues };

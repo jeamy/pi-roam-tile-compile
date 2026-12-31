@@ -70,6 +70,15 @@ async function open({ viewport = WIDE, role = "admin", language = "en-GB", color
 	const table = await things.make({ kind: TableKind.name, name: "Nights", workspace: pi, input: {}, by: BY }, context);
 	tableId = table as TableId;
 	const { browser } = opened;
+	// While the table loads its tiles still move: a press measured then lands beside.
+	const click = browser.click.bind(browser);
+	browser.click = async (selector) => {
+		await shows(selector);
+		await browser.evaluate(
+			`new Promise((done) => { let last = ""; let same = 0; const look = () => { const r = ${find(selector)}?.getBoundingClientRect(); const now = r === undefined ? "" : [r.left, r.top, r.width].join(); same = now !== "" && now === last ? same + 1 : 0; last = now; if (same >= 10) done(true); else requestAnimationFrame(look); }; look(); })`,
+		);
+		await click(selector);
+	};
 	const userAgent = await browser.evaluate<string>("navigator.userAgent");
 	await browser.call("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: language });
 	await opened.open(targetPath([pi], { kind: "thing", workspace: pi, thing: table }));
@@ -88,7 +97,13 @@ async function shot(name: string) {
 	await mkdir(SHOTS, { recursive: true });
 	await page!.browser.screenshot(join(SHOTS, `tile-compile-preview-${name}.png`));
 }
-const KEYS: Readonly<Record<string, number>> = { Enter: 13, ArrowRight: 39, ArrowLeft: 37, "+": 187 };
+const KEYS: Readonly<Record<string, number>> = {
+	...{ Home: 36, End: 35, PageUp: 33, ArrowLeft: 37 },
+	Enter: 13,
+	ArrowRight: 39,
+	ArrowLeft: 37,
+	"+": 187,
+};
 async function press(key: string) {
 	const text = key === "Enter" ? { text: "\r" } : key === "+" ? { text: "+" } : {};
 	const event = { key, windowsVirtualKeyCode: KEYS[key]! };
@@ -115,6 +130,143 @@ async function viaResume(kind: "bge" | "hms") {
 	await shows(`[data-preview=${kind}]`);
 }
 const clean = () => assert.deepEqual([page!.browser.errors, page!.server.errors], [[], []]);
+
+/** The line between before and after: its middle, the visible picture's edges, what it tells, and where the picture is cut. */
+const line = () =>
+	page!.browser.evaluate<{
+		x: number;
+		y: number;
+		now: number;
+		cut: number;
+		left: number;
+		right: number;
+		picture: string;
+	}>(
+		`(() => {
+			const of = (selector) => document.querySelector(selector).getBoundingClientRect();
+			const [line, stage, picture] = [of("[data-split-line]"), of("[data-viewer]"), of("[data-half]")];
+			const cut = parseFloat(${find("[data-half]")}.style.clipPath.split(" ")[1]);
+			return {
+				x: line.left + line.width / 2, y: line.top + line.height / 2,
+				now: Number(${find("[data-split-line]")}.getAttribute("aria-valuenow")),
+				cut: picture.right - (picture.width * cut) / 100,
+				left: Math.max(stage.left, picture.left), right: Math.min(stage.right, picture.right),
+				picture: [picture.left, picture.top].map(Math.round).join(),
+			};
+		})()`,
+	);
+async function pull(from: readonly [number, number], to: readonly [number, number]) {
+	const mouse = (type: string, [x, y]: readonly [number, number]) =>
+		page!.browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 });
+	await mouse("mousePressed", from);
+	await mouse("mouseMoved", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
+	await mouse("mouseMoved", to);
+	await mouse("mouseReleased", to);
+	await drawn();
+}
+/** Two frames on: what a pointer did is drawn. */
+const drawn = () =>
+	page!.browser.evaluate(
+		"new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))",
+	);
+const isNear = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${what}: ${a} and ${b}`);
+
+describe("the line between before and after", { skip: BROWSER_SKIP }, () => {
+	async function parted(look: Look = {}) {
+		const browser = await open(look);
+		if (look.viewport === undefined) await viaResume("bge");
+		else {
+			await browser.click("[data-card=monitor]");
+			await browser.click("[data-large] [data-phase=BGE] [data-entry=yes]");
+			await browser.click("[data-resume] [data-open-preview=bge]");
+		}
+		await browser.click("[data-compute]");
+		await loaded();
+		await browser.click("[data-view-of=split]");
+		await shows("[data-split-line]");
+		await browser.evaluate(`${find("[data-viewer]")}.scrollIntoView({ block: "center" })`);
+		return browser;
+	}
+
+	it("is dragged in the picture and by keys, names its sides, and leaves the picture where it is", async () => {
+		const browser = await parted();
+		await says("[data-side=left]", "Before");
+		await says("[data-side=right]", "After");
+		const first = await line();
+		isNear(first.cut, first.x, "the picture is cut at the line");
+		assert.equal(first.now, 50);
+		// Taken beside its middle it doesn't jump.
+		await pull([first.x + 10, first.y - 60], [first.x + 110, first.y]);
+		const second = await line();
+		isNear(second.x, first.x + 100, "it follows");
+		isNear(second.cut, second.x, "with the picture's cut");
+		await shot("line");
+		await pull([second.x, second.y], [second.right - 20, second.y]);
+		await gone("[data-side=right]");
+		assert.equal(await count("[data-side=left]"), 1);
+
+		await browser.evaluate(`${find("[data-split-line]")}.focus()`);
+		await press("Home");
+		assert.equal((await line()).now, 0);
+		await gone("[data-side=left]");
+		for (const [key, now] of [
+			["ArrowRight", 2],
+			["PageUp", 12],
+			["ArrowLeft", 10],
+			["End", 100],
+		] as const) {
+			await press(key);
+			assert.equal((await line()).now, now, key);
+		}
+		await says("[data-tile-compile]", "Before");
+		assert.equal(
+			await browser.evaluate(`${find("[data-split-line]")}.getAttribute("aria-valuetext")`),
+			"Before 100 %, After 0 %",
+		);
+		assert.equal((await line()).picture, first.picture, "the picture never moved");
+	});
+
+	it("stays in reach however the picture is zoomed and moved, which is done beside it", async () => {
+		const browser = await parted();
+		await browser.evaluate(`${find("[data-viewer]")}.focus()`);
+		for (let n = 0; n < 8; n += 1) await press("+");
+		const near = await line();
+		await pull([near.x + 120, near.y], [near.x + 420, near.y + 40]);
+		const moved = await line();
+		assert.notEqual(moved.picture, near.picture, "beside the line the picture moves");
+		assert.equal(moved.now, near.now);
+		assert.ok(moved.x >= moved.left && moved.x <= moved.right);
+		isNear(moved.cut, moved.x, "the cut goes with the line");
+		await pull([moved.x, moved.y], [moved.x - 150, moved.y]);
+		const after = await line();
+		isNear(after.x, moved.x - 150, "it is dragged");
+		assert.equal(after.picture, moved.picture, "the picture isn't");
+		await shot("line-zoomed");
+	});
+
+	it("follows a finger, in German", async () => {
+		const browser = await parted({ viewport: { ...PHONE, width: 390 }, language: "de-DE" });
+		await says("[data-side=left]", "Vorher");
+		await says("[data-side=right]", "Nachher");
+		const { x, y, picture } = await line();
+		const touch = (type: string, at?: readonly [number, number]) =>
+			browser.call("Input.dispatchTouchEvent", {
+				type,
+				touchPoints: at === undefined ? [] : [{ x: at[0], y: at[1] }],
+			});
+		await touch("touchStart", [x + 12, y]);
+		await touch("touchMove", [x - 20, y]);
+		await touch("touchMove", [x - 68, y]);
+		await touch("touchEnd");
+		await drawn();
+		const now = await line();
+		isNear(now.x, x - 80, "the finger");
+		assert.equal(now.picture, picture);
+		assert.equal(await wide(), false);
+		await shot("phone-line");
+		clean();
+	});
+});
 
 describe("a preview on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("is computed on a press, shows before, after, split and the background's model, and takes nothing over", async () => {
@@ -461,8 +613,16 @@ describe("a preview on a phone", { skip: BROWSER_SKIP }, () => {
 		await browser.click("[data-card=monitor]");
 		await browser.click("[data-large] [data-phase=BGE] [data-entry=yes]");
 		await browser.click("[data-resume] [data-open-preview=bge]");
+		await shows("[data-compute]");
+		// Where the buttons below the picture stand, in every frame from the first on: none may move under a finger.
+		await browser.evaluate(
+			`(() => { window.__tops = new Set(); const look = () => { const e = ${find("[data-view-of=split]")}; if (e !== null) window.__tops.add(Math.round(e.getBoundingClientRect().top - ${find("[data-compute]")}.getBoundingClientRect().top + ${find("[data-compute]")}.offsetTop)); requestAnimationFrame(look); }; look(); })()`,
+		);
 		await browser.click("[data-compute]");
 		await loaded();
+		await gone("[data-preview-busy]");
+		await drawn();
+		assert.equal(await browser.evaluate("window.__tops.size"), 1, "nothing moved as the computing ended");
 		assert.equal(await wide(), false);
 		await shot("phone");
 		await browser.click("[data-view-of=split]");

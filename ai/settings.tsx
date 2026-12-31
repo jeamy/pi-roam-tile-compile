@@ -3,16 +3,18 @@
 // whether there is one is ever shown.
 import { Button } from "@earendil-works/elanor-react";
 import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { isLocal } from "../backend/address.ts";
 import { visible } from "../backend/plain.ts";
 import type { TableId } from "../contract.ts";
 import desk from "../tiles/desk.module.css";
 import { Labelled } from "../tiles/fields.tsx";
 import styles from "./ai.module.css";
-import type { Change, Changed, Limits, Mode, Models, Offer, Price, Seen, Settings } from "./model.ts";
+import type { Changed, Limits, Mode, Models, Offer, Seen, Settings } from "./model.ts";
 import { AiSettings } from "./own.ts";
 import { useOwner } from "./panels.tsx";
+import { PricesPart } from "./prices-part.tsx";
+import { numberFrom, type PartProps, type Save, Section } from "./settings-parts.tsx";
 import { useAi, useAiWords } from "./state.tsx";
 
 const NONE = [] as const;
@@ -34,7 +36,6 @@ export function SettingsPart({ table }: { readonly table: TableId }) {
 const seenOf = ({ backend, stamp }: Settings): Seen => ({ backend, stamp });
 
 type HeldSettings = Extract<ReturnType<typeof useHeld<typeof AiSettings>>, { kind: "ready" }>["held"];
-type Save = (change: Change) => Promise<boolean>;
 
 function Parts({ held }: { readonly held: HeldSettings }) {
 	const a = useAiWords();
@@ -70,7 +71,6 @@ function Parts({ held }: { readonly held: HeldSettings }) {
 		return result.value.kind === "saved";
 	};
 	const { stamp } = settings;
-	const models = [...new Set(settings.offers.flatMap(({ models }) => models))];
 	return (
 		<div className={styles.settings} data-ai-settings="">
 			<p className={desk.quiet} data-ai-backend="">
@@ -85,22 +85,11 @@ function Parts({ held }: { readonly held: HeldSettings }) {
 			<ModePart save={save} settings={settings} />
 			<Offers held={held} key={`offers ${stamp}`} onKey={read} save={save} settings={settings} />
 			<BudgetPart key={`budget ${stamp}`} save={save} settings={settings} />
-			<PricesPart key={`prices ${stamp}`} models={models} save={save} settings={settings} />
+			<PricesPart key={`prices ${stamp}`} save={save} settings={settings} />
 			<LimitsPart key={`limits ${stamp}`} save={save} settings={settings} />
 		</div>
 	);
 }
-
-function Section({ title, children }: { readonly title: string; readonly children: ReactNode }) {
-	return (
-		<section className={desk.pane}>
-			<h3>{title}</h3>
-			{children}
-		</section>
-	);
-}
-
-type PartProps = { readonly settings: Settings; readonly save: Save };
 
 function ModePart({ settings: { mode, effective, ceiling }, save }: PartProps) {
 	const a = useAiWords();
@@ -128,13 +117,6 @@ function ModePart({ settings: { mode, effective, ceiling }, save }: PartProps) {
 			{effective !== mode && <p className={desk.warning}>{a("modeCapped", a("mode", effective))}</p>}
 		</Section>
 	);
-}
-
-/** A number typed with a point or a comma, null for nothing, undefined for no number. */
-function numberFrom(typed: string): number | null | undefined {
-	const text = typed.trim().replace(",", ".");
-	if (text === "") return null;
-	return /^\d+(\.\d+)?$/.test(text) ? Number(text) : undefined;
 }
 
 function BudgetPart({ settings: { budget }, save }: PartProps) {
@@ -218,71 +200,6 @@ function LimitsPart({ settings: { limits }, save }: PartProps) {
 					if (rounds === undefined || outputTokens === undefined || seconds === undefined) return;
 					void save({ part: "limits", limits: { rounds, outputTokens, seconds } });
 				}}
-			>
-				{a("save")}
-			</Button>
-		</Section>
-	);
-}
-
-const PRICES = ["input", "output", "cacheWrite", "cacheRead"] as const satisfies readonly (keyof Price)[];
-
-function PricesPart({ settings: { prices }, models, save }: PartProps & { readonly models: readonly string[] }) {
-	const a = useAiWords();
-	// A price for a model no offer has stays as it is.
-	const listed = [...new Set([...models, ...Object.keys(prices)])];
-	const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
-	const shownAt = (model: string, of: keyof Price) =>
-		typed[`${of} ${model}`] ?? (Object.hasOwn(prices, model) ? prices[model]?.[of]?.toString() : undefined) ?? "";
-	const next = Object.fromEntries(
-		listed.map((model) => [model, Object.fromEntries(PRICES.map((of) => [of, numberFrom(shownAt(model, of))]))]),
-	);
-	const good = Object.values(next).every((price) => Object.values(price).every((value) => value !== undefined));
-	return (
-		<Section title={a("prices")}>
-			<p className={desk.quiet}>{a("pricesHint")}</p>
-			<div className={styles.wide}>
-				<table data-ai-prices="">
-					<thead>
-						<tr>
-							<th scope="col">{a("model")}</th>
-							{PRICES.map((of) => (
-								<th key={of} scope="col">
-									{a("priceOf", of)}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{listed.map((model) => (
-							<tr key={model}>
-								<th scope="row">{model}</th>
-								{PRICES.map((of) => (
-									<td key={of}>
-										<input
-											aria-invalid={numberFrom(shownAt(model, of)) === undefined || undefined}
-											aria-label={`${model}, ${a("priceOf", of)}`}
-											className={desk.input}
-											inputMode="decimal"
-											onChange={(event) => {
-												const { value } = event.currentTarget;
-												setTyped((now) => ({ ...now, [`${of} ${model}`]: value }));
-											}}
-											value={shownAt(model, of)}
-										/>
-									</td>
-								))}
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</div>
-			<Button
-				data-ai-save-prices=""
-				disabled={!good || Object.keys(typed).length === 0}
-				hierarchy="secondary"
-				// Cast: `good` says that every value is a number or null.
-				onClick={() => void save({ part: "prices", prices: next as Record<string, Price> })}
 			>
 				{a("save")}
 			</Button>

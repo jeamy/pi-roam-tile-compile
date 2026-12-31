@@ -560,8 +560,14 @@ describe("the choice", () => {
 			],
 		);
 		assert.deepEqual(comparison.changes, [{ key: "registration.star_topk", before: "105", after: "107" }]);
+		// Of both the picture can be had, and is read once; of no other key any.
+		const keys = comparison.runs.map(({ picture }) => picture!.key);
+		assert.equal(new Set(keys).size, 2);
+		for (const key of [...keys, ...keys]) assert.ok((await feed.file("picture", key))!.length > 0);
+		assert.equal(feed.file("picture", "another"), undefined);
 		feed.setChoice({ watched: null, compared: [] });
 		await until(({ comparison }) => comparison.state === "none");
+		assert.equal(feed.file("picture", keys[1]!), undefined, "nor once they aren't compared");
 	});
 
 	it("says when a config can't be read instead of showing no differences", async () => {

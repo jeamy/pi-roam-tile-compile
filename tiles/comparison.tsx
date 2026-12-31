@@ -1,10 +1,14 @@
 // Two ticked runs side by side with the differences of their configs, and the reconstructions a run chose from.
-import type { ReactNode } from "react";
+import { Button } from "@earendil-works/elanor-react";
+import { type ReactNode, useState } from "react";
 import { useAiWords } from "../ai/state.tsx";
 import { AskAi } from "../ai/tile.tsx";
 import type { Candidate, Compared, Comparison, Measures } from "../contract.ts";
+import { Viewer } from "../editor/viewer.tsx";
+import type { Reading } from "../table-view.tsx";
 import { candidateName, dayTime, useWords } from "../words.ts";
 import { AskAgainButton, FramesUsed, Measure, NotYet, RunIsOver, StarWidth } from "./parts.tsx";
+import { useResultUrl } from "./picture.tsx";
 import styles from "./tiles.module.css";
 
 export function Candidates({ measures: { candidates, selected, reason } }: { readonly measures: Measures }) {
@@ -64,7 +68,61 @@ export function Candidates({ measures: { candidates, selected, reason } }: { rea
 	);
 }
 
-export function ComparisonTables({ comparison: { state, runs, changes } }: { readonly comparison: Comparison }) {
+/** Both results over each other, on a press: the backend draws each from its file. */
+function ComparedPictures({ runs, read }: { readonly runs: readonly Compared[]; readonly read: Reading | undefined }) {
+	const t = useWords();
+	const [open, setOpen] = useState(false);
+	const [before, after] = runs;
+	const [left, right] = [
+		useResultUrl(read, open ? (before?.picture?.key ?? "") : ""),
+		useResultUrl(read, open ? (after?.picture?.key ?? "") : ""),
+	];
+	const [size, setSize] = useState({ width: 3, height: 2 });
+	if (before?.picture == null || after?.picture == null) return null;
+	if (!open) {
+		return (
+			<div className={styles.actions}>
+				<Button data-compare-pictures="" hierarchy="secondary" onClick={() => setOpen(true)}>
+					{t("comparePictures")}
+				</Button>
+			</div>
+		);
+	}
+	const isFailed = left.failed || right.failed;
+	return (
+		<div className={styles.comparedPictures} data-compared-pictures="">
+			{isFailed ? (
+				<p className={styles.warning}>{t("pictureFailed")}</p>
+			) : (
+				<>
+					{(left.url === "" || right.url === "") && <output>{t("pictureReading")}</output>}
+					{/* The viewer has to know the size before it draws. */}
+					{right.url !== "" && (
+						<img
+							alt=""
+							hidden
+							onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) =>
+								setSize({ width: naturalWidth, height: naturalHeight })
+							}
+							src={right.url}
+						/>
+					)}
+					<Viewer
+						alt={t("picture", after.run.name)}
+						height={size.height}
+						split={{ url: left.url, left: before.run.name, right: after.run.name }}
+						url={right.url}
+						width={size.width}
+					/>
+				</>
+			)}
+			<p className={styles.quiet}>{t("comparePicturesNote")}</p>
+		</div>
+	);
+}
+
+export function ComparisonTables(props: { readonly comparison: Comparison; readonly read: Reading | undefined }) {
+	const { state, runs, changes } = props.comparison;
 	const t = useWords();
 	if (state === "none") return <p className={styles.quiet}>{t("comparisonNone")}</p>;
 	const heads = runs.map(({ run }) => (
@@ -112,6 +170,13 @@ export function ComparisonTables({ comparison: { state, runs, changes } }: { rea
 						</tbody>
 					</table>
 				</div>
+			)}
+			{state === "ready" && runs.length === 2 && (
+				<ComparedPictures
+					key={runs.map(({ picture }) => picture?.key ?? "").join(" ")}
+					read={props.read}
+					runs={runs}
+				/>
 			)}
 			{runs.map(({ run, measures }) =>
 				measures === null || measures.unreadable.length === 0 ? null : (

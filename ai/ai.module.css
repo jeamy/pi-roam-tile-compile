@@ -78,6 +78,23 @@
 	min-inline-size: 5rem;
 }
 
+.wide td input[data-from-pi] {
+	border-color: var(--semantic-color-text-warning);
+}
+
+.wide td small,
+.wide th > small {
+	display: block;
+}
+
+.wide th > small {
+	max-inline-size: 34ch;
+}
+
+.wide th > button {
+	margin-block-start: 4px;
+}
+
 .wide th > code,
 .wide th > span {
 	display: block;

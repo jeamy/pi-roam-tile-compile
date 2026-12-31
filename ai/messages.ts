@@ -178,6 +178,13 @@ export const aiMessages = tileCompilePlugin.messages(
 			effort: (effort: string) => (effort === "" ? "not specified" : effort),
 			price: (input: number, output: number) => `${input} USD in, ${output} USD out for 1M tokens`,
 			priceNone: "no price",
+			priceTier: (from: string, input: number, output: number) =>
+				`a request that takes in ${from} tokens or more: ${input} USD in, ${output} USD out, for all of it`,
+			priceHint: by({
+				changed: "Pi's list has a new price for this model. An owner takes it over in the settings.",
+				open: "Pi's list has another price for this model. An owner takes it over in the settings.",
+				dearer: "Large requests cost more than shown here: Pi's list has a price tier the backend doesn't have.",
+			}),
 			choiceGlobal:
 				"The backend has one choice for all: a change here also counts for tile_compile's own page and every other table.",
 			choiceOwner: "Only an owner of this Pi changes the choice. It counts for the whole backend.",
@@ -479,6 +486,23 @@ export const aiMessages = tileCompilePlugin.messages(
 			limitsHint: "The backend sets the price of the whole output limit aside before each request.",
 			prices: "Prices",
 			pricesHint: "Amounts in USD for 1,000,000 tokens. An empty cache field takes the amount of the input.",
+			pricesWaiting: (n: number) =>
+				`${n === 1 ? "One model has" : `${n} models have`} Pi's price filled in, not saved yet. Save takes over all of them.`,
+			noTiers:
+				"This backend left out the price tiers it was sent: large requests cost more than it reckons. A newer tile_compile takes them, once the prices are saved again.",
+			priceStand: by({
+				same: "Pi's price",
+				filled: "Pi's price, not saved yet",
+				tiers: "Pi's price; the backend lacks the tiers",
+				own: "own price",
+			}),
+			priceChanged: "Pi's list has changed since the last save.",
+			priceInPi: (input: number, output: number) => `In Pi: ${input} in, ${output} out`,
+			priceWas: (was: number) => `saved: ${was}`,
+			priceWasEmpty: "saved: empty",
+			takePrice: "Take Pi's price",
+			keepPrice: "Keep the saved price",
+			tierFrom: (from: string) => `Requests with an input of at least ${from} tokens`,
 			priceOf: by({ input: "Input", output: "Output", cacheWrite: "Into the cache", cacheRead: "From the cache" }),
 			offers: "Providers",
 			addOffer: (name: string) => `Add ${name}`,
@@ -574,6 +598,15 @@ export const aiMessages = tileCompilePlugin.messages(
 			price: (input: number, output: number) =>
 				`Eingabe ${input.toLocaleString("de")} USD, Ausgabe ${output.toLocaleString("de")} USD für 1 Mio. Tokens`,
 			priceNone: "kein Preis",
+			priceTier: (from: string, input: number, output: number) =>
+				`Anfragen ab ${from} Tokens Eingabe: ${input} USD Eingabe, ${output} USD Ausgabe, für die ganze Anfrage`,
+			priceHint: by({
+				changed:
+					"Pis Liste hat für dieses Modell einen neuen Preis. Ein Besitzer übernimmt ihn in den Einstellungen.",
+				open: "Pis Liste hat für dieses Modell einen anderen Preis. Ein Besitzer übernimmt ihn in den Einstellungen.",
+				dearer:
+					"Große Anfragen kosten mehr als hier angezeigt: Pis Liste hat eine Preisstufe, die im Backend fehlt.",
+			}),
 			choiceGlobal:
 				"Das Backend kennt nur eine Wahl für alle: Eine Änderung gilt auch für die Oberfläche von tile_compile und jeden anderen Tisch.",
 			choiceOwner: "Die Wahl ändert nur ein Besitzer dieses Pi. Sie gilt für das ganze Backend.",
@@ -877,6 +910,23 @@ export const aiMessages = tileCompilePlugin.messages(
 			limitsHint: "Das Backend reserviert vor jeder Anfrage den Preis der ganzen Ausgabegrenze.",
 			prices: "Preise",
 			pricesHint: "Beträge in USD für 1.000.000 Tokens. Ein leeres Cache-Feld übernimmt den Betrag der Eingabe.",
+			pricesWaiting: (n: number) =>
+				`Bei ${n === 1 ? "einem Modell" : `${n} Modellen`} ist der Preis von Pi eingetragen und noch nicht gespeichert. Speichern übernimmt alle.`,
+			noTiers:
+				"Dieses Backend hat die gesendeten Preisstufen weggelassen: Große Anfragen kosten mehr, als es rechnet. Ein neueres tile_compile übernimmt sie, sobald die Preise noch einmal gespeichert werden.",
+			priceStand: by({
+				same: "Preis von Pi",
+				filled: "von Pi, noch nicht gespeichert",
+				tiers: "Preis von Pi; dem Backend fehlen die Stufen",
+				own: "eigener Preis",
+			}),
+			priceChanged: "Pis Liste hat sich seit dem letzten Speichern geändert.",
+			priceInPi: (input: number, output: number) => `In Pi: ${input} Eingabe, ${output} Ausgabe`,
+			priceWas: (was: number) => `gespeichert: ${was}`,
+			priceWasEmpty: "gespeichert: leer",
+			takePrice: "Preis von Pi nehmen",
+			keepPrice: "Gespeicherten Preis behalten",
+			tierFrom: (from: string) => `Anfragen mit mindestens ${from} Tokens Eingabe`,
 			priceOf: by({
 				input: "Eingabe",
 				output: "Ausgabe",

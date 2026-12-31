@@ -19,9 +19,24 @@ export const EFFORTS = ["", "low", "medium", "high", "xhigh", "max"] as const;
 export const Effort = oneOf(...EFFORTS);
 export type Effort = Static<typeof Effort>;
 
-/** Dollars per million tokens, null where none is set. */
-export const Price = obj({ input: MaybeNumber, output: MaybeNumber, cacheWrite: MaybeNumber, cacheRead: MaybeNumber });
+const RATE = { input: MaybeNumber, output: MaybeNumber, cacheWrite: MaybeNumber, cacheRead: MaybeNumber };
+/** What a request costs, all of it, that takes in `from` tokens or more. */
+export const Tier = obj({ from: int({ min: 1 }), ...RATE });
+export type Tier = Static<typeof Tier>;
+/** Dollars per million tokens, null where none is set. `tiers`: by `from`, the lowest first. */
+export const Price = obj({ ...RATE, tiers: arr(Tier, { max: 10 }) });
 export type Price = Static<typeof Price>;
+/** What an owner last saved for a model, and Pi's price then. */
+export const Noted = obj({ saved: Price, pi: Price });
+export type Noted = Static<typeof Noted>;
+/**
+ * How the saved price is to Pi's: the `same`, an owner's `own`, or `open` to be taken over. `tiers`: the same but for the
+ * tiers, which the backend doesn't take.
+ */
+export const PriceStand = oneOf("same", "own", "open", "tiers");
+export type PriceStand = Static<typeof PriceStand>;
+/** `changed`: Pi's price is another one since the last save. `dearer`: large requests cost more than what is saved. */
+const STAND = { stand: PriceStand, changed: bool(), dearer: bool() };
 export const Limits = obj({ rounds: int(), outputTokens: int(), seconds: int() });
 export type Limits = Static<typeof Limits>;
 export const Choice = obj({ offer: str(), model: str(), effort: Effort });
@@ -39,6 +54,8 @@ export const Setup = obj({
 	choice: Choice,
 	limits: Limits,
 	prices: map(Price),
+	/** For the models Pi has a price for. */
+	fromPi: map(obj(STAND)),
 	budget: MaybeNumber,
 });
 export type Setup = Static<typeof Setup>;
@@ -332,6 +349,10 @@ export const Settings = obj({
 	choice: Choice,
 	limits: Limits,
 	prices: map(Price),
+	/** Pi's own prices, for the models it has one for. */
+	fromPi: map(obj({ price: Price, ...STAND })),
+	/** The backend left out the tiers it was last sent. */
+	noTiers: bool(),
 	budget: MaybeNumber,
 });
 export type Settings = Static<typeof Settings>;
@@ -342,7 +363,8 @@ export const Change = union([
 	obj({ part: oneOf("choice"), choice: Choice }),
 	obj({ part: oneOf("limits"), limits: Limits }),
 	obj({ part: oneOf("budget"), budget: union([num({ min: 0, max: 1_000_000 }), nul()]) }),
-	obj({ part: oneOf("prices"), prices: map(Price) }),
+	/** `pi`: Pi's prices as they were shown beside them. */
+	obj({ part: oneOf("prices"), prices: map(Price), pi: map(Price) }),
 	obj({ part: oneOf("offers"), offers: arr(Offer, { max: 20 }) }),
 ]);
 export type Change = Static<typeof Change>;

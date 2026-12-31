@@ -152,6 +152,9 @@ export const NO_CONTROL: RunControl = { resume: null, stop: null };
 export const Started = obj({
 	kind: oneOf(
 		...(["started", "blocked", "moved", "beside", "active", "stopping", "deleting", "refused", "unclear"] as const),
+		/** The run counts as computed though nobody sees by what: see `Busy`. */
+		"recent",
+		"someRun",
 		/** The backend has several folders for the run's id: `words` names them. */
 		"twoFolders",
 		"card",

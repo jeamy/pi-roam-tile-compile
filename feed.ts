@@ -109,6 +109,9 @@ export class Feed {
 	#wake: () => void = () => {};
 	#watch: Watch | undefined;
 	readonly #comparing = new Keyed();
+	/** The runs compared now, and what was read of their pictures. */
+	#compared: readonly Compared[] = [];
+	readonly #pictures = new Map<string, Promise<Uint8Array>>();
 	readonly #relating = new Keyed();
 	/** The folders of lights the runs were started with, `""` for one that doesn't tell; `sure` once it never will. */
 	readonly #inputs = new Map<string, { readonly input: string; readonly sure: boolean }>();
@@ -181,7 +184,26 @@ export class Feed {
 
 	/** The result picture or the report with `key`, undefined when the table shows another one (by now). */
 	file(of: "picture" | "report", key: string): Promise<Uint8Array> | undefined {
-		return this.#watch?.file(of, key);
+		return this.#watch?.file(of, key) ?? (of === "picture" ? this.#comparedPicture(key) : undefined);
+	}
+
+	/** A compared run's picture, read once for everyone as long as it is compared. */
+	#comparedPicture(key: string): Promise<Uint8Array> | undefined {
+		const of = this.#compared.find(({ picture }) => picture?.key === key);
+		if (of?.picture == null) return undefined;
+		const known = this.#pictures.get(key);
+		if (known !== undefined) return known;
+		const read = readPicture(this.#address, of.run, of.picture.file, AbortSignal.timeout(180_000)).catch((error) => {
+			this.#pictures.delete(key);
+			throw error;
+		});
+		this.#pictures.set(key, read);
+		return read;
+	}
+	#takeCompared(runs: readonly Compared[]): void {
+		this.#compared = runs;
+		for (const key of this.#pictures.keys())
+			if (!runs.some(({ picture }) => picture?.key === key)) this.#pictures.delete(key);
 	}
 
 	/** Each frame's values of the shown run, none as long as it has none. */
@@ -314,6 +336,7 @@ export class Feed {
 		// A run that goes on is read when it is chosen and once it ends, not at each of its steps.
 		const key = JSON.stringify(chosen.map((run) => [run.id, run.dir, run.status === "running" ? "" : run.modified]));
 		if (chosen.length === 0) {
+			this.#takeCompared([]);
 			if (this.#comparing.stop()) this.#tell({ comparison: NO_COMPARISON });
 			return;
 		}
@@ -322,7 +345,9 @@ export class Feed {
 		const address = this.#address;
 		// What a second try reads replaces the first one's when it is there.
 		if (due === "new") {
-			const reading = chosen.map((run): Compared => ({ run, problem: "none", seconds: null, measures: null }));
+			const reading = chosen.map(
+				(run): Compared => ({ run, problem: "none", seconds: null, measures: null, picture: null }),
+			);
 			this.#tell({ comparison: { state: "reading", runs: reading, changes: null } });
 		}
 		this.#comparing.read(key, async (signal) => {
@@ -333,7 +358,13 @@ export class Feed {
 				this.#pace.logMs,
 				signal,
 			);
-			return { whole, tell: () => this.#tell({ comparison }) };
+			return {
+				whole,
+				tell: () => {
+					this.#takeCompared(comparison.runs);
+					this.#tell({ comparison });
+				},
+			};
 		});
 	}
 
@@ -377,7 +408,8 @@ export class Feed {
 				}
 			} catch (error) {
 				if (isAway(error)) whole = false;
-				if (found !== undefined) run = { run: found, problem: problemOf(error), seconds: null, measures: null };
+				if (found !== undefined)
+					run = { run: found, problem: problemOf(error), seconds: null, measures: null, picture: null };
 			}
 			const state = run === null ? "none" : "ready";
 			// The folder may have come meanwhile.
@@ -910,7 +942,7 @@ async function readComparison(
 			runs.push(await readCompared(address, run, logOf(run), retryMs, signal));
 		} catch (error) {
 			if (isAway(error)) whole = false;
-			runs.push({ run, problem: problemOf(error), seconds: null, measures: null });
+			runs.push({ run, problem: problemOf(error), seconds: null, measures: null, picture: null });
 		}
 	}
 	const [before, after] = chosen;
@@ -938,7 +970,10 @@ async function readCompared(
 	const files = await readFiles(address, run, signal);
 	const log = eventsOf(await eventLog.read(signal));
 	const { measures } = await readMeasures(address, run, files, log, isOver(run.status), retryMs, signal);
-	return { run, problem: "none", seconds: secondsOf(phases), measures };
+	return {
+		...{ run, problem: "none", seconds: secondsOf(phases), measures },
+		picture: pictureOf(run, files, run.modified),
+	};
 }
 
 const delayOf = ({ retryMs }: Pace, failures: number): number => retryMs[Math.min(failures, retryMs.length - 1)]!;

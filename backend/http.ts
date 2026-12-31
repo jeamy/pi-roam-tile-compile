@@ -35,7 +35,13 @@ export async function readRuns(address: string, signal: AbortSignal): Promise<Ru
 		const dir = textOf(item.path, 4096);
 		if (id === "" || dir === "") return [];
 		const status = textOf(item.status, 40).toLowerCase();
-		return [{ id, dir, name: textOf(item.name, 300) || id, status, modified: textOf(item.modified, 40) }];
+		const result = item.has_result_image;
+		return [
+			{
+				...{ id, dir, name: textOf(item.name, 300) || id, status, modified: textOf(item.modified, 40) },
+				...(typeof result === "boolean" ? { result } : {}),
+			},
+		];
 	});
 }
 

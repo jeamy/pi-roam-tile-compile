@@ -335,6 +335,7 @@ export const messages = tileCompilePlugin.messages({
 		statusSkipped: "skipped",
 
 		runsCount: (n: number) => (n === 1 ? "1 run" : `${n} runs`),
+		hasResult: "Result picture available",
 		moreRuns: (n: number) => (n === 1 ? "Show 1 more" : `Show ${n} more`),
 		inComparison: (run: string) => `Compare ${run}`,
 		showRun: (run: string) => `Show ${run} in the run monitor`,
@@ -380,6 +381,9 @@ export const messages = tileCompilePlugin.messages({
 		noise: "Noise",
 		comparison: "Comparison",
 		comparisonNone: "Tick two runs in the Runs tile to compare them.",
+		comparePictures: "Compare the pictures",
+		comparePicturesNote:
+			"Left the older run, right the newer one, each with its own brightness. The pictures aren't aligned: runs of other frames may show the sky shifted.",
 		comparisonOne: "Tick a second run in the Runs tile.",
 		comparisonReading: "Reading both runs.",
 		comparisonFailed: "could not be read",
@@ -828,6 +832,7 @@ export const messages = tileCompilePlugin.messages({
 		statusSkipped: "übersprungen",
 
 		runsCount: (n: number) => (n === 1 ? "1 Lauf" : `${n} Läufe`),
+		hasResult: "Ergebnisbild vorhanden",
 		moreRuns: (n: number) => (n === 1 ? "1 weiteren zeigen" : `${n} weitere zeigen`),
 		inComparison: (run: string) => `${run} vergleichen`,
 		showRun: (run: string) => `${run} im Run-Monitor zeigen`,
@@ -873,6 +878,9 @@ export const messages = tileCompilePlugin.messages({
 		noise: "Rauschen",
 		comparison: "Vergleich",
 		comparisonNone: "Kreuze im Tile „Läufe“ zwei Läufe an, um sie zu vergleichen.",
+		comparePictures: "Bilder vergleichen",
+		comparePicturesNote:
+			"Links der ältere Lauf, rechts der neuere, jeder mit eigener Helligkeit. Die Bilder werden nicht aufeinander ausgerichtet: Bei Läufen mit anderen Aufnahmen kann der Himmel verschoben sein.",
 		comparisonOne: "Kreuze im Tile „Läufe“ einen zweiten Lauf an.",
 		comparisonReading: "Beide Läufe werden gelesen.",
 		comparisonFailed: "nicht lesbar",

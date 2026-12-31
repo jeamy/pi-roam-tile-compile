@@ -17,6 +17,10 @@ export type FakeRun = {
 	status: string;
 	/** What the list says instead: it reads the log alone, so it takes a run that died for one that goes on. */
 	listed?: string;
+	/** What a newer backend calls it running by. */
+	activity?: string;
+	/** Whether the list says it has a result picture; an older backend doesn't tell. */
+	result?: boolean;
 	modified: string;
 	phases: FakePhase[];
 	current: string | null;
@@ -275,7 +279,7 @@ export class FakeBackend {
 	/** The folders a resume is told the run's id to stand for, its dry run being let pass. */
 	twoFolders: string[] | undefined;
 	/** Why a resume is answered with 409 `RUN_ACTIVE`, its dry run being let pass. */
-	busy: "job_running" | "job_stopping" | "being_deleted" | undefined;
+	busy: "job_running" | "job_stopping" | "being_deleted" | "log_recent" | "process_unknown_run" | undefined;
 	readonly jobs = new Map<string, FakeJob>();
 	/** The tools, with a disk of their own; the folders above are looked at first. */
 	readonly tools = new FakeTools(this.jobs);
@@ -876,12 +880,13 @@ export class FakeBackend {
 		const other = this.#desk(url) ?? this.#edited(url, {});
 		if (other !== undefined) return json(other.value, other.code);
 		if (url.pathname === "/api/runs") {
-			const items = this.runs.map(({ id, dir, status, listed = status, modified }) => ({
+			const items = this.runs.map(({ id, dir, status, listed = status, modified, result }) => ({
 				run_id: id,
 				name: id,
 				path: dir,
 				status: listed,
 				modified,
+				...(result === undefined ? {} : { has_result_image: result }),
 			}));
 			return json({ items, total: items.length });
 		}
@@ -944,6 +949,7 @@ const status = (run: FakeRun) =>
 			run_dir: run.dir,
 			status: run.status,
 			current_phase: run.current,
+			...(run.activity === undefined ? {} : { activity: run.activity }),
 			...(run.error === undefined ? {} : { error: run.error }),
 			progress: run.phases.filter(({ status }) => status === "ok").length / run.phases.length,
 			phases: run.phases,

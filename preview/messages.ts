@@ -40,7 +40,6 @@ export const previewMessages = tileCompilePlugin.messages(
 			after: "After",
 			split: "Split",
 			model: "Background model",
-			splitAt: "Position of the split",
 			points: "Show sampled places",
 			alt: (view: string, run: string) => `${view}, ${run}`,
 			beforeIs: (kind: string): string =>
@@ -138,7 +137,6 @@ export const previewMessages = tileCompilePlugin.messages(
 			after: "Nachher",
 			split: "Geteilt",
 			model: "Hintergrundmodell",
-			splitAt: "Lage der Teilung",
 			points: "Messstellen zeigen",
 			alt: (view: string, run: string) => `${view}, ${run}`,
 			beforeIs: (kind: string): string =>

@@ -9,6 +9,7 @@ import { readConfig, readFiles, readJsonFile } from "./backend/http.ts";
 import { fieldsAt, textOf } from "./backend/parse.ts";
 import { checkResume, readActive, readEntries } from "./backend/resume.ts";
 import { readStatus } from "./backend/socket.ts";
+import { unseenOf } from "./busy-messages.ts";
 import type { Param } from "./config/catalog.ts";
 import {
 	type Effect,
@@ -29,7 +30,7 @@ import { sameRun } from "./contract.ts";
 import { programChanges, programsAmong, programsOf } from "./programs.ts";
 import type { Protocol } from "./protocol.ts";
 import type { Obstacle, Option, Plan } from "./run-control.ts";
-import { busyOf, foldersOf } from "./send-once.ts";
+import { busyBy, busyOf, foldersOf } from "./send-once.ts";
 
 /** What the table knows as a plan is made. */
 export type Table = {
@@ -98,7 +99,10 @@ async function look(table: Table, wanted: Wanted, signal: AbortSignal): Promise<
 
 	const obstacles: Obstacle[] = [];
 	const goesOn = ["running", "pending"].includes(status.status) || active.some(({ own, alike }) => own || alike);
-	if (goesOn || monitor.state !== "ended") obstacles.push(obstacle("running"));
+	if (goesOn || monitor.state !== "ended") {
+		const busy = busyBy(status.activity);
+		obstacles.push(obstacle("running", unseenOf(busy) ?? ""));
+	}
 	const others = [
 		...active.filter(({ own, alike }) => !own && !alike).map(({ run, id }) => run || id),
 		...table.runs.filter((one) => one.status === "running" && !sameRun(one, run)).map(({ id }) => id),

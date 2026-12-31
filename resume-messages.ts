@@ -1,4 +1,5 @@
 // The texts of resuming and stopping a run, a catalog of their own.
+import { UNSEEN, unseenOf } from "./busy-messages.ts";
 import { tileCompilePlugin } from "./plugin.ts";
 
 export const resumeMessages = tileCompilePlugin.messages(
@@ -79,6 +80,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return `An order of the tools got no answer and may still write into the run's folder. It can be freed in the Tools tile: ${what}`;
 					case "running":
 						if (what === "deleting") return "The run's folder is being deleted.";
+						if (unseenOf(what) !== undefined) return UNSEEN.en[unseenOf(what)!];
 						return what === "stopping"
 							? "The run was stopped and its process has not ended yet. Try again later."
 							: "The run is being computed.";
@@ -134,6 +136,9 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return "Not started: another run is being computed.";
 					case "active":
 						return "Not started: the backend says this run is being computed or resumed.";
+					case "recent":
+					case "someRun":
+						return `Not started. ${UNSEEN.en[kind]}`;
 					case "deleting":
 						return "Not started: the run's folder is being deleted.";
 					case "stopping":
@@ -287,6 +292,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return `Ein Auftrag der Werkzeuge blieb ohne Antwort und schreibt möglicherweise noch in den Ordner des Laufs. Freigeben lässt er sich in der Kachel Werkzeuge: ${what}`;
 					case "running":
 						if (what === "deleting") return "Der Ordner des Laufs wird gerade gelöscht.";
+						if (unseenOf(what) !== undefined) return UNSEEN.de[unseenOf(what)!];
 						return what === "stopping"
 							? "Der Lauf wurde gestoppt, sein Prozess ist noch nicht beendet. Später erneut versuchen."
 							: "Der Lauf wird gerade berechnet.";
@@ -342,6 +348,9 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return "Nicht gestartet: Ein anderer Lauf wird berechnet.";
 					case "active":
 						return "Nicht gestartet: Laut Backend wird dieser Lauf gerade berechnet oder fortgesetzt.";
+					case "recent":
+					case "someRun":
+						return `Nicht gestartet. ${UNSEEN.de[kind]}`;
 					case "deleting":
 						return "Nicht gestartet: Der Ordner des Laufs wird gerade gelöscht.";
 					case "stopping":

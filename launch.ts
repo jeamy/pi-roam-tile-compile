@@ -287,6 +287,9 @@ export const Deleted = obj({
 		"inUse",
 		/** The original lights or calibration files are in the run's folder. */
 		"rawInside",
+		/** It counts as computed though nobody sees by what: see `Busy`. */
+		"recent",
+		"someRun",
 		/** A drive or folder is mounted in the run's: `words` names where. */
 		"mounted",
 		/** One was mounted there while it was deleted: that is untouched, other files are gone. `words` names where. */

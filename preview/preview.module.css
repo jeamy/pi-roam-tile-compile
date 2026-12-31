@@ -73,13 +73,11 @@
 	overflow-wrap: anywhere;
 }
 
+/* Keeps a line also while it has nothing to say: what is below doesn't move under a press as the computing ends. */
 .states {
 	display: grid;
 	gap: 4px;
-}
-
-.states:empty {
-	display: none;
+	min-block-size: 1lh;
 }
 
 .empty {
@@ -98,6 +96,12 @@
 	flex-wrap: wrap;
 	gap: 8px 12px;
 	align-items: center;
+}
+
+/* Its names are longer than a phone is wide. */
+.views {
+	max-inline-size: 100%;
+	overflow-x: auto;
 }
 
 .tick {
@@ -132,19 +136,11 @@
 }
 
 /* Over the picture */
-.half,
 .dots {
 	position: absolute;
 	inset: 0;
 	inline-size: 100%;
 	block-size: 100%;
-	pointer-events: none;
-}
-
-.edge {
-	position: absolute;
-	inset-block: 0;
-	background: white;
 	pointer-events: none;
 }
 

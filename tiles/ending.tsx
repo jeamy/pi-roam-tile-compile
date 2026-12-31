@@ -53,8 +53,8 @@ export function endingLine(p: ProtocolWords, t: Words, ending: Ending): string {
 }
 
 /**
- * A run's status word with what its ending proves: the backend calls a run broken off that it finds no process of, also
- * one that was stopped and one that runs where it doesn't look.
+ * A run's status word with what its ending proves: the backend calls a run broken off that nothing works on any more, also
+ * one that was stopped.
  */
 export function statusWith(status: string, ending: Ending | null | undefined): string {
 	// The backend goes on calling a run completed whose resume came to nothing.
@@ -63,7 +63,7 @@ export function statusWith(status: string, ending: Ending | null | undefined): s
 		return ending.kind === "failed" || ending.kind === "vanished" ? "failed" : "unknown";
 	}
 	if (ending?.kind === "stopped" && status === "aborted") return "cancelled";
-	return ending?.kind === "unseen" || (ending?.kind === "unknown" && !ending.resumed) ? "unknown" : status;
+	return ending?.kind === "unknown" && !ending.resumed ? "unknown" : status;
 }
 
 export function EndingNote({ ending }: { readonly ending: Ending }) {

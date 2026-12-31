@@ -22,7 +22,7 @@ export function MonitorTile({ monitor, ending }: { readonly monitor: Monitor; re
 			</div>
 			<LaunchNote monitor={monitor} short />
 			<RunNote monitor={monitor} />
-			<Phases phases={phasesWith(monitor.phases, ending)} />
+			<Phases phases={monitor.phases} />
 			<Failure ending={ending} />
 			<RunActions ending={ending} monitor={monitor} />
 			<Overall monitor={monitor} />
@@ -51,7 +51,7 @@ export function MonitorLarge(props: {
 			<RunNote monitor={monitor} />
 			<div className={styles.monitorColumns}>
 				<Panel title={t("phases")}>
-					<Phases hint phases={phasesWith(monitor.phases, protocol?.ending)} />
+					<Phases hint phases={monitor.phases} />
 					<p className={styles.after}>
 						{runWord(t, { ...monitor, status: statusWith(monitor.status, protocol?.ending) })}
 					</p>
@@ -129,12 +129,6 @@ function Overall({ monitor: { status, progress, phases } }: { readonly monitor: 
 	if (status !== "running" || phases.length === 0) return null;
 	return <p className={styles.after}>{t("overall", t("percent", progress))}</p>;
 }
-
-/** The phase a run was in that may still run elsewhere hasn't broken off for certain. */
-const phasesWith = (phases: readonly Phase[], ending: Ending | null | undefined): readonly Phase[] =>
-	ending?.kind !== "unseen"
-		? phases
-		: phases.map((phase) => (phase.status === "aborted" ? { ...phase, status: "unknown" } : phase));
 
 function Phases({ phases, hint = false }: { readonly phases: readonly Phase[]; readonly hint?: boolean }) {
 	const t = useWords();

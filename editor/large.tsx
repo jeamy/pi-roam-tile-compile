@@ -40,8 +40,8 @@ type Setting = {
 	readonly curves: Curves;
 	readonly crop: Crop;
 };
-type Shown = "picture" | "before" | "original";
-const SHOWN = { picture: "current", before: "before", original: "original" } as const;
+type Shown = "picture" | "before" | "original" | "split";
+const SHOWN = { picture: "current", before: "before", original: "original", split: "split" } as const;
 
 const pixels = (key: string, max: number, min = 0): NumberField => ({
 	kind: "number",
@@ -73,13 +73,18 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 	const crops = open && setting?.command.own === "crop";
 	const look = useLook(arrange, seen, previewing && !crops ? step : undefined);
 
-	const at = editor[shown] === "" ? "picture" : shown;
-	const url = usePicture(read, editor[at]);
-	const previewed = step !== undefined && previewing && !crops && look.url !== "" && at === "picture";
-	const choices = (["picture", "before", "original"] as const).filter((one) => editor[one] !== "");
+	const known = editor[shown === "split" ? "original" : shown];
+	const at = known === "" || (shown === "split" && crops) ? "picture" : shown;
+	const isEdited = at === "picture" || at === "split";
+	const url = usePicture(read, editor[isEdited ? "picture" : at]);
+	const unedited = usePicture(read, at === "split" ? editor.original : "");
+	const previewed = step !== undefined && previewing && !crops && look.url !== "" && isEdited;
+	const choices = (["picture", "before", "original", "split"] as const).filter((one) =>
+		one === "split" ? editor.original !== "" && !crops : editor[one] !== "",
+	);
 
 	const begin = (command: Command) => {
-		show("picture");
+		if (at !== "split") show("picture");
 		setSetting({
 			command,
 			values: startOf(command),
@@ -131,6 +136,7 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 									</output>
 								)
 							}
+							split={at === "split" ? { url: unedited, left: e("original"), right: e("current") } : undefined}
 							url={previewed ? look.url : url}
 							width={width}
 						>

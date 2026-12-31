@@ -70,3 +70,24 @@ function Picture(props: Shown & { readonly pictureKey: string; readonly alt: str
 		</div>
 	);
 }
+
+/** The address of the result picture with `key`, `""` until it is there. */
+export function useResultUrl(
+	read: Reading | undefined,
+	key: string,
+): { readonly url: string; readonly failed: boolean } {
+	const { overlap } = useAction(read);
+	const [found, setFound] = useState({ key: "", url: "", failed: false });
+	useEffect(() => {
+		if (read === undefined || key === "") return;
+		let over = false;
+		void overlap((ctx) => read.pictureUrl({ key }, ctx)).then((result) => {
+			if (!over)
+				setFound({ key, url: result.kind === "done" ? result.value : "", failed: result.kind === "failed" });
+		});
+		return () => {
+			over = true;
+		};
+	}, [read, key, overlap]);
+	return found.key === key ? found : { url: "", failed: false };
+}

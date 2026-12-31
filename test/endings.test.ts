@@ -240,7 +240,7 @@ describe("a run the backend finds no process of", () => {
 		const { protocol } = await until(({ protocol }) => protocol?.ending);
 		const { kind, reason, atLast } = protocol!.ending!;
 		assert.deepEqual([kind, reason, atLast], ["unseen", "", true]);
-		assert.equal(protocol?.steps.at(-1)?.status, "unknown", "whether the phase broke off isn't known");
+		assert.equal(protocol?.steps.at(-1)?.status, "aborted", "the phase broke off with the run");
 		// It writes again after all.
 		grow(run, 0.9);
 		await until(({ monitor, protocol }) => monitor?.state === "live" && protocol?.ending === null);

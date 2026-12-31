@@ -297,7 +297,6 @@ function Pictures({
 }) {
 	const v = usePreviewWords();
 	const [view, setView] = useState<View>("after");
-	const [at, setAt] = useState(50);
 	const [dots, setDots] = useState(false);
 	const views = (["after", "before", "split", "model"] as const).filter(
 		(one) => one !== "model" || shown.model !== "",
@@ -307,34 +306,13 @@ function Pictures({
 	const { width, height, points, runName } = shown;
 	const places = useMemo(() => points.map(({ x, y }) => ({ x: x * width, y: y * height })), [points, width, height]);
 	const over =
-		view === "split" || (dots && places.length > 0)
+		dots && places.length > 0
 			? (pixel: number) => (
-					<>
-						{view === "split" && other !== "" && (
-							<>
-								<img
-									alt=""
-									className={styles.half}
-									data-half=""
-									draggable={false}
-									src={other}
-									style={{ clipPath: `inset(0 ${100 - at}% 0 0)` }}
-								/>
-								<span
-									aria-hidden="true"
-									className={styles.edge}
-									style={{ left: `${at}%`, inlineSize: `${2 * pixel}px` }}
-								/>
-							</>
-						)}
-						{dots && (
-							<svg aria-hidden="true" className={styles.dots} data-points="" viewBox={`0 0 ${width} ${height}`}>
-								{places.map(({ x, y }) => (
-									<circle cx={x} cy={y} key={`${x} ${y}`} r={3 * pixel} />
-								))}
-							</svg>
-						)}
-					</>
+					<svg aria-hidden="true" className={styles.dots} data-points="" viewBox={`0 0 ${width} ${height}`}>
+						{places.map(({ x, y }) => (
+							<circle cx={x} cy={y} key={`${x} ${y}`} r={3 * pixel} />
+						))}
+					</svg>
 				)
 			: undefined;
 	return (
@@ -342,6 +320,7 @@ function Pictures({
 			<Viewer
 				alt={v("alt", v(view), runName)}
 				height={height}
+				split={view === "split" ? { url: other, left: v("before"), right: v("after") } : undefined}
 				url={url}
 				width={width}
 				{...(over === undefined ? {} : { children: over })}
@@ -349,6 +328,7 @@ function Pictures({
 			<div className={styles.actions}>
 				<SegmentedControl.Root
 					aria-label={v("views")}
+					className={styles.views}
 					onValueChange={([next]) => next !== undefined && setView(next as View)}
 					value={[view]}
 				>
@@ -370,18 +350,6 @@ function Pictures({
 					</label>
 				)}
 			</div>
-			{view === "split" && (
-				<input
-					aria-label={v("splitAt")}
-					className={styles.slider}
-					data-split=""
-					max={100}
-					min={0}
-					onChange={(event) => setAt(event.currentTarget.valueAsNumber)}
-					type="range"
-					value={at}
-				/>
-			)}
 			<p className={styles.quiet}>{v("beforeIs", kind)}</p>
 		</div>
 	);

@@ -144,7 +144,7 @@ export function StatisticsLarge(props: {
 					{one === "summary" && (
 						<section className={shared.panel} ref={compared}>
 							<h3>{t("comparison")}</h3>
-							<ComparisonTables comparison={comparison} />
+							<ComparisonTables comparison={comparison} read={read} />
 						</section>
 					)}
 				</Tabs.Panel>

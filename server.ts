@@ -13,6 +13,7 @@ import { asChecked, asPiAdmin, checkPiAdmin, isOwner } from "./admin.ts";
 import { serveAi } from "./ai/object.ts";
 import { AiValue, NO_AI } from "./ai/own.server.ts";
 import { serveAiPages } from "./ai/pages.ts";
+import { servePriceNotes } from "./ai/price-notes.ts";
 import { defaultAddress, readAddress } from "./backend/address.ts";
 import { NO_FLAT } from "./config/flats.ts";
 import { sameRun, TableKind } from "./contract.ts";
@@ -55,6 +56,7 @@ export default defineFacet((host) => {
 	serveDesk(host);
 	serveAi(host);
 	serveAiPages(host);
+	servePriceNotes(host);
 	serveControl(host);
 	serveLaunch(host);
 	serveHolds(host);

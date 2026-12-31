@@ -698,6 +698,8 @@ describe("a start", () => {
 				["job_stopping", "stopping"],
 				["job_running", "active"],
 				["being_deleted", "deleting"],
+				["log_recent", "recent"],
+				["process_unknown_run", "someRun"],
 			] as const) {
 				backend.busy = busy;
 				assert.equal((await start(table, ctx, await plan(table, ctx, "PCC", []), [])).kind, kind);

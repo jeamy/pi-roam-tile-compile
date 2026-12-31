@@ -12,6 +12,7 @@ import {
 	useState,
 } from "react";
 import styles from "./editor.module.css";
+import { type Split, SplitLine } from "./split.tsx";
 import { useEditorWords } from "./words.ts";
 
 /** Where the picture stands: `zoom` over fitting in, moved by `x` and `y` from the middle, in the screen's pixels. */
@@ -32,35 +33,47 @@ export function heldIn({ zoom, x, y }: View, wide: number, high: number): View {
 	return { zoom, x: Math.max(-most, Math.min(most, x)), y: Math.max(-down, Math.min(down, y)) };
 }
 
-export function Viewer(props: {
-	readonly url: string;
-	readonly alt: string;
-	/** The picture's size; what is drawn over it counts in it. */
-	readonly width: number;
-	readonly height: number;
-	/** Over the picture; `pixel`: how many of the picture's pixels one of the screen's is. */
-	readonly children?: (pixel: number) => ReactNode;
-	readonly note?: ReactNode;
-}) {
-	const { url, alt, width, height, children, note } = props;
-	const e = useEditorWords();
-	const stage = useRef<HTMLDivElement>(null);
-	const [size, setSize] = useState({ width: 0, height: 0 });
-	const [view, setView] = useState(FITTED);
-	// The picture shown stays until the next one is there.
-	const [loaded, setLoaded] = useState("");
+type Loaded = { readonly url: string; readonly width: number; readonly height: number };
+const NOTHING: Loaded = { url: "", width: 0, height: 0 };
+/** The picture at `url` once it is there; until then the one before. */
+function useLoaded(url: string): Loaded {
+	const [loaded, setLoaded] = useState(NOTHING);
 	useEffect(() => {
 		if (url === "") return;
 		let over = false;
 		const image = new Image();
 		image.onload = () => {
-			if (!over) setLoaded(url);
+			if (!over) setLoaded({ url, width: image.naturalWidth, height: image.naturalHeight });
 		};
 		image.src = url;
 		return () => {
 			over = true;
 		};
 	}, [url]);
+	return loaded;
+}
+
+export function Viewer(props: {
+	readonly url: string;
+	readonly alt: string;
+	/** The picture's size; what is drawn over it counts in it. */
+	readonly width: number;
+	readonly height: number;
+	/** Another picture of the same place and size, shown left of a line that people move. */
+	readonly split?: Split | undefined;
+	/** Over the picture; `pixel`: how many of the picture's pixels one of the screen's is. */
+	readonly children?: (pixel: number) => ReactNode;
+	readonly note?: ReactNode;
+}) {
+	const { url, alt, width, height, split, children, note } = props;
+	const e = useEditorWords();
+	const stage = useRef<HTMLDivElement>(null);
+	const [size, setSize] = useState({ width: 0, height: 0 });
+	const [view, setView] = useState(FITTED);
+	const shown = useLoaded(url);
+	const loaded = shown.url;
+	const other = useLoaded(split?.url ?? "");
+	const [at, setAt] = useState(0.5);
 	useLayoutEffect(() => {
 		const observer = new ResizeObserver(([entry]) => {
 			const { inlineSize, blockSize } = entry!.contentBoxSize[0]!;
@@ -127,6 +140,20 @@ export function Viewer(props: {
 		event.preventDefault();
 	};
 
+	const isBoth = split !== undefined && split.url !== "" && loaded !== "" && other.url !== "" && scale > 0;
+	// A crop makes another picture: over each other they would show two places as one.
+	const isAlike = shown.width === other.width && shown.height === other.height;
+	const [left, top] = [
+		size.width / 2 + view.x - (wide * view.zoom) / 2,
+		size.height / 2 + view.y - (high * view.zoom) / 2,
+	];
+	const extent = {
+		...{ left: Math.max(0, left), right: Math.min(size.width, left + wide * view.zoom) },
+		...{ top: Math.max(0, top), bottom: Math.min(size.height, top + high * view.zoom) },
+	};
+	/** The line's place in the whole picture. */
+	const part = (extent.left + at * (extent.right - extent.left) - left) / (wide * view.zoom);
+
 	return (
 		<div className={styles.viewer}>
 			<div
@@ -155,8 +182,24 @@ export function Viewer(props: {
 					{loaded !== "" && (
 						<img alt={alt} data-loaded={loaded === url ? "" : undefined} draggable={false} src={loaded} />
 					)}
+					{isBoth && isAlike && (
+						<img
+							alt=""
+							className={styles.half}
+							data-half=""
+							draggable={false}
+							src={other.url}
+							style={{ clipPath: `inset(0 ${(1 - part) * 100}% 0 0)` }}
+						/>
+					)}
 					{loaded !== "" && scale > 0 && children?.(1 / (scale * view.zoom))}
 				</div>
+				{isBoth && isAlike && <SplitLine at={at} extent={extent} onAt={setAt} split={split} />}
+				{isBoth && !isAlike && (
+					<output className={styles.badge} data-not-alike="">
+						{e("notAlike")}
+					</output>
+				)}
 				{note}
 			</div>
 			<div className={styles.zoom}>

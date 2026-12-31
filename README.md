@@ -47,7 +47,8 @@ Then make a table with **+ New** › Tile Compile. It asks the backend at `http:
   end, duration and outcome, with the stops and resumes asked of the backend. Large it has a search, and each event as
   it was written. A new error marks the tile until the log is opened.
 - **Statistics**: the run's key figures and how many checks ask for a look. Large, the evaluation in three parts and two
-  runs side by side with the differences of their configs.
+  runs side by side with the differences of their configs, and on a press both result pictures parted by a line that is
+  dragged. They aren't aligned with each other.
 - **Live editor**: the result picture as it is edited, with its last steps; large, all commands with a preview, presets and
   the export.
 - **Tools**: astrometry, PCC and raw stack, with how the last of each went.
@@ -117,8 +118,11 @@ how far, why, and where that is from. The sources count in this order:
 4. that the run's status is cancelled, while the job can't be read.
 
 A job's error is the first 256 characters of its stderr, often harmless lines, so it is shown as stderr and never as the
-reason. A run the backend finds no process of may run where it doesn't look, for example in another container: the table
-says only that no process was found, and shows the run in progress while its log grows. Exit codes are numbers, with the
+reason. A run without an end that the backend finds no process of is shown as broken off, with the note that no process
+was found: it may run where the backend doesn't look, for example in another container. While its log grows it is shown in
+progress. A backend since 6f7188bd counts such a run as computed until 10 minutes after its last entry, and any run without
+an end while a runner started by hand works beside it on one it can't tell: a resume or a deletion is refused then, and
+the table says why. Exit codes are numbers, with the
 signal's name for 137, 139 and 143. The backend doesn't note who asked for a stop, and forgets its jobs when it
 restarts: the exit code is gone then, a stop is still known. If no source tells a reason, the table says so and names
 what it looked at.
@@ -171,8 +175,8 @@ compare them, the log says so with both filters and what to do, and with the run
   ones, and adds an entry to its learning history. The report opens on a page of its own.
 - **Delete run** (run monitor, large): one run at a time, by typing its name. The backend archives settings and key figures
   first. If it can't archive all, it deletes only after a second word for just what is missing. It refuses while original
-  lights or calibration files are in the run's folder. The table refuses while the run is computed or was written to within
-  two minutes, while another run or its folder for runs lies in it, and while the run's lights or calibration files do. It
+  lights or calibration files are in the run's folder. The table refuses while the run is computed, or without an end was written to within
+  two minutes (not where a backend since 86e5d800 calls it broken off: nothing works in its folder then), while another run or its folder for runs lies in it, and while the run's lights or calibration files do. It
   deletes only the folder that was shown, at the backend it was shown at, with the same files by name and size.
   - Files no run creates itself are named one by one, for example a picture you saved there. Folders that can't be read
     are named too: what is in them is deleted unseen. Names are read from up to 500 folders and about 60,000 entries.
@@ -286,7 +290,7 @@ The copy stays an entry of its own in the backend's learning history.
 
 It edits the picture of the run shown, through the live editor of the backend: the picture is always computed there, never in
 the browser. A command is set with sliders or numbers, its preview is computed on the way, and it reaches the picture only
-with **Apply**. Large, there are all commands, the steps, zoom, the picture one step before and unedited, presets and the
+with **Apply**. Large, there are all commands, the steps, zoom, the picture one step before, unedited, or unedited and edited parted by a line, presets and the
 export.
 
 **Every step writes.** The backend keeps a working copy (`outputs/live_edit.fits` in the run's folder) and a list of the steps
@@ -369,7 +373,7 @@ The help texts are read from the backend when they are needed. Without them the 
 
 Background extraction (`bge.*`) and stretch (`hypermetric_stretch.*`) can be looked at with other values before a run is
 resumed: from the resume view at these two phases, and from their parameters. The parameters stand beside the picture,
-which shows before, after, or both split, and for the background also its model, the sampled places and the measures per
+which shows before, after, or both parted by a line that is dragged in the picture or moved by arrow keys, and for the background also its model, the sampled places and the measures per
 channel.
 
 - The backend computes a preview from the finished run's result files, at most 1600 px wide or high, and writes nothing
@@ -434,7 +438,8 @@ minutes counts as a broken connection. It asks the backend that is named beside 
 turned to another one, sending is shut until that is confirmed.
 
 - **Costs**: the month's sum and budget always show, and each answer says what it cost. Before each request the backend
-  sets aside the price of its input and of the whole output limit. The table reckons the same before a question and says
+  sets aside the price of its input, as if all of it went into the cache, and of the whole output limit, at the price tier
+  the input reaches. The table reckons the same before a question and says
   when the budget is nearly used up; when it doesn't cover a request, nothing is sent. Without a key or a model
   tile_compile answers itself, which costs nothing.
 - **Model**: provider, model and effort, each model with its price. The backend knows one choice for all: a change also
@@ -483,6 +488,12 @@ turned to another one, sending is shut until that is confirmed.
 - **Conversations** are the backend's and show in tile_compile's own page too. Everyone who may use the AI at a table sees
   the same one. Deleting asks first.
 - **Learning history**: the runs the backend keeps to learn from, with their snapshots. A run can be left out of it.
+- **Prices from Pi**: where Pi lists a model of a provider, its price is filled in and marked: input, output, cache, and the
+  tiers for large requests. One press on Save takes over all of them; nothing is sent before. A price you change stays and is
+  marked as your own, with a button to take Pi's. When Pi's list changes later, the settings and the place where the model is
+  chosen say so. Pi's price comes from the logins at the Pi's root, else from the list Pi came with. It counts only when the
+  provider's address is that of Pi's: a proxy may ask other prices for a model of the same name. A tile_compile from before
+  21e2e4f3 drops the tiers; the table says that large requests cost more than shown.
 - **Settings**, for an owner: rights of the AI, providers, prices, budget and limits. A key can be set and removed. It goes
   to the backend and is never shown, logged or stored by the plugin. The field names the backend and the provider's address
   it is for; if either has changed since, nothing is sent. A key is sent to a backend on Pi's own machine only. Testing a connection costs tokens and asks first.

@@ -405,3 +405,9 @@ button.runWords:hover b {
 .unread {
 	margin-block-end: 10px;
 }
+
+.comparedPictures {
+	display: grid;
+	gap: 6px;
+	margin-block: 10px;
+}

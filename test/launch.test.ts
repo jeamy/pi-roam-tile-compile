@@ -1088,6 +1088,35 @@ describe("a deletion", () => {
 		assert.deepEqual(deletes(), []);
 	});
 
+	it("isn't of a run nobody sees computed though its log just grew, and says so", async () => {
+		await atTable(async (table, ctx) => {
+			for (const [reason, kind] of [
+				["log_recent", "recent"],
+				["process_unknown_run", "someRun"],
+			] as const) {
+				Object.assign(run, { status: "running", activity: reason });
+				const look = await table.lookDelete!({ run: { id: run.id, dir: run.dir } }, ctx);
+				assert.deepEqual([look.kind, look.what], ["active", kind]);
+				Object.assign(run, { status: "completed", activity: undefined });
+				backend.onDelete = { code: "RUN_ACTIVE", message: "invented words", details: { reason } };
+				assert.equal((await remove(table, ctx)).kind, kind);
+				assert.equal(table.launches!.value.deletion?.state, "refused");
+			}
+		}, "owner");
+		assert.equal(backend.runs.length, 1);
+	});
+
+	it("is of one that just broke off, once the backend knows that nothing works in its folder", async () => {
+		Object.assign(run, { status: "aborted", modified: new Date().toISOString(), result: false });
+		await atTable(async (table, ctx) => {
+			backend.jobs.set("job_1", { type: "resume", state: "running", data: { run_id: run.id, run_dir: run.dir } });
+			assert.equal((await remove(table, ctx)).kind, "active", "a job works on it");
+			backend.jobs.clear();
+			assert.equal((await remove(table, ctx)).kind, "deleted");
+		}, "owner");
+		assert.equal(deletes().length, 1);
+	});
+
 	it("waits for the live editor's session, a tool, and an order of one without an answer", async () => {
 		await atTable(async (table, ctx) => {
 			await until(table.monitor!, (monitor) => monitor?.picture != null, within("the picture", ctx));

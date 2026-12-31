@@ -70,6 +70,33 @@ export const priceWords = (a: ReturnType<typeof useAiWords>, price: Price | unde
 		? a("priceNone")
 		: a("price", price.input, price.output);
 
+/** The price of the model asked with, its tiers, and how it stands to the one Pi lists. */
+function PriceNote({ setup }: { readonly setup: Setup }) {
+	const [a, t] = [useAiWords(), useWords()];
+	const { model } = setup.choice;
+	const price = priceOf(setup, model);
+	const pi = Object.hasOwn(setup.fromPi, model) ? setup.fromPi[model] : undefined;
+	const { stand, changed, dearer } = pi ?? { stand: "same", changed: false, dearer: false };
+	const hint = changed ? "changed" : stand === "open" ? "open" : dearer ? "dearer" : "";
+	return (
+		<>
+			<p className={desk.quiet} data-ai-price="">
+				{model}: {priceWords(a, price)}
+				{price?.tiers.map(({ from, input, output }) => (
+					<span className={desk.block} key={from}>
+						{a("priceTier", t("number", from, 0), input ?? 0, output ?? 0)}
+					</span>
+				))}
+			</p>
+			{hint !== "" && (
+				<p className={desk.warning} data-ai-price-hint={hint}>
+					{a("priceHint", hint)}
+				</p>
+			)}
+		</>
+	);
+}
+
 /** The model everyone asks with, tile_compile's own page included: the backend knows one choice alone. */
 export function ModelChoice({ setup, table }: { readonly setup: Setup; readonly table: TableId }) {
 	const a = useAiWords();
@@ -143,11 +170,7 @@ export function ModelChoice({ setup, table }: { readonly setup: Setup; readonly 
 					</select>
 				)}
 			</Labelled>
-			{choice.model !== "" && (
-				<p className={desk.quiet} data-ai-price="">
-					{choice.model}: {priceWords(a, priceOf(setup, choice.model))}
-				</p>
-			)}
+			{choice.model !== "" && <PriceNote setup={setup} />}
 			<Labelled label={a("effortLabel")}>
 				{(id) => (
 					<select

@@ -106,8 +106,8 @@ function stepsOf(log: Log, trace: RunTrace | undefined, over: boolean, ending: E
 		return one;
 	};
 	/** Phases still open when something new begins broke off. */
-	const breakOff = (status = "aborted") => {
-		for (const one of open.values()) one.step = { ...one.step, status };
+	const breakOff = () => {
+		for (const one of open.values()) one.step = { ...one.step, status: "aborted" };
 		open.clear();
 	};
 	const resumes = (trace?.began ?? []).filter(({ kind }) => kind === "resume").map(({ at }) => timeOf(at));
@@ -170,8 +170,7 @@ function stepsOf(log: Log, trace: RunTrace | undefined, over: boolean, ending: E
 			add(step);
 		}
 	}
-	// The phase may still go on where the backend finds no process.
-	if (over) breakOff(ending?.kind === "unseen" ? "unknown" : "aborted");
+	if (over) breakOff();
 	for (const asked of [...(trace?.began ?? []), ...(trace?.stops ?? [])]) {
 		const step = askedStep(asked, placed);
 		if (step !== undefined) insert(placed, { step, time: timeOf(asked.at) });

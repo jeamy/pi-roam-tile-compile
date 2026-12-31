@@ -10,10 +10,12 @@ import { inputOf } from "./backend/run-start.ts";
 import { readStatus } from "./backend/socket.ts";
 import { Traces } from "./backend/traces.ts";
 import { readTree } from "./backend/tree.ts";
+import { unseenOf } from "./busy-messages.ts";
 import { foreignAmong } from "./config/run-files.ts";
 import { configValues } from "./config/yaml.ts";
 import { type RunRef, sameRun } from "./contract.ts";
 import type { DeleteLook, Deletion } from "./launch.ts";
+import { busyBy } from "./send-once.ts";
 
 /** A run written to within this time may be computed where the backend doesn't look. */
 const FRESH_MS = 120_000;
@@ -132,10 +134,16 @@ async function look(address: string, run: RunRef, signal: AbortSignal): Promise<
 	if (values === undefined || yaml === "") unsure.push("config.yaml");
 
 	const goesOn = status.status === "running" || status.status === "pending";
-	const ended = ["completed", "failed", "cancelled"].includes(status.status);
+	// A backend that tells of result pictures calls a run broken off only when no job and no process works in its folder;
+	// one from before looks for less, and the run may still be written to.
+	const ended =
+		["completed", "failed", "cancelled"].includes(status.status) ||
+		(status.status === "aborted" && listed.result !== undefined);
 	const fresh = !ended && Math.abs(Date.now() - Date.parse(listed.modified)) < FRESH_MS;
 	const isIts = active.some(({ own, alike }) => own || alike) || jobs.some((job) => job.run === run.id);
-	if (goesOn || fresh || isIts) return { ...shown, kind: "active" };
+	if (goesOn || fresh || isIts) {
+		return { ...shown, kind: "active", what: goesOn ? (unseenOf(busyBy(status.activity)) ?? "") : "" };
+	}
 	const sizes = listing.map(({ path, size }) => [path, size]).sort(([a], [b]) => (a! < b! ? -1 : 1));
 	const found = { ...shown, kind: "ready" as const, stays, unsure };
 	// Every name and size, not their sums: a file someone put in another's place is another folder.

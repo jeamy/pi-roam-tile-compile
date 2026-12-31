@@ -10,7 +10,7 @@ import { formOf } from "../ai/subjects.ts";
 import { actionCard, cardId, configCard, talkId } from "./fake-ai.ts";
 
 const usage: Usage = { month: "2030-01", spent: 1, reserved: 0, budget: 10, unpriced: false, models: [] };
-const price = { input: 2, output: 10, cacheWrite: null, cacheRead: null };
+const price = { input: 2, output: 10, cacheWrite: null, cacheRead: null, tiers: [] };
 const offer = { id: "a", name: "A", models: ["m"], needsKey: true, images: true, key: "stored" } as const;
 const setup: Setup = {
 	backend: "http://127.0.0.1:1",
@@ -19,6 +19,7 @@ const setup: Setup = {
 	choice: { offer: "a", model: "m", effort: "" },
 	limits: { rounds: 12, outputTokens: 16_000, seconds: 300 },
 	prices: { m: price },
+	fromPi: {},
 	budget: 10,
 };
 
@@ -26,6 +27,20 @@ describe("the budget's outlook", () => {
 	it("reckons as the backend does: a third of the bytes in, the whole limit out", () => {
 		const { state, left, round, rounds } = outlookOf(setup, usage, 300_000);
 		assert.deepEqual([state, left, round, rounds], ["enough", 9, 0.36, 25]);
+	});
+
+	it("sets the dearer way into the cache aside, at the tier a request reaches or would with a quarter more", () => {
+		const rate = { input: 1, output: 5, cacheWrite: 1.25, cacheRead: 0.1 };
+		const tiers = [
+			{ from: 100_001, input: 2, output: 10, cacheWrite: null, cacheRead: null },
+			{ from: 200_000, input: 4, output: 20, cacheWrite: 5, cacheRead: 0.4 },
+		];
+		const at = (tokens: number) =>
+			outlookOf({ ...setup, prices: { m: { ...rate, tiers } } }, usage, tokens * 3).round?.toFixed(6);
+		assert.equal(at(80_000), ((80_000 * 1.25 + 16_000 * 5) / 1e6).toFixed(6));
+		assert.equal(at(80_001), ((80_001 * 2 + 16_000 * 10) / 1e6).toFixed(6));
+		assert.equal(at(159_999), ((159_999 * 2 + 16_000 * 10) / 1e6).toFixed(6));
+		assert.equal(at(160_000), ((160_000 * 5 + 16_000 * 20) / 1e6).toFixed(6));
 	});
 
 	it("says that the budget is nearly used up, that it doesn't cover a round, and that there is none", () => {

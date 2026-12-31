@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.3] - 2026-12-31
+
+- The prices of the AI's models come from Pi's model list, with those of the cache and the tiers for large requests. They are
+  filled in and marked, and one press on Save takes over all of them. A price of your own stays and is marked as that.
+- When Pi's list has another price than the one saved, the settings and the choice of the model say so.
+- What a question sets aside is reckoned with the price of the cache and with the tier it reaches, as the backend does.
+- A backend that drops price tiers is told: large requests cost more than shown there. Tiers somebody deleted are only offered,
+  not filled in.
+- What was refused as the run's log was written a short while ago says so: a container or another machine may compute it.
+- A run or resume without an end that nothing works on is shown as broken off, no longer as of an unknown state. The list says
+  when such a run has a result picture from before, and it can be deleted at once where the backend knows that it is over.
+- Before and after are parted by a line that is dragged in the picture itself, with mouse, finger or arrow keys. Both sides
+  are named. The slider below the picture is gone. The line stays in sight however the picture is zoomed or moved.
+- The live editor has the same view, unedited against edited, also for a look at a step that isn't applied yet.
+- Below the preview's picture nothing moves any more as the computing ends: a press on the views went beside then.
+- The comparison of two runs can show both result pictures that way. Pictures of different sizes aren't laid over each other.
+
 ## [0.6.2] - 2026-12-31
 
 - When a run ends because lights and flats have different filters, the log and the run monitor name both filters and what to
