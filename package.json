@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-tile-compile",
-	"version": "0.6.3",
+	"version": "0.6.4",
 	"description": "A table for tile_compile: choose and scan lights, edit the config with help and suggestions, watch a run's phases and log, look through its evaluation, compare two runs, solve and calibrate pictures, and stack raw frames, on a free canvas of connected tiles, over the tile_compile backend you run yourself.",
 	"keywords": [
 		"pi-roam-plugin"

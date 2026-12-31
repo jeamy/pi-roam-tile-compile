@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.4] - 2026-12-31
+
+- Fixed: the buttons of a sheet opened from a tile on the canvas, such as the one that stops a run, did nothing when they were
+  clicked. The canvas took the press for a pan.
+
 ## [0.6.3] - 2026-12-31
 
 - The prices of the AI's models come from Pi's model list, with those of the cache and the tiers for large requests. They are

@@ -6,6 +6,7 @@ import {
 	type KeyboardEvent,
 	type PointerEvent,
 	type ReactNode,
+	type SyntheticEvent,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -163,7 +164,7 @@ export function Stage(props: {
 
 	const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
 		const target = event.target as Element;
-		if (event.button !== 0 || target.closest("[data-still]") !== null) return;
+		if (!isOn(event) || event.button !== 0 || target.closest("[data-still]") !== null) return;
 		const head = target.closest("[data-head]");
 		const tile = target.closest<HTMLElement>("[data-tile]")?.dataset.tile as TileName | undefined;
 		// A tile's body is for its content: its text can be selected.
@@ -209,10 +210,12 @@ export function Stage(props: {
 				onPointerCancel={onPointerEnd}
 				onPointerDown={onPointerDown}
 				// Who works in the view keeps it: it fits itself to the tiles only until then.
-				onPointerDownCapture={() => typeof kept !== "object" && onCamera(camera)}
+				onPointerDownCapture={(event) => isOn(event) && typeof kept !== "object" && onCamera(camera)}
 				onPointerMove={onPointerMove}
 				onPointerUp={onPointerEnd}
-				onFocusCapture={({ currentTarget, target }) => {
+				onFocusCapture={(event) => {
+					if (!isOn(event)) return;
+					const { currentTarget, target } = event;
 					// By keys any tile is reached: the view goes to it. A pointer only reaches what is in sight.
 					if (target === currentTarget || !target.matches(":focus-visible")) return;
 					const [frame, box] = [currentTarget.getBoundingClientRect(), target.getBoundingClientRect()];
@@ -292,6 +295,12 @@ export function Stage(props: {
 		</div>
 	);
 }
+
+/**
+ * Whether `event` is of the canvas itself. React hands on those of a sheet that a tile opened too, though it lies over
+ * the page: taken for a pan, a press on its buttons would never reach them.
+ */
+const isOn = ({ currentTarget, target }: SyntheticEvent) => currentTarget.contains(target as Node);
 
 type Port = { readonly side: "in" | "out"; readonly carries: Link["carries"] };
 

@@ -322,6 +322,19 @@ describe("resuming on a desktop", { skip: BROWSER_SKIP }, () => {
 		clean();
 	});
 
+	it("is stopped from its tile on the canvas too", async () => {
+		backend.begin(run, "BGE");
+		const browser = await open();
+		await shows("[data-tile=monitor] [data-stop]");
+		await browser.click("[data-tile=monitor] [data-stop]");
+		await shows("[data-stop-confirm]");
+		await browser.click("[data-stop-confirm] [data-things-confirm-go]");
+		await gone("[data-stop-confirm]");
+		await says("[data-tile=monitor] [data-ending=stopped]", "Resume: Stopped");
+		assert.equal(backend.stops.length, 1);
+		clean();
+	});
+
 	it("is worked by keys alone", async () => {
 		const browser = await open();
 		await filled();
