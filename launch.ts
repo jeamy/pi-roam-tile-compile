@@ -46,6 +46,18 @@ export const StartObstacle = obj({
 		"sameId",
 		/** The run would use another program than the saved config names, which no owner let through: `what`. */
 		"program",
+		/** Flats are on, and these filters of several have none of their own: `what` names them. */
+		"flatMissing",
+		/** The filter `what` has no folder, file or shared folder for its flats. */
+		"flatNoSource",
+		/** No flat there: `what` is the folder, with the pattern. */
+		"noFlats",
+		/** This backend doesn't take flats per filter. */
+		"flatOldBackend",
+		/** The backend can't use what filter `what` says of its flats. */
+		"flatRefused",
+		/** Where the runs would go is somebody's folder already: `what`. */
+		"targetExists",
 		/** A filter alone is computed without its pattern, and that would take in other files. */
 		"patternAlone",
 	),
@@ -73,6 +85,10 @@ export const StartHint = obj({
 		"renamed",
 		/** Several filters take the same files. */
 		"sameFiles",
+		/** Several filters are divided by the same flats: `what` is one of them, or `""` for all of a queue. */
+		"sameFlats",
+		/** Filters have flats of their own, and flats are off. */
+		"flatsOff",
 		/** A check of the backend's own that isn't fulfilled. */
 		"guardrail",
 		/** Another job of the backend goes on. */
@@ -97,8 +113,11 @@ export const StartPlan = obj({
 	filters: arr(obj({ id: str(), name: str() })),
 	/** The one computed alone, `""` for all. */
 	filter: str(),
-	/** What is computed: a folder, with a pattern for some of its files. `files`: null when it can't be read. */
-	items: arr(obj({ filter: str(), folder: str(), pattern: str(), files: MaybeNumber })),
+	/**
+	 * What is computed: a folder, with a pattern for some of its files. `files`: null when it can't be read. `flat`: the
+	 * filter's own flats, `""` for the config's.
+	 */
+	items: arr(obj({ filter: str(), folder: str(), pattern: str(), files: MaybeNumber, flat: str() })),
 	/** The table's own scan. `other`: it was of other folders. */
 	scan: obj({ state: oneOf("none", "other", "current"), at: str(), frames: MaybeNumber, mode: MaybeText }),
 	mode: str(),
@@ -266,6 +285,10 @@ export const Deleted = obj({
 		"rawInside",
 		/** A drive or folder is mounted in the run's: `words` names where. */
 		"mounted",
+		/** One was mounted there while it was deleted: that is untouched, other files are gone. `words` names where. */
+		"mountedLate",
+		/** The backend has two folders for the run's id: `words` names them. */
+		"twoFolders",
 		/** The backend could not archive all it keeps of a run: `issues`. */
 		"incomplete",
 		"identity",
@@ -284,7 +307,9 @@ export const Deleted = obj({
 });
 export type Deleted = Static<typeof Deleted>;
 
-const NO_GRANT = ["relative", "whole", "dots", "system", "missing", "noFolder", "tooWide", "refused"] as const;
+const NO_GRANT = [
+	...(["relative", "whole", "dots", "system", "control", "missing", "noFolder", "tooWide", "refused"] as const),
+] as const;
 /** What allowing a folder would be, before it is sent. */
 export const GrantLook = obj({
 	/** `leads`: it leads to `path`, which isn't allowed from here. The others are those of `Granted`. */
@@ -300,7 +325,7 @@ export type GrantLook = Static<typeof GrantLook>;
 
 export const Granted = obj({
 	/**
-	 * `whole`: the root of a drive. `dots`: `.` or `..` in it. `system`: a folder of the operating system. `tooWide`: the backend
+	 * `control`: a line break or another control character in it. `whole`: the root of a drive. `dots`: `.` or `..` in it. `system`: a folder of the operating system. `tooWide`: the backend
 	 * doesn't allow `path` as a whole. `linked`:
 	 * allowed, but it led to `path`. `already`: the backend may read it as it is. `moved`: it leads elsewhere than shown.
 	 */

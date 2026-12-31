@@ -305,7 +305,13 @@ export type Config = Static<typeof Config>;
 
 const FolderPath = str({ max: 4096 });
 const FilterId = str({ min: 1, max: 40 });
-export const Filter = obj({ id: FilterId, name: str(), folder: str(), pattern: str() });
+/** Where a filter's flats are (`config/flats.ts`). */
+const FlatOf = obj({
+	from: oneOf("config", "folder", "master"),
+	path: str({ max: 4096 }),
+	pattern: str({ max: 200 }),
+});
+export const Filter = obj({ id: FilterId, name: str(), folder: str(), pattern: str(), flat: FlatOf });
 export type Filter = Static<typeof Filter>;
 
 /** What a run starts from: the lights' form. The colour mode isn't here: it is the config's `data.color_mode`. */
@@ -479,7 +485,10 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		),
 		addFilter: method(),
 		setFilter: method(
-			obj({ id: FilterId, name: opt(str({ max: 40 })), folder: opt(FolderPath), pattern: opt(str({ max: 200 })) }),
+			obj({
+				...{ id: FilterId, name: opt(str({ max: 40 })), folder: opt(FolderPath), pattern: opt(str({ max: 200 })) },
+				flat: opt(FlatOf),
+			}),
 		),
 		removeFilter: method(obj({ id: FilterId })),
 		// The nine below reach the machine itself. The server lets an Admin of the Pi through, nobody else.

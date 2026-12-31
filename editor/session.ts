@@ -5,9 +5,9 @@
 // The backend keeps one list of steps and one working copy per run, and whoever writes last wins. So before each command
 // that writes, its list is read: when it isn't what this table wrote last, nothing is sent, and people choose.
 import { createHash } from "node:crypto";
-import { BackendFailure, isAway } from "../backend/failure.ts";
+import { BackendFailure, isAway, problemOf } from "../backend/failure.ts";
 import { type RunFile, readFiles } from "../backend/http.ts";
-import { listOf, textOf } from "../backend/parse.ts";
+import { fieldsAt, listOf, textOf } from "../backend/parse.ts";
 import { editorPicks, resultAmong } from "../backend/picture.ts";
 import type { Run } from "../contract.ts";
 import { backendOf } from "../send-once.ts";
@@ -376,7 +376,7 @@ export class EditorSession {
 		let trouble: Trouble = "refused";
 		let words = "";
 		if (isGone(error)) trouble = "gone";
-		else if (isAway(error)) trouble = unclear ? "unclear" : "away";
+		else if (isAway(error)) trouble = unclear ? "unclear" : problemOf(error) === "timeout" ? "slow" : "away";
 		else if (error instanceof BackendFailure) {
 			words = wordsOf(error);
 			const { code = "" } = error.answer ?? {};
@@ -385,6 +385,12 @@ export class EditorSession {
 				trouble = code === "RESULT_MISSING" ? "missing" : "ambiguous";
 				words = listOf(error.answer?.details?.candidates)
 					.map((one) => textOf(one, 1000))
+					.filter(Boolean)
+					.join(", ");
+			} else if (code === "LIVE_EDIT_MEMORY") {
+				trouble = "noMemory";
+				words = listOf(error.answer?.details?.unsaved)
+					.map((one) => textOf(fieldsAt(one).run_id, 200))
 					.filter(Boolean)
 					.join(", ");
 			} else if (code === "LIVE_EDIT_CHOICE_REQUIRED") trouble = "choose";
@@ -742,7 +748,8 @@ export class EditorSession {
 			this.#draw(stand.steps, stand.jpeg, { ...this.#kept, ...kept });
 			await this.#hold(kept, {
 				...{ phase: "open", theirs: null, width: stand.width, height: stand.height },
-				...{ file: stand.file, byName: stand.byName },
+				...{ file: stand.file, byName: stand.byName, old: stand.old },
+				...(stand.unsaved === null ? {} : { trouble: "unsavedElsewhere" as const, words: String(stand.unsaved) }),
 				...(stand.rebuilt === "" ? {} : { trouble: "rebuilt" as const, words: stand.rebuilt }),
 			});
 			await this.#readPresets();
@@ -865,7 +872,7 @@ export class EditorSession {
 			this.#draw([], clean.jpeg, { ...this.#kept, source });
 			await this.#hold(
 				{ source, session: stand.session, steps: [], redo: [], pixels, unknown: false },
-				{ phase: "open", theirs: null, file: stand.file, byName: stand.byName },
+				{ phase: "open", theirs: null, file: stand.file, byName: stand.byName, old: stand.old },
 			);
 			if (steps.length === 0) return await this.#changed(clean);
 			return await this.#changed(await this.#calls!.apply(stand.session, steps, this.#signal), { asides });

@@ -21,7 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { TableKind } from "../../contract.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun } from "../fake-backend.ts";
-import { CONFIG } from "../fake-config.ts";
+import { CONFIG, SCHEMA } from "../fake-config.ts";
 import { installed } from "./installed.ts";
 
 const PLUGIN = installed();
@@ -251,6 +251,76 @@ describe("starting a run on a desktop", { skip: BROWSER_SKIP }, () => {
 });
 
 describe("a queue, a report, a deletion and a folder", { skip: BROWSER_SKIP }, () => {
+	it("takes flats of each filter, says which have none, and sends each its own", async () => {
+		const schema = structuredClone(SCHEMA) as {
+			properties: { calibration: { properties: Record<string, unknown> } };
+		};
+		schema.properties.calibration.properties.flat_pattern = { type: "string", default: "" };
+		backend.schema = schema;
+		backend.features = ["nested_run_id"];
+		backend.config = CONFIG.replace("color_mode: OSC", "color_mode: MONO").replace(
+			"calibration:",
+			"calibration:\n  use_flat: true",
+		);
+		backend.folders[LIGHTS] = [...fits(35, "Ha"), ...fits(35, "OIII")];
+		backend.folders["/made-up/flats"] = [...fits(5, "Ha_flat"), ...fits(5, "OIII_flat")];
+		const browser = await open();
+		await fill("input", LIGHTS);
+		const row = (at: number) => `document.querySelectorAll("[data-tile=lights] [data-filter]")[${at}]`;
+		const into = async (at: number, n: number, text: string) => {
+			const field = `${row(at)}.querySelectorAll("input")[${n}]`;
+			await browser.wait(`${field} !== undefined`);
+			await browser.evaluate(`(() => { ${field}.focus(); ${field}.select(); })()`);
+			await browser.call("Input.insertText", { text });
+			await press("Enter");
+		};
+		for (const [at, name] of ["Ha", "OIII"].entries()) {
+			await browser.click("[data-tile=lights] [data-add-filter]");
+			await browser.wait(`${row(at)} !== undefined`);
+			await into(at, 0, name);
+			await into(at, 1, `${name}_*`);
+			await shows(`[data-tile=lights] [data-filter=${name}]`);
+		}
+		await says("[data-tile=calibration] [data-flats-own='0']", "Filters with flats of their own: 0 of 2.");
+		await browser.click("[data-tile=monitor] [data-new-run]");
+		await says("[data-start=blocked] [data-start-obstacle=flatMissing]", "have none of their own: Ha, OIII");
+		await shot("flats-missing");
+		await browser.click("[data-tile-compile] [data-view=table]");
+		await shows("[data-tile=lights] [data-filter=OIII]");
+		for (const [at, name] of ["Ha", "OIII"].entries()) {
+			await browser.evaluate(`(() => {
+				const select = ${row(at)}.querySelector("[data-filter-flat] select");
+				select.value = "folder";
+				select.dispatchEvent(new Event("change", { bubbles: true }));
+			})()`);
+			await browser.wait(`${row(at)}.querySelector("[data-filter-flat=folder]") !== null`);
+			await into(at, 3, "/made-up/flats");
+			await into(at, 4, `${name}_flat_*`);
+			await shows(`[data-tile=calibration] [data-flats-own='${at + 1}']`);
+		}
+		await browser.evaluate(`${row(0)}.scrollIntoView({ block: "center" })`);
+		await shot("flats-lights");
+		await browser.click("[data-tile=monitor] [data-new-run]");
+		await shows("[data-start=ready]");
+		await says("[data-start-item=OIII]", "/made-up/flats: OIII_flat_*");
+		await says("[data-start]", "Flat: each filter its own");
+		await shot("flats-plan");
+		await browser.click("[data-start-go]");
+		await confirm("[data-start-confirm]");
+		await shows("[data-large=monitor] [data-queue=running]");
+		assert.deepEqual(
+			(backend.starts[0]!.body.queue as Record<string, string>[]).map(({ flats_dir, flat_pattern }) => [
+				flats_dir,
+				flat_pattern,
+			]),
+			[
+				["/made-up/flats", "Ha_flat_*"],
+				["/made-up/flats", "OIII_flat_*"],
+			],
+		);
+		clean();
+	});
+
 	it("computes filter after filter, tells each one's state, and is stopped as a whole", async () => {
 		backend.config = CONFIG.replace("color_mode: OSC", "color_mode: MONO");
 		backend.folders[LIGHTS] = [...fits(35, "Ha"), ...fits(35, "OIII"), ...fits(35, "SII")];

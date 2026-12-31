@@ -25,6 +25,8 @@ export const Obstacle = obj({
 		/** The backend doesn't resume from these phases: one from before may take a check for the real thing. */
 		"backend",
 		"otherFolder",
+		/** The backend has two folders for the run's id: `what` names them. */
+		"twoFolders",
 		/** The resume would run another program than the saved config names, which no owner let through: `what`. */
 		"program",
 		/** An output of the config lies outside the run's folder: `what` names the parameter and the path. */
@@ -150,9 +152,13 @@ export const NO_CONTROL: RunControl = { resume: null, stop: null };
 export const Started = obj({
 	kind: oneOf(
 		...(["started", "blocked", "moved", "beside", "active", "stopping", "deleting", "refused", "unclear"] as const),
+		/** The backend has two folders for the run's id: `words` names them. */
+		"twoFolders",
 		"card",
 	),
 	words: str(),
+	/** Why the backend itself refused, where the plan has a word for it: one of `StartObstacle`. */
+	against: opt(obj({ code: str(), what: str() })),
 	...OF_CARD,
 });
 export type Started = Static<typeof Started>;
@@ -201,7 +207,7 @@ export const StopLook = obj({
 });
 export type StopLook = Static<typeof StopLook>;
 export const Stopped = obj({
-	kind: oneOf("requested", "none", "shared", "several", "moved", "refused", "unclear", "card"),
+	kind: oneOf("requested", "none", "shared", "several", "moved", "refused", "unclear", "twoFolders", "card"),
 	words: str(),
 	...OF_CARD,
 });

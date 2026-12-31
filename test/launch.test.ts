@@ -131,7 +131,7 @@ describe("the plan of a start", () => {
 			await edit(table, ctx, { "pcc.k_max": "2.5" });
 			const drafted = await plan(table, ctx, "draft");
 			assert.equal(drafted.kind, "ready");
-			assert.deepEqual(drafted.items, [{ filter: "", folder: LIGHTS, pattern: "", files: 40 }]);
+			assert.deepEqual(drafted.items, [{ filter: "", folder: LIGHTS, pattern: "", files: 40, flat: "" }]);
 			assert.deepEqual(
 				[drafted.name, drafted.runsDir, drafted.ownRunsDir, drafted.mode],
 				["Night", "/made-up", false, "OSC"],
@@ -549,6 +549,18 @@ describe("a start", () => {
 		});
 	}
 
+	it("is refused for its config whatever status says so", async () => {
+		backend.onStart = "refuse";
+		await atTable(async (table, ctx) => {
+			for (const status of [400, 422, 500]) {
+				backend.refusal = status;
+				const went = await start(table, ctx, await plan(table, ctx));
+				assert.deepEqual(went, { kind: "refused", words: "an invented refusal" }, String(status));
+			}
+			assert.equal((await plan(table, ctx)).kind, "ready", "nothing is held");
+		});
+	});
+
 	it("isn't carried out when the backend can't make its job", async () => {
 		backend.onStart = "failed";
 		await atTable(async (table, ctx) => {
@@ -735,6 +747,149 @@ describe("a queue", () => {
 			await table.stopQueue!({ job: "job_1" }, ctx);
 			const { queue } = table.launches!.value;
 			assert.deepEqual([queue?.stop, queue?.stopWords], ["refused", "an invented no"]);
+		});
+	});
+
+	/** Has the backend take flats per filter, as its schema says. */
+	function takesFlats() {
+		const schema = structuredClone(RESUME_SCHEMA) as {
+			properties: { calibration: { properties: Record<string, unknown> } };
+		};
+		schema.properties.calibration.properties.flat_pattern = { type: "string", default: "" };
+		schema.properties.calibration.properties.pattern = { type: "string", default: "*.fit;*.fits" };
+		backend.schema = schema;
+	}
+	/** Three filters with flats on. */
+	async function flatted(table: Table, ctx: At) {
+		await mono(table, ctx);
+		await edit(table, ctx, { "calibration.use_flat": "true" });
+		backend.folders["/made-up/flats"] = ["Ha", "OIII", "SII"].flatMap((name) => fits(5, `flat_${name}`));
+		return table.lights!.value.filters.map(({ id }) => id) as [string, string, string];
+	}
+	const flat = (from: "config" | "folder" | "master", path = "", pattern = "") => ({ flat: { from, path, pattern } });
+
+	it("asks for flats of each filter, sends each its own, and has each run's config checked", async () => {
+		takesFlats();
+		await atTable(async (table, ctx) => {
+			const [ha, oiii, sii] = await flatted(table, ctx);
+			const set = (id: string, more: ReturnType<typeof flat>) => table.setFilter!({ id, ...more }, ctx);
+			assert.deepEqual(obstacles(await plan(table, ctx, "draft")), [["flatMissing", "Ha, OIII, SII"]]);
+			await set(ha, flat("folder", "/made-up/flats", "flat_ha_*;x"));
+			await set(oiii, flat("config", "", "flat_oiii_*"));
+			backend.folders["/made-up/masters"] = [{ name: "other.fits", type: "file" }];
+			await set(sii, flat("master", "/made-up/masters/sii.fits"));
+			assert.deepEqual(obstacles(await plan(table, ctx, "draft")), [
+				["flatNoSource", "OIII"],
+				["missing", "/made-up/masters/sii.fits"],
+			]);
+			backend.folders["/made-up/masters"] = [{ name: "sii.fits", type: "file" }];
+			await set(oiii, flat("folder", "/made-up/flats", "none_*"));
+			assert.deepEqual(obstacles(await plan(table, ctx, "draft")), [["noFlats", "/made-up/flats: none_*"]]);
+			await set(oiii, flat("folder", "/made-up/flats", "flat_*"));
+			backend.posts.length = 0;
+			const planned = await plan(table, ctx, "draft");
+			assert.equal(planned.kind, "ready", JSON.stringify(planned.obstacles));
+			assert.deepEqual(
+				planned.items.map(({ flat }) => flat),
+				["/made-up/flats: flat_ha_*;x", "/made-up/flats: flat_*", "/made-up/masters/sii.fits"],
+			);
+			assert.deepEqual(planned.calibration, [{ kind: "flat", source: "" }], "the config's own is nobody's");
+			assert.ok(!hints(planned).some(([code]) => code === "noSource"));
+			const checked = backend.posts.map(({ body }) => String(body.yaml));
+			assert.equal(checked.length, 3, "one per run, not the shared one");
+			assert.match(checked[2]!, /flat_use_master: true/);
+			assert.match(checked[2]!, /flat_master: "\/made-up\/masters\/sii.fits"/);
+			assert.equal((await start(table, ctx, planned)).kind, "started");
+			const { body } = backend.starts[0]!;
+			assert.deepEqual(body.queue, [
+				{ ...QUEUE[0], flats_dir: "/made-up/flats", flat_pattern: "flat_ha_*;x" },
+				{ ...QUEUE[1], flats_dir: "/made-up/flats", flat_pattern: "flat_*" },
+				{ ...QUEUE[2], flat_master: "/made-up/masters/sii.fits" },
+			]);
+			assert.ok(!String(body.config_yaml).includes("sii.fits"), "the backend puts them in");
+		});
+	});
+
+	it("is planned anew when a flat came or went, and tells filters divided by the same ones", async () => {
+		takesFlats();
+		await atTable(async (table, ctx) => {
+			const all = await flatted(table, ctx);
+			for (const id of all) await table.setFilter!({ id, ...flat("folder", "/made-up/flats") }, ctx);
+			const planned = await plan(table, ctx, "draft");
+			assert.deepEqual(
+				hints(planned).filter(([code]) => code === "sameFlats"),
+				[
+					["sameFlats", "OIII"],
+					["sameFlats", "SII"],
+				],
+			);
+			backend.folders["/made-up/flats"]!.pop();
+			assert.equal((await start(table, ctx, planned)).kind, "moved");
+			await edit(table, ctx, { "calibration.use_flat": "false" });
+			const off = await plan(table, ctx, "draft");
+			assert.ok(hints(off).some(([code]) => code === "flatsOff"));
+			assert.equal((await start(table, ctx, off)).kind, "started");
+			assert.deepEqual(
+				backend.starts[0]!.body.queue,
+				QUEUE,
+				"flats that are off aren't sent: they would be refused",
+			);
+		});
+	});
+
+	it("puts a filter's flats into the config when it is computed alone", async () => {
+		takesFlats();
+		await atTable(async (table, ctx) => {
+			const [ha] = await flatted(table, ctx);
+			backend.folders["/made-up/ha"] = fits(33, "Ha");
+			await table.setFilter!(
+				{ id: ha, folder: "/made-up/ha", pattern: "", ...flat("folder", "/made-up/flats", "flat_ha_*") },
+				ctx,
+			);
+			const one = await plan(table, ctx, "draft", ha);
+			assert.deepEqual([one.kind, one.queue], ["ready", false], JSON.stringify(one.obstacles));
+			assert.deepEqual(one.calibration, [{ kind: "flat", source: "/made-up/flats: flat_ha_*" }]);
+			await start(table, ctx, one);
+			const yaml = String(backend.starts[0]!.body.config_yaml);
+			assert.match(yaml, /flats_dir: "\/made-up\/flats"/);
+			assert.match(yaml, /flat_pattern: "flat_ha_\*"/);
+		});
+	});
+
+	it("doesn't trust a backend from before with flats per filter", async () => {
+		await atTable(async (table, ctx) => {
+			await mono(table, ctx);
+			await edit(table, ctx, { "calibration.use_flat": "true", "calibration.flats_dir": "/made-up/flats" });
+			assert.ok(hints(await plan(table, ctx, "draft")).some(([code, what]) => code === "sameFlats" && what === ""));
+			const [ha] = table.lights!.value.filters;
+			await table.setFilter!({ id: ha!.id, ...flat("folder", "/made-up/flats") }, ctx);
+			assert.deepEqual(obstacles(await plan(table, ctx, "draft")), [["flatOldBackend", ""]]);
+		});
+	});
+
+	it("is told by what the backend refused it for, whatever status that comes with", async () => {
+		const REFUSALS = [
+			["FLAT_PER_FILTER_REQUIRED", { filters: ["Ha", "SII"] }, "flatMissing", "Ha, SII"],
+			["FLAT_SPEC_INVALID", { filter: "Ha" }, "flatRefused", "Ha"],
+			["QUEUE_PATTERN_NO_MATCH", { filter: "Ha", pattern: "x_*", input_dir: "/a" }, "noFiles", "/a: x_*"],
+			["QUEUE_DUPLICATE_ID", { run_id: "N/Ha" }, "sameId", "N/Ha"],
+			["QUEUE_TARGET_EXISTS", { run_id: "N", run_dir: "/runs/N" }, "targetExists", "/runs/N"],
+		] as const;
+		await atTable(async (table, ctx) => {
+			await mono(table, ctx);
+			for (const status of [400, 422, 500, 409]) {
+				for (const [code, details, against, what] of REFUSALS) {
+					const planned = await plan(table, ctx, "draft");
+					backend.instead.set("/api/runs/start", (_request, response) => {
+						response.writeHead(status, { "Content-Type": "application/json" });
+						return response.end(JSON.stringify({ error: { code, message: "invented", details } }));
+					});
+					const went = await start(table, ctx, planned);
+					assert.deepEqual([went.kind, went.against], ["refused", { code: against, what }], `${code} ${status}`);
+					backend.instead.clear();
+				}
+			}
+			assert.equal((await plan(table, ctx, "draft")).kind, "ready", "nothing is held");
 		});
 	});
 
@@ -975,6 +1130,17 @@ describe("a deletion", () => {
 		assert.equal(backend.runs.length, 1);
 	});
 
+	it("names both folders where the run's id is that of two", async () => {
+		const details = { run_dirs: ["/made-up/night-1", "/made-up/else/night-1"] };
+		backend.onDelete = { code: "RUN_ID_AMBIGUOUS", message: "invented words", details };
+		await atTable(async (table, ctx) => {
+			const went = await remove(table, ctx);
+			assert.deepEqual([went.kind, went.words], ["twoFolders", details.run_dirs.join(", ")]);
+			assert.equal(table.launches!.value.deletion?.state, "refused");
+			assert.equal(deletes()[0]?.body.run_dir, run.dir, "asked by its folder");
+		}, "owner");
+	});
+
 	it("isn't in doubt where a drive is mounted in the run's folder, and names it", async () => {
 		backend.onDelete = {
 			code: "MOUNT_INSIDE_RUN",
@@ -985,6 +1151,26 @@ describe("a deletion", () => {
 			const went = await remove(table, ctx);
 			assert.deepEqual([went.kind, went.words], ["mounted", "/made-up/night-1/disk, /made-up/night-1/more"]);
 			assert.equal(table.launches!.value.deletion?.state, "refused");
+		}, "owner");
+	});
+
+	it("is told as done in part when a drive was mounted there while the files went", async () => {
+		const refusal = (message: string) => ({
+			...{ code: "MOUNT_INSIDE_RUN", message },
+			details: { mount_points: ["/made-up/night-1/disk"] },
+		});
+		await atTable(async (table, ctx) => {
+			const state = () => table.launches!.value.deletion?.state;
+			backend.onDelete = refusal("Deleting was broken off: invented");
+			assert.deepEqual([(await remove(table, ctx)).kind, state()], ["mountedLate", "partial"], "by its words");
+			backend.instead.set("/delete", (_request, response) => {
+				run.files = {};
+				response.writeHead(409, { "Content-Type": "application/json" });
+				return response.end(JSON.stringify({ error: refusal("other words") }));
+			});
+			const went = await remove(table, ctx);
+			assert.deepEqual([went.kind, went.words], ["mountedLate", "/made-up/night-1/disk"], "by what is left");
+			assert.equal(state(), "partial");
 		}, "owner");
 	});
 
@@ -1326,6 +1512,8 @@ describe("a folder", () => {
 				assert.equal(await kind(path), "system", path);
 			}
 			for (const path of ["/mnt", "/media/", "/Volumes"]) assert.equal(await kind(path), "system", path);
+			for (const path of ["/data/a\n/etc", "/data/\u0007", "/data/\u007f"])
+				assert.equal(await kind(path), "control");
 			assert.deepEqual(writes(), []);
 		}, "owner");
 	});
@@ -1389,6 +1577,12 @@ describe("a folder", () => {
 			assert.equal(await kind("/nights/übung 1"), "granted");
 			assert.deepEqual(writes().at(-1)?.body, { path: "/nights/übung 1" });
 			assert.equal(await kind("/nights/übung 1"), "already");
+			backend.instead.set("/api/fs/grant-root", (_request, response) => {
+				response.writeHead(400, { "Content-Type": "application/json" });
+				return response.end(JSON.stringify({ error: { code: "PATH_INVALID", message: "invented" } }));
+			});
+			assert.equal((await grant(table, ctx, "/nights")).kind, "control", "as the backend has it");
+			backend.instead.clear();
 			backend.onGrant = "slide";
 			assert.deepEqual(await grant(table, ctx, "/nights/4"), {
 				kind: "linked",

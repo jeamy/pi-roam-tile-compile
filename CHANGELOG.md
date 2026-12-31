@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.6.1] - 2026-12-31
+
+- Each filter can have flats of its own: a folder, a master file or a pattern. With flats on and several filters a queue
+  isn't started before each has some. The calibration's tile says how many have, and has the new pattern for flats.
+- The backend's reasons against a queue are told in the plugin's words: flats, patterns without a file, two runs of one
+  name, and a folder that isn't the queue's.
+- Opening an edited picture waits for up to about five minutes. A backend that still computes then is said to be computing,
+  not away.
+- The live editor shows how many earlier pictures the backend kept in the run's outputs/ and their size. It says when the
+  backend holds steps it could not save, and when these take its memory.
+- When a run's id stands for two folders at the backend, that is said, with both. The table names a run by its folder.
+- When a drive was mounted in a run's folder while the run was deleted, the run is said to be deleted in part.
+- A tool the backend keeps out of a run that is being computed is said to be not carried out, no longer to be in doubt.
+- A path with a line break or another control character can't be allowed to the backend.
+
 ## [0.6.0] - 2026-12-31
 
 - The live editor shows which file it edits, and no longer asks about it where the backend names it. It says so when the

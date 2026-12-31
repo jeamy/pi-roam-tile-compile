@@ -78,7 +78,10 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 		<div className={styles.start} data-start={busy ? "busy" : (plan?.kind ?? "none")}>
 			{went !== undefined && (
 				<output className={went.kind === "started" ? styles.good : styles.bad} data-start-went={went.kind}>
-					{l("started", went.kind, went.words)} {went.kind === "card" && a("cardNow", went.card ?? "")}
+					{went.against === undefined
+						? l("started", went.kind, went.words)
+						: `${l("started", "blocked", "")} ${l("obstacle", went.against.code, went.against.what)}`}{" "}
+					{went.kind === "card" && a("cardNow", went.card ?? "")}
 				</output>
 			)}
 			<CarriedNote carried={card} differences={differing(plan)} />
@@ -237,7 +240,7 @@ function Lights(props: {
 					))}
 				</fieldset>
 			)}
-			{items.map(({ filter, folder, pattern, files: n }, at) => (
+			{items.map(({ filter, folder, pattern, files: n, flat }, at) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: two filters may be alike in all
 				<div data-start-item={filter} key={at}>
 					{queue && <h4>{l("filter", filter || String(at + 1))}</h4>}
@@ -246,6 +249,9 @@ function Lights(props: {
 							[l("folder"), <code key="folder">{folder || "–"}</code>],
 							...(pattern === "" ? [] : [[l("pattern"), <code key="pattern">{pattern}</code>] as const]),
 							[l("files"), files(n)],
+							...(flat === "" || !queue
+								? []
+								: [[l("calibrationOf", "flat"), <code key="flat">{flat}</code>] as const]),
 						]}
 					/>
 				</div>
@@ -265,7 +271,12 @@ function Lights(props: {
 							? l("calibrationNone")
 							: calibration.map(({ kind, source }) => (
 									<div key={kind}>
-										{l("calibrationOf", kind)}: <code>{source || "–"}</code>
+										{l("calibrationOf", kind)}:{" "}
+										{kind === "flat" && queue && items.every(({ flat }) => flat !== "") ? (
+											l("flatsEach")
+										) : (
+											<code>{source || "–"}</code>
+										)}
 									</div>
 								)),
 					],

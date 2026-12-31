@@ -21,7 +21,7 @@ import { AddressValue, LightsValue, ProgramsValue, TableDesk, TableFeed } from "
 import { programRefused } from "../program-refusal.ts";
 import { isProgramKey, programChanges, programsAmong, programsOf } from "../programs.ts";
 import type { Released, Unclear } from "../run-control.ts";
-import { backendOf, Holds, inTurn, keeperOf, sendOnce } from "../send-once.ts";
+import { backendOf, busyOf, Holds, inTurn, keeperOf, sendOnce } from "../send-once.ts";
 import { sleep } from "../sleep.ts";
 import { heldStems, holdOfFiles } from "../writers.ts";
 import {
@@ -333,9 +333,14 @@ export function serveTools(host: FacetHost<PiRoamPrincipal>): void {
 				const key = keyOf(at, job.kind, job.stem);
 				// Not the caller's signal: once sent it is seen through.
 				let status = 0;
+				/** The run whose folder is worked in: the backend looks for that before it does anything. */
+				let active: string | undefined;
 				const sent = await sendOnce(() =>
 					sendOrder(at, path, body, AbortSignal.timeout(300_000)).catch((error: unknown) => {
 						if (error instanceof BackendFailure) status = error.answer?.status ?? 0;
+						if (busyOf(error) !== undefined && error instanceof BackendFailure) {
+							active = textOf(error.answer?.details?.run_id, 1024);
+						}
 						throw error;
 					}),
 				);
@@ -344,7 +349,8 @@ export function serveTools(host: FacetHost<PiRoamPrincipal>): void {
 				// It said yes to something that has a job, and didn't name it.
 				if (kind === "done" && mark.type !== "" && id === "") kind = "unclear";
 				// An answer, and none that says that nothing was done: over all the same, but for a job, which is looked for.
-				if (status !== 0 && !undone.includes(status)) kind = mark.type === "" ? "halfway" : "unclear";
+				if (status !== 0 && !undone.includes(status) && active === undefined)
+					kind = mark.type === "" ? "halfway" : "unclear";
 				let words = sent.kind === "refused" ? sent.words : "";
 				const missing = sent.kind === "done" && mark.type === "" ? lacks(sent.value) : [];
 				if (missing.length > 0) {
@@ -362,6 +368,7 @@ export function serveTools(host: FacetHost<PiRoamPrincipal>): void {
 				});
 				sending.delete(job.at);
 				wake();
+				if (active !== undefined) return { kind: "runActive", words: active };
 				return { kind: state === "running" ? "started" : kind, words };
 			}
 

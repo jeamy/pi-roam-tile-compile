@@ -537,6 +537,12 @@ export const messages = tileCompilePlugin.messages({
 		filterName: "Filter",
 		filterFolder: "Folder",
 		filterPattern: "Pattern",
+		filterFlat: "Flats",
+		filterFlatFrom: (from: string) =>
+			({ config: "Folder of the calibration", folder: "Folder of its own", master: "Master file" })[from] ?? from,
+		filterFlatPattern: "Pattern of the flats",
+		flatsPerFilter: (own: number, all: number) =>
+			`Filters with flats of their own: ${own} of ${all}. They are set at each filter in the lights.`,
 		scan: "Scan",
 		scanAgain: "Scan again",
 		scanBesideRun: "Scan all the same",
@@ -1021,6 +1027,12 @@ export const messages = tileCompilePlugin.messages({
 		filterName: "Filter",
 		filterFolder: "Ordner",
 		filterPattern: "Muster",
+		filterFlat: "Flats",
+		filterFlatFrom: (from: string) =>
+			({ config: "Ordner der Kalibrierung", folder: "Eigener Ordner", master: "Master-Datei" })[from] ?? from,
+		filterFlatPattern: "Muster der Flats",
+		flatsPerFilter: (own: number, all: number) =>
+			`Filter mit eigenen Flats: ${own} von ${all}. Angegeben werden sie bei jedem Filter in den Lights.`,
 		scan: "Scannen",
 		scanAgain: "Neu scannen",
 		scanBesideRun: "Trotzdem scannen",

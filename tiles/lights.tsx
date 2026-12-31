@@ -6,6 +6,7 @@ import { type Doing, useDesk } from "../desk.tsx";
 import { dayTime, useWords, type Words } from "../words.ts";
 import styles from "./desk.module.css";
 import { Labelled, PathField, TextField } from "./fields.tsx";
+import { FilterFlat } from "./filter-flat.tsx";
 import { ParamField } from "./param.tsx";
 import { Facts, Panel } from "./parts.tsx";
 
@@ -132,7 +133,8 @@ function Filters() {
 	return (
 		<fieldset className={styles.filters}>
 			<legend>{t("filters")}</legend>
-			{lights.filters.map(({ id, name, folder, pattern }) => {
+			{lights.filters.map((filter) => {
+				const { id, name, folder, pattern } = filter;
 				const set = (fields: Parameters<Doing["filter"]>[1]) => doing?.filter(id, fields) ?? "";
 				return (
 					<div className={styles.filter} data-filter={name} key={id}>
@@ -163,6 +165,7 @@ function Filters() {
 								/>
 							)}
 						</Labelled>
+						<FilterFlat disabled={disabled} filter={filter} onTake={(flat) => set({ flat })} />
 						{doing !== undefined && (
 							<Button density="compact" hierarchy="tertiary" onClick={() => void set(null)}>
 								{t("removeFilter", name)}

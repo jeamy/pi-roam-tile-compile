@@ -29,7 +29,7 @@ import { sameRun } from "./contract.ts";
 import { programChanges, programsAmong, programsOf } from "./programs.ts";
 import type { Protocol } from "./protocol.ts";
 import type { Obstacle, Option, Plan } from "./run-control.ts";
-import { busyOf } from "./send-once.ts";
+import { busyOf, foldersOf } from "./send-once.ts";
 
 /** What the table knows as a plan is made. */
 export type Table = {
@@ -268,6 +268,7 @@ async function refusalOf(check: () => Promise<void>): Promise<Obstacle | undefin
 		if (error.answer === undefined) throw error;
 		const { code, reason, words } = error.answer;
 		const busy = busyOf(error);
+		if (busy === "twoFolders") return obstacle("twoFolders", foldersOf(error), words);
 		if (busy !== undefined) return obstacle("running", busy === "active" ? "" : busy, words);
 		if (code === "RUN_ID_ALIAS_CONFLICT") return obstacle("otherFolder", "", words);
 		if (reason === "run_scope_unsupported") return obstacle("scope", "", words);

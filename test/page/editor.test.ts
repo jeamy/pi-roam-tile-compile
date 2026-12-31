@@ -386,10 +386,12 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-note=trouble]", "outputs/stacked_rgb_bge.fits, outputs/stacked_rgb_hms.fits");
 		await shot("ambiguous");
 		backend.editor.undecided = undefined;
+		backend.editor.old = [174e6, 174e6];
 		await browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
 		await browser.click("[data-editor-open]");
 		await drawn();
 		await says("[data-edited-file]", "Bearbeitete Datei: outputs/stacked_rgb_hms.fits");
+		await says("[data-old-copies]", "Aufbewahrte frühere Bilder in outputs/: 2 (348 MB)");
 		await browser.click("[data-command=invert]");
 		await shows("[data-apply]");
 		// Below the picture, which stays in sight as the page scrolls.

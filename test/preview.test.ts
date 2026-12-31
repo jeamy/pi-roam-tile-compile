@@ -325,7 +325,11 @@ describe("a preview", () => {
 		backend.previewRefusal = "an invented bound";
 		await atTable(async (table, ctx) => {
 			await over(table, ctx);
-			assert.deepEqual(await render(table, ctx, "bge"), { kind: "refused", words: "an invented bound", id: "" });
+			for (const status of [400, 422, 500]) {
+				backend.refusal = status;
+				const went = await render(table, ctx, "bge");
+				assert.deepEqual(went, { kind: "refused", words: "an invented bound", id: "" }, String(status));
+			}
 			assert.equal(table.previews!.value.busy, "");
 			await refused(render(table, ctx, "bge", { "bge.autobge.poly_degree": "9" }), "invalid", "valueRefused");
 			await refused(render(table, ctx, "bge", { "pcc.k_max": "2" }), "invalid", "valueRefused");

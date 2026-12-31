@@ -11,7 +11,9 @@ import { stepOf } from "./operations.ts";
 
 const PATH = "/api/pi/live-image-chat";
 // A picture of the full size, as text: a third longer than its bytes.
-const PICTURE: Limits = { ms: 180_000, bytes: 96 * MIB };
+// Steps are computed before the answer: many of them on a large picture take minutes. Just below the 300 s after which
+// `fetch` itself no longer waits for an answer to begin.
+const PICTURE: Limits = { ms: 290_000, bytes: 96 * MIB };
 const SMALL: Limits = { ms: 30_000, bytes: 16 * MIB };
 
 export type Stand = {
@@ -25,6 +27,10 @@ export type Stand = {
 	readonly byName: boolean;
 	/** Why the backend made the working copy anew from the steps: `unreadable`, `missing`, `interrupted`; `""` when not. */
 	readonly rebuilt: string;
+	/** The earlier working copies it kept in the run's outputs/. */
+	readonly old: { readonly count: number; readonly bytes: number };
+	/** Steps in another session of the run that the backend could not save, null without one. */
+	readonly unsaved: number | null;
 	/** The backend knows of what its copy is (since tile_compile 6377fa2c): of the result, or an older one that is `kept`. */
 	readonly bound: boolean;
 	readonly kept: boolean;
@@ -133,9 +139,15 @@ export class Calls {
 		const session = textOf(answer.session_id, 200);
 		const [width, height] = [numberOf(answer.image_width), numberOf(answer.image_height)];
 		if (session === "" || width === null || height === null) throw bad("a new session");
+		const old = listOf(answer.old_copies).map((one) => numberOf(fieldsAt(one).bytes) ?? 0);
+		const unsaved = listOf(answer.warnings)
+			.map((one) => fieldsAt(one))
+			.find(({ code }) => code === "LIVE_SESSION_UNSAVED");
 		const rebuilt = warningsOf(answer).find(({ code }) => code === "LIVE_EDIT_REBUILT");
 		return {
 			...{ session, width, height, jpeg: jpegOf(answer, "a new session") },
+			old: { count: old.length, bytes: old.reduce((sum, one) => sum + one, 0) },
+			unsaved: unsaved === undefined ? null : (numberOf(unsaved.steps) ?? 0),
 			...{ file: textOf(answer.result_file, 1000), byName: answer.result_source === "name" },
 			rebuilt: rebuilt === undefined ? "" : rebuilt.reason || "unreadable",
 			...{ bound: typeof answer.kept_copy === "boolean", kept: answer.kept_copy === true },

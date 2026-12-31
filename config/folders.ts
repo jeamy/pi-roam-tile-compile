@@ -32,7 +32,10 @@ const WINDOWS = ["windows", "program files", "program files (x86)", "programdata
 export const tidied = (path: string): string => path.replace(/\/{2,}/g, "/").replace(/(?<=.)\/$/, "");
 
 /** Why `path` isn't sent to the backend, undefined when it may be. It can't see where a link leads. */
-export function grantRefusal(path: string): "relative" | "whole" | "dots" | "system" | undefined {
+export function grantRefusal(path: string): "relative" | "whole" | "dots" | "system" | "control" | undefined {
+	// The backend keeps its folders one per line.
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: they are what is looked for
+	if (/[\u0000-\u001f\u007f]/.test(path)) return "control";
 	const drive = /^[A-Za-z]:(?=[\\/])/.exec(path)?.[0] ?? "";
 	if (drive === "" && !path.startsWith("/")) return "relative";
 	const parts = path

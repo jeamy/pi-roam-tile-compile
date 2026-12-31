@@ -14,15 +14,27 @@ import {
 	readGuardrails,
 	readRoots,
 	type Start,
+	type StartCheck,
 	takesQueueIds,
 } from "./backend/launch.ts";
 import { inputOf } from "./backend/run-start.ts";
 import { Traces } from "./backend/traces.ts";
 import type { Param } from "./config/catalog.ts";
 import { draftChanges, draftText, foreignChanges, type StoredDraft, settled } from "./config/draft.ts";
+import {
+	FLAT_PATTERN,
+	type Flat,
+	filterKey,
+	flatChanges,
+	isAmong,
+	isOwn,
+	NO_FLAT,
+	settledFlat,
+	USE_FLAT,
+} from "./config/flats.ts";
 import { scanned } from "./config/lights.ts";
 import { matches, queueIds, runName, sanitized } from "./config/run-names.ts";
-import { configValues } from "./config/yaml.ts";
+import { configValues, withChanges } from "./config/yaml.ts";
 import type { ConfigChange, Lights, Run, Scan } from "./contract.ts";
 import type { ConfigChoice, StartHint, StartObstacle, StartPlan } from "./launch.ts";
 import { programChanges, programsOf } from "./programs.ts";
@@ -115,12 +127,13 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 	const queue = filters.length > 0 && alone === undefined;
 	const wanted =
 		filters.length > 0
-			? (alone === undefined ? filters : [alone]).map(({ name, folder, pattern }) => ({
+			? (alone === undefined ? filters : [alone]).map(({ name, folder, pattern, flat }) => ({
+					flat,
 					filter: name.trim(),
 					folder: (folder || lights.input).trim(),
 					pattern: pattern.trim(),
 				}))
-			: [{ filter: "", folder: lights.input.trim(), pattern: "" }];
+			: [{ filter: "", folder: lights.input.trim(), pattern: "", flat: NO_FLAT }];
 	for (const { filter } of wanted) if (/^\.\.?$/.test(filter)) against("filterName", filter);
 	if (queue) {
 		if (!(await takesQueueIds(address, signal))) against("queueIds");
@@ -139,7 +152,7 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 	const taken = new Set<string>();
 	/** The files each item takes, by their names: others of the same number are another run. */
 	const names: (readonly string[])[] = [];
-	const items = wanted.map((item, at) => {
+	const lit = wanted.map(({ flat: _flat, ...item }, at) => {
 		const { filter, folder, pattern } = item;
 		const found = folders.get(folder);
 		const name = filter || (queue ? String(at + 1) : "");
@@ -159,6 +172,57 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 		names.push([...(files ?? [])].sort());
 		return { ...item, files: files?.length ?? null };
 	});
+
+	// By what each is divided: its filter's own flats, null for the config's.
+	const usesFlats = valueAt(USE_FLAT) === "true";
+	const flats = wanted.map(({ flat }) => (usesFlats && isOwn(flat) ? settledFlat(flat) : null));
+	const nameAt = (at: number) => wanted[at]!.filter || String(at + 1);
+	const takesFlats = params.has(FLAT_PATTERN);
+	if (!usesFlats && wanted.some(({ flat }) => isOwn(flat))) hint("flatsOff");
+	// One from before leaves an entry's flats out without a word.
+	const isUnknown = !takesFlats && flats.some((flat) => flat !== null && (queue || flat.pattern !== ""));
+	if (isUnknown) against("flatOldBackend");
+	const keys = wanted.map(({ filter }, at) => (filter === "" ? `#${at}` : filterKey(filter)));
+	if (usesFlats && queue && new Set(keys).size > 1 && !isUnknown) {
+		const without = flats.flatMap((flat, at) => (flat === null ? [nameAt(at)] : []));
+		if (without.length > 0 && takesFlats) against("flatMissing", without.join(", "));
+		else if (without.length > 0) hint("sameFlats");
+	}
+	const found = isUnknown
+		? []
+		: await Promise.all(
+				flats.map((flat) =>
+					flat === null
+						? undefined
+						: flatsOf(
+								address,
+								flat,
+								textOf("calibration.flats_dir").trim(),
+								textOf("calibration.pattern"),
+								signal,
+							),
+				),
+			);
+	const flatNames = found.map((one) => one?.files ?? []);
+	for (const [at, one] of found.entries()) {
+		if (one?.no !== undefined) against(one.no, one.no === "flatNoSource" ? nameAt(at) : one.what);
+		const twin = one === undefined ? -1 : found.findIndex((other) => other !== undefined && sameFiles(other, one));
+		if (twin >= 0 && twin < at && keys[twin] !== keys[at]) hint("sameFlats", nameAt(at));
+	}
+	const items = lit.map((item, at) => ({ ...item, flat: found[at]?.what ?? "" }));
+	/** The config each is computed with, as the backend makes it. */
+	const yamls = flats.map((flat) => {
+		if (flat === null) return yaml;
+		// All it knows: one from before has no pattern for flats, and none is asked for.
+		const changed = withChanges(
+			yaml,
+			flatChanges(flat).filter(({ path }) => params.has(path)),
+		);
+		if (!changed.ok) against("unwritable", changed.path || USE_FLAT);
+		return changed.ok ? changed.text : yaml;
+	});
+	// A run of its own has no entry to name its flats in: its config does.
+	if (!queue) yaml = yamls[0]!;
 
 	// Where to: the backend makes a folder of its own there.
 	const runsDir = lights.runsDir.trim();
@@ -198,6 +262,9 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 	const calibration = CALIBRATION.flatMap((kind) => {
 		const key = (name: string) => `calibration.${name}`;
 		if (valueAt(key(`use_${kind}`)) !== "true") return [];
+		// Each of the queue's names its own: the config's is nobody's.
+		if (kind === "flat" && queue && !flats.includes(null)) return [{ kind, source: "" }];
+		if (kind === "flat" && !queue && flats[0] !== null) return [{ kind, source: items[0]!.flat }];
 		const master = valueAt(key(`${kind}_use_master`)) === "true";
 		const source = textOf(key(master ? `${kind}_master` : FOLDERS[kind]));
 		if (source === "") hint("noSource", kind);
@@ -212,13 +279,17 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 	const programs = programChanges(programsOf(yaml), programsOf(current.yaml), table.confirmed);
 	const unconfirmed = programs.filter(({ confirmed }) => !confirmed);
 	for (const { key, value } of unconfirmed) against("program", `${key}: ${value}`);
-	const { blocking, ok, ...found } = unconfirmed.length > 0 ? UNCHECKED : await checkStart(address, yaml, signal);
+	// The shared config of a queue may lack what each entry brings: it isn't what any run is computed with.
+	const checked = await Promise.all(
+		unconfirmed.length > 0 ? [] : [...new Set(yamls)].map((text) => checkStart(address, text, signal)),
+	);
+	const { blocking, ok, ...said } = checked.length === 0 ? UNCHECKED : together(checked);
 	if (!ok) against("invalid");
 	for (const key of blocking) against("path", key);
 
 	const shown: StartPlan = {
 		...NOTHING,
-		...found,
+		...said,
 		config,
 		changes: foreignChanges(draft, current).length > 0 ? [] : draftChanges(draft, current, params),
 		queue,
@@ -243,13 +314,57 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 		hints,
 	};
 	// The filters as the backend would name them: what is sent is what the ids are made of.
-	const sent = wanted.map((item) => ({ ...item, filter: item.filter === "" ? "" : sanitized(item.filter) }));
+	const sent = wanted.map((item, at) => ({
+		...item,
+		filter: item.filter === "" ? "" : sanitized(item.filter),
+		flat: flats[at]!,
+	}));
 	const start = { yaml, runsDir, queue, items: sent };
 	if (obstacles.length > 0) return { plan: { ...shown, kind: "blocked" }, start };
 	// Whatever began since is another state: a plan is good for one start.
 	const began = asked.findLast(({ kind }) => ["start", "queue", "resume"].includes(kind))?.seq ?? 0;
-	const all = JSON.stringify([address, hashOf(yaml), items, names, runsDir, ownDir, name, others, began]);
+	const all = JSON.stringify([address, hashOf(yaml), items, names, flatNames, runsDir, ownDir, name, others, began]);
 	return { plan: { ...shown, kind: "ready", token: hash(all) }, start };
+}
+
+/** The flats a filter names, as they are now. `what`: where they are, in words; `no`: why they can't be used. */
+type Flats = { readonly files: readonly string[]; readonly what: string; readonly no?: StartObstacle["code"] };
+
+/** `shared`: the config's folder. `usual`: the config's pattern, for a folder without one of its own. */
+async function flatsOf(
+	address: string,
+	{ from, path, pattern }: Flat,
+	shared: string,
+	usual: string,
+	signal: AbortSignal,
+): Promise<Flats> {
+	const no = (no: StartObstacle["code"], what: string): Flats => ({ files: [], what, no });
+	const isMaster = from === "master";
+	const place = from === "config" ? shared : path;
+	const what = pattern === "" ? place : `${place}: ${pattern}`;
+	if (place === "") return no("flatNoSource", "");
+	// The config's own the backend looks for from its folder, which the table doesn't see.
+	if (!isAbsolute(place)) return from === "config" ? { files: [], what } : no("relative", place);
+	const slash = Math.max(place.lastIndexOf("/"), place.lastIndexOf("\\"));
+	const folder = await lookInto(address, isMaster ? place.slice(0, slash) || "/" : place, signal);
+	if (folder.kind !== "there") return no(folder.kind, place);
+	const isTaken = (file: string) =>
+		isMaster ? file === place.slice(slash + 1) : isAmong(pattern || usual || "*", file);
+	const files = folder.files.filter(isTaken).map((file) => `${folder.path}/${file}`);
+	return files.length > 0 ? { files: files.sort(), what } : no(isMaster ? "missing" : "noFlats", what);
+}
+const sameFiles = (a: Flats, b: Flats) => a.files.length > 0 && JSON.stringify(a.files) === JSON.stringify(b.files);
+
+/** What the checks of several configs say, each thing once. */
+function together(checks: readonly StartCheck[]): StartCheck {
+	const all = (of: (check: StartCheck) => readonly string[]) => [...new Set(checks.flatMap(of))];
+	return {
+		ok: checks.every(({ ok }) => ok),
+		errors: all(({ errors }) => errors),
+		warnings: all(({ warnings }) => warnings),
+		pathIssues: all(({ pathIssues }) => pathIssues),
+		blocking: all(({ blocking }) => blocking),
+	};
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("base64url");

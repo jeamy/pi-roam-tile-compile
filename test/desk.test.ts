@@ -11,6 +11,7 @@ import {
 	until,
 } from "@earendil-works/pi-roam/v1";
 import { ids, type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { NO_FLAT } from "../config/flats.ts";
 import { type TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import tableServer from "../server.ts";
@@ -592,8 +593,8 @@ describe("a scan of the lights", () => {
 			assert.deepEqual(
 				table.lights!.value.filters.map(({ id: _id, ...filter }) => filter),
 				[
-					{ name: "Ha", folder: "/made-up/ha", pattern: "" },
-					{ name: "L", folder: "", pattern: "L_*.fits" },
+					{ name: "Ha", folder: "/made-up/ha", pattern: "", flat: NO_FLAT },
+					{ name: "L", folder: "", pattern: "L_*.fits", flat: NO_FLAT },
 				],
 			);
 			await table.editParams!(hand("data.color_mode", "MONO"), ctx);

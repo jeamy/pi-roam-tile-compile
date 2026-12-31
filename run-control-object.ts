@@ -281,7 +281,8 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 					const kind = sent.kind === "done" ? "requested" : sent.kind;
 					const words = sent.kind === "refused" ? sent.words : "";
 					await setStop({ ...stopping, state: kind, words });
-					return { ...answer(kind, words), ...(await afterSending(carrying, sent.kind)) };
+					const isOfTwo = sent.kind === "refused" && sent.busy === "twoFolders";
+					return { ...answer(isOfTwo ? "twoFolders" : kind, words), ...(await afterSending(carrying, sent.kind)) };
 				};
 				return during(sending, stopping.at, send, follow);
 			}

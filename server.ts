@@ -14,6 +14,7 @@ import { serveAi } from "./ai/object.ts";
 import { AiValue, NO_AI } from "./ai/own.server.ts";
 import { serveAiPages } from "./ai/pages.ts";
 import { defaultAddress, readAddress } from "./backend/address.ts";
+import { NO_FLAT } from "./config/flats.ts";
 import { sameRun, TableKind } from "./contract.ts";
 import { serveDesk } from "./desk-object.ts";
 import { NO_EDITOR } from "./editor/model.ts";
@@ -176,7 +177,7 @@ export default defineFacet((host) => {
 					return null;
 				},
 				addFilter: async (ctx) => {
-					const filter = { id: uuidv7(), name: "", folder: "", pattern: "" };
+					const filter = { id: uuidv7(), name: "", folder: "", pattern: "", flat: NO_FLAT };
 					await lights.update((now) => {
 						if (now.filters.length >= FILTERS) return now;
 						return { ...now, filters: [...now.filters, filter] };

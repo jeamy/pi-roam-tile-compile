@@ -15,6 +15,7 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { Param } from "./config/catalog.ts";
+import { NO_FLAT } from "./config/flats.ts";
 import {
 	Against,
 	Choice,
@@ -108,9 +109,14 @@ export const DraftValue = tileCompilePlugin.thingValue(TableKind, "draft", {
 	migrate: (old, from) => (from >= 2 ? (old as KeptDraft) : { ...(old as Omit<KeptDraft, "sent">), sent: null }),
 });
 export const LightsValue = tileCompilePlugin.thingValue(TableKind, "lights", {
-	version: 1,
+	version: 2,
 	schema: Lights,
 	empty: { input: "", runsDir: "", runName: "", object: "", framesMin: 30, filters: [] },
+	// Version 1 had no flats of a filter's own.
+	migrate: (old) => {
+		const lights = old as Lights;
+		return { ...lights, filters: lights.filters.map((filter) => ({ ...filter, flat: NO_FLAT })) };
+	},
 });
 export const NO_SCAN: Scan = { state: "none", folders: [], startedAt: "", message: "", result: null };
 /** The table's last scan with its job at the backend, `""` without one. */

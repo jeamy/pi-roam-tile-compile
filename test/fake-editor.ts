@@ -68,6 +68,11 @@ export class FakeEditor {
 	readonly copies = new Map<string, { of: Squares | undefined; rev: number }>();
 	/** What the next session of a run was told to go on with. */
 	readonly chosen: string[] = [];
+	/** The sizes of the earlier copies it kept, and the steps of another session it could not save. */
+	old: number[] = [];
+	unsaved: number | undefined;
+	/** The runs whose unsaved sessions hold its memory. */
+	holds: string[] = [];
 	/** Why it can't open the result, with the files in question. */
 	undecided: { code: "RESULT_AMBIGUOUS" | "RESULT_MISSING"; candidates: string[] } | undefined;
 	/** Why nothing can be written into the run's folder, `""` while it can. A new one alone says so. */
@@ -277,6 +282,10 @@ export class FakeEditor {
 	#create(body: Record<string, unknown>, runs: readonly FakeRun[]): Answer {
 		const run = runs.find(({ id, dir }) => id === body.run_id && dir === body.run_dir);
 		if (run === undefined) return error("NOT_FOUND", 404);
+		if (this.holds.length > 0) {
+			const details = { unsaved: this.holds.map((run_id) => ({ run_id, session_id: "x", steps: 1 })) };
+			return { value: { error: true, code: "LIVE_EDIT_MEMORY", message: "made up", details }, code: 503 };
+		}
 		if (this.undecided !== undefined) {
 			const { code, candidates } = this.undecided;
 			const value = { error: true, code, message: "made-up doubt", details: { candidates } };
@@ -284,6 +293,18 @@ export class FakeEditor {
 		}
 		const warnings = this.damaged ? [{ code: "LIVE_EDIT_REBUILT", message: "made up" }] : [];
 		this.damaged = false;
+		if (this.unsaved !== undefined)
+			warnings.push(
+				Object.assign(
+					{ code: "LIVE_SESSION_UNSAVED", message: "made up" },
+					{ steps: this.unsaved, session_id: "x" },
+				),
+			);
+		const old_copies = this.old.map((bytes, at) => ({
+			file: `outputs/live_edit.fits.${at}.old`,
+			bytes,
+			in_use: false,
+		}));
 		const original = this.results.get(run.id) ?? FIELD;
 		let { steps, redo } = this.saved.get(run.id) ?? { steps: [], redo: [] };
 		const copy = this.copies.get(run.id);
@@ -324,7 +345,7 @@ export class FakeEditor {
 		this.most = Math.max(this.most, this.sessions.size);
 		return {
 			value: {
-				...{ session_id: id, run_id: run.id, resumed: steps.length > 0, warnings },
+				...{ session_id: id, run_id: run.id, resumed: steps.length > 0, warnings, old_copies },
 				...this.#shown(session),
 				...this.#named(true),
 				...this.#keeps(session),

@@ -40,6 +40,8 @@ const codes: Readonly<Record<"en" | "de", Texts>> = {
 		INTERNAL: "Internal error of the backend.",
 		MOVED: "The settings or the backend have changed since. Read them again.",
 		RUN_NOT_LISTED: "The backend doesn't list the run any more.",
+		RUN_ID_AMBIGUOUS:
+			"Two folders at the backend have a run with this id, and the AI knows a run by its id alone. Nothing was carried out.",
 		RUN_AMBIGUOUS:
 			"The backend names runs by their id alone, and this one isn't unique. The question can only have it as text.",
 		TOO_LONG: "The question is empty or too long.",
@@ -87,6 +89,8 @@ const codes: Readonly<Record<"en" | "de", Texts>> = {
 		INTERNAL: "Interner Fehler des Backends.",
 		MOVED: "Einstellungen oder Backend haben sich geändert. Neu lesen.",
 		RUN_NOT_LISTED: "Das Backend führt den Lauf nicht mehr auf.",
+		RUN_ID_AMBIGUOUS:
+			"Beim Backend haben zwei Ordner einen Lauf mit dieser Kennung, und die KI kennt einen Lauf nur daran. Es wurde nichts ausgeführt.",
 		RUN_AMBIGUOUS:
 			"Das Backend nennt Läufe nur mit ihrer Kennung, und diese ist nicht eindeutig. Der Lauf kann nur als Text in die Frage.",
 		TOO_LONG: "Die Frage ist leer oder zu lang.",

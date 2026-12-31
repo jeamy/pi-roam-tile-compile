@@ -75,6 +75,12 @@ export const Trouble = oneOf(
 	"computing",
 	/** The backend can't tell which of the run's files is the result, or the one the run names isn't there: `words` has them. */
 	"ambiguous",
+	/** The backend didn't answer in time: it is still computing the steps, and may be for a while. */
+	"slow",
+	/** Its memory is held by sessions it could not save: `words` names their runs. */
+	"noMemory",
+	/** Another session of the run has steps the backend could not save: `words` is how many. */
+	"unsavedElsewhere",
 	"missing",
 	/** The session could not be ended, as the backend can't write its steps. */
 	"unwritten",
@@ -126,6 +132,8 @@ export const Editor = obj({
 	/** The run's file the backend edits, `""` when it doesn't say. `byName`: nothing in the run names it. */
 	file: str(),
 	byName: bool(),
+	/** How many earlier working copies the backend kept of the run, and their size. */
+	old: obj({ count: int(), bytes: num() }),
 	/** The steps the backend has saved, while they are others. */
 	theirs: union([Steps, nul()]),
 	/** What is under way, `""` when nothing is. */
@@ -159,6 +167,7 @@ export const CLOSED: Editor = {
 		left: [],
 		file: "",
 		byName: false,
+		old: { count: 0, bytes: 0 },
 	},
 	...{ busy: "", trouble: "none", words: "", width: 0, height: 0 },
 	...{ picture: "", before: "", original: "", unknownCopy: false, presets: [] },

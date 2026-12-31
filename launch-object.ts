@@ -42,6 +42,7 @@ import {
 	type QueueStopped,
 	type Report,
 	type Reported,
+	type StartObstacle,
 	type StartPlan,
 } from "./launch.ts";
 import { messages } from "./messages.ts";
@@ -250,7 +251,13 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 				const at = launch.address;
 				const key = startOf(at);
 				// Not the caller's signal: once sent it is seen through.
-				const sent = await sendOnce(() => startRun(at, order, AbortSignal.timeout(120_000)));
+				let against: StartObstacle | undefined;
+				const sent = await sendOnce(() =>
+					startRun(at, order, AbortSignal.timeout(120_000)).catch((error: unknown) => {
+						against = againstOf(error);
+						throw error;
+					}),
+				);
 				if (sent.kind === "unclear") await holds.lost(key, own());
 				else await holds.close(key, own(), launch.at);
 				const words = sent.kind === "refused" ? sent.words : "";
@@ -258,7 +265,7 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 				else await setLaunch({ ...launch, state: sent.kind, words });
 				if (sent.kind === "refused") {
 					await carrying.drop(own());
-					return { kind: sent.busy ?? "refused", words };
+					return { kind: sent.busy ?? "refused", words, ...(against === undefined ? {} : { against }) };
 				}
 				const spent = await carrying.spend(own());
 				const run = sent.kind === "done" ? sent.value.run : launch.id;
@@ -430,9 +437,16 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 					else if (left !== undefined && "what" in left) went = deletedAs("partial", { words: left.what });
 					else went = deletedAs("unclear");
 				}
+				if (went.kind === "mounted") {
+					// Its words may be others by now: what is there tells as well.
+					const asks = { said: false, full: true };
+					const left = await leftOf(deletion, asks, AbortSignal.timeout(60_000)).catch(() => undefined);
+					if (left?.kind === "partial") went = { ...went, kind: "mountedLate" };
+				}
 				const { kind, words, issues, token: missing } = went;
-				const isState = kind === "deleted" || kind === "partial" || kind === "unclear";
-				await setDeletion({ ...deletion, state: isState ? kind : "refused", words });
+				const isPartial = kind === "partial" || kind === "mountedLate";
+				const isOther = kind === "deleted" || kind === "unclear";
+				await setDeletion({ ...deletion, state: isPartial ? "partial" : isOther ? kind : "refused", words });
 				if (kind === "unclear") await holds.lost(dir, own());
 				else await holds.close(dir, own(), deletion.at);
 				if (kind === "deleted") await forget(at, run);
@@ -505,6 +519,8 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 				if (code === "PATH_NOT_FOUND") return answer("missing", target);
 				if (code === "ROOT_NOT_GRANTABLE") return answer("tooWide", leads || target);
 				if (code === "NOT_A_DIRECTORY") return answer("noFolder", target);
+				// All else it says so for was asked before.
+				if (code === "PATH_INVALID") return answer("control", target);
 				if (sent.kind === "refused") return answer("refused", target, sent.words);
 				const now = await lookInto(at, target, AbortSignal.timeout(30_000)).catch(() => undefined);
 				return now?.kind === "there" ? allowed(now.path || target) : answer("unclear", target);
@@ -704,7 +720,8 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 		}
 	}, NOTHING_DELETED);
 	const mounts = listOf(said?.details?.mount_points).map((one) => textOf(one, 1024));
-	const words = mounts.filter(Boolean).join(", ") || said?.words || said?.code || "";
+	const folders = sent.kind === "refused" && sent.busy === "twoFolders" ? sent.words : "";
+	const words = mounts.filter(Boolean).join(", ") || folders || said?.words || said?.code || "";
 	const more = { words, issues: [], token: "", isAnswered: sent.kind === "done" || (said?.code ?? "") !== "" };
 	if (sent.kind === "done") return { ...more, kind: "deleted" };
 	if (sent.kind === "unclear") return { ...more, kind: "unclear" };
@@ -712,7 +729,33 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 		const { path, reason } = fieldsAt(issue);
 		return { path: textOf(path, 1024), reason: textOf(reason, 200) };
 	});
-	return { ...more, kind: WHY_NOT[said?.code ?? ""] ?? "refused", issues };
+	const kind = WHY_NOT[said?.code ?? ""] ?? "refused";
+	// One code for both: a mount that was there before, and one that came while the files went (tile_compile 8e7974c7).
+	const isLate = kind === "mounted" && /^Deleting was broken off\b/.test(said?.words ?? "");
+	return { ...more, kind: isLate ? "mountedLate" : kind, issues };
+}
+
+/** What the backend says of a queue before it writes anything, as the plan says it; whatever status it comes with. */
+function againstOf(error: unknown): StartObstacle | undefined {
+	const answer = error instanceof BackendFailure ? error.answer : undefined;
+	const { filters, filter, pattern, input_dir, run_id, run_dir } = answer?.details ?? {};
+	const text = (value: unknown) => textOf(value, 4096);
+	switch (answer?.code) {
+		case "FLAT_PER_FILTER_REQUIRED":
+			return { code: "flatMissing", what: listOf(filters).map(text).filter(Boolean).join(", ") };
+		case "FLAT_SPEC_INVALID":
+			return { code: "flatRefused", what: text(filter) };
+		case "QUEUE_PATTERN_NO_MATCH":
+			return { code: "noFiles", what: `${text(input_dir)}: ${text(pattern)}` };
+		case "QUEUE_DUPLICATE_ID":
+			return { code: "sameId", what: text(run_id) };
+		case "QUEUE_ALL_DISABLED":
+			return { code: "noInput", what: "" };
+		case "QUEUE_TARGET_EXISTS":
+			return { code: "targetExists", what: text(run_dir) };
+		default:
+			return undefined;
+	}
 }
 
 const WHY_NOT: Readonly<Partial<Record<string, Deleted["kind"]>>> = {
@@ -723,4 +766,5 @@ const WHY_NOT: Readonly<Partial<Record<string, Deleted["kind"]>>> = {
 	LEARNING_SNAPSHOT_FAILED: "snapshot",
 	RUN_IDENTITY_CONFLICT: "identity",
 	RUN_ID_ALIAS_CONFLICT: "otherFolder",
+	RUN_ID_AMBIGUOUS: "twoFolders",
 };

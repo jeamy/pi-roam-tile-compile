@@ -303,7 +303,11 @@ export type Agreed = Static<typeof Agreed>;
 
 /** `moved`: something changed since the plan. `unagreed`: a tick it needs is missing. */
 export const ToolStarted = obj({
-	kind: oneOf("started", "done", "blocked", "moved", "unagreed", "refused", "halfway", "unclear"),
+	kind: oneOf(
+		...(["started", "done", "blocked", "moved", "unagreed", "refused", "halfway", "unclear"] as const),
+		/** Something works in the folder of the run the target lies in, so nothing was done: `words` names the run. */
+		"runActive",
+	),
 	words: str(),
 });
 export type ToolStarted = Static<typeof ToolStarted>;

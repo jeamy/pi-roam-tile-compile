@@ -1119,3 +1119,30 @@ it("takes a session behind the saved steps for gone, though its list reads the s
 	assert.equal((await table.apply(CONTRAST)).kind, "done");
 	assert.deepEqual([table.steps, backend.editor.sessions.size, calls("/create")], [["brightness", "contrast"], 1, 2]);
 });
+
+it("says what the backend kept, what it could not save, and what holds its memory", async () => {
+	Object.assign(backend.editor, { old: [174e6, 100e6], unsaved: 3 });
+	const table = new Table();
+	await table.open();
+	assert.deepEqual([table.editor.old, table.editor.phase], [{ count: 2, bytes: 274e6 }, "open"]);
+	assert.deepEqual([table.editor.trouble, table.editor.words], ["unsavedElsewhere", "3"]);
+	backend.editor.holds = ["night-7", "night-8"];
+	const other = new Table();
+	await other.open("result-2", "night-2");
+	assert.deepEqual(
+		[other.editor.phase, other.editor.trouble, other.editor.words],
+		["closed", "noMemory", "night-7, night-8"],
+	);
+});
+
+it("doesn't call a backend that still computes away", async (t) => {
+	const late = AbortSignal.timeout.bind(AbortSignal);
+	// What waits for a picture gives up at once here.
+	t.mock.method(AbortSignal, "timeout", (ms: number) => late(ms === 290_000 ? 50 : ms));
+	backend.instead.set("/create", (_request, response) => {
+		setTimeout(() => response.destroy(), 300);
+	});
+	const table = new Table();
+	await table.open();
+	assert.deepEqual([table.editor.phase, table.editor.trouble], ["closed", "slow"]);
+});

@@ -190,6 +190,11 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 						)}
 					</p>
 				)}
+				{editor.old.count > 0 && phase === "open" && (
+					<p className={styles.quiet} data-old-copies="">
+						{e("oldCopies", editor.old.count, memoryWords(t, editor.old.bytes))}
+					</p>
+				)}
 				{orders === undefined ? (
 					<p className={styles.quiet} data-editor-who="">
 						{e("who")}

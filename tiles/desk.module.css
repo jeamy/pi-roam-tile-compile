@@ -529,6 +529,11 @@
 	grid-column: 1 / -1;
 }
 
+.filterFlat {
+	min-inline-size: 0;
+	margin-block-start: 6px;
+}
+
 .filter > button {
 	justify-self: start;
 }

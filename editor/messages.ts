@@ -287,6 +287,8 @@ export const editorMessages = tileCompilePlugin.messages(
 				way === "rebuild" ? "Repeat the steps" : way === "keep" ? "Open the earlier picture" : "Start over",
 			choiceKept:
 				"“Repeat the steps” and “Start over” edit the run's current result. The earlier picture isn't deleted: the backend renames its file in outputs/. Steps that aren't in the picture opened are set aside at this table.",
+			oldCopies: (count: number, size: string) =>
+				`Earlier pictures kept in outputs/: ${count} (${size}). They can be deleted in the live editor of tile_compile's own page.`,
 			file: (file: string, byName: boolean) =>
 				`Edited file: ${file}${byName ? " (by its name; nothing in the run names its result)" : ""}`,
 			otherFile: (file: string) => `The run monitor shows another one: ${file}`,
@@ -379,6 +381,12 @@ export const editorMessages = tileCompilePlugin.messages(
 				if (kind === "noResult") return "The run shown has no result picture.";
 				if (kind === "unreadable")
 					return `The backend can't read the picture. Where the run has a working copy, outputs/live_edit.fits, it may be damaged, for example by a full disk; moved out of the run's folder it is made anew from the steps.${more}`;
+				if (kind === "slow")
+					return "The backend is still computing the picture. Nothing is lost; try again in a few minutes.";
+				if (kind === "noMemory")
+					return `The backend can't open another picture: steps it couldn't write to disk take up its memory (runs: ${words}). Free disk space there first.`;
+				if (kind === "unsavedElsewhere")
+					return `The backend has this run open a second time: an edit with ${words} steps, some of which aren't on its disk yet.`;
 				if (kind === "ambiguous")
 					return `Nothing opened: more than one file could be the result (${words}). After a resume that broke off, resume the run to its end.`;
 				if (kind === "missing")
@@ -502,6 +510,8 @@ export const editorMessages = tileCompilePlugin.messages(
 				way === "rebuild" ? "Schritte wiederholen" : way === "keep" ? "Früheres Bild öffnen" : "Von vorn beginnen",
 			choiceKept:
 				"„Schritte wiederholen“ und „Von vorn beginnen“ bearbeiten das aktuelle Ergebnis des Laufs. Das frühere Bild wird nicht gelöscht: Das Backend benennt seine Datei in outputs/ um. Schritte, die nicht im geöffneten Bild stecken, werden an diesem Tisch beiseitegelegt.",
+			oldCopies: (count: number, size: string) =>
+				`Aufbewahrte frühere Bilder in outputs/: ${count} (${size}). Löschen lassen sie sich im Live-Editor der Oberfläche von tile_compile.`,
 			file: (file: string, byName: boolean) =>
 				`Bearbeitete Datei: ${file}${byName ? " (nach ihrem Namen; im Lauf steht nicht, welche das Ergebnis ist)" : ""}`,
 			otherFile: (file: string) => `Der Run-Monitor zeigt eine andere: ${file}`,
@@ -595,6 +605,12 @@ export const editorMessages = tileCompilePlugin.messages(
 				if (kind === "noResult") return "Der gezeigte Lauf hat kein Ergebnisbild.";
 				if (kind === "unreadable")
 					return `Das Backend kann das Bild nicht lesen. Gibt es im Lauf eine Arbeitskopie, outputs/live_edit.fits, kann sie beschädigt sein, etwa durch eine volle Platte. Aus dem Laufordner verschoben, wird sie aus den Schritten neu erstellt.${more}`;
+				if (kind === "slow")
+					return "Das Backend rechnet noch an dem Bild. Nichts ist verloren; in einigen Minuten erneut versuchen.";
+				if (kind === "noMemory")
+					return `Das Backend kann kein weiteres Bild öffnen: Schritte, die es nicht auf die Platte schreiben konnte, belegen seinen Speicher (Läufe: ${words}). Zuerst dort Plattenplatz freigeben.`;
+				if (kind === "unsavedElsewhere")
+					return `Das Backend hat diesen Lauf ein zweites Mal geöffnet: eine Bearbeitung mit ${words} Schritten, von denen einige noch nicht auf der Platte stehen.`;
 				if (kind === "ambiguous")
 					return `Nichts geöffnet: Mehr als eine Datei kommt als Ergebnis infrage (${words}). Nach einer abgebrochenen Fortsetzung den Lauf bis zum Ende fortsetzen.`;
 				if (kind === "missing")

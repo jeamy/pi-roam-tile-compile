@@ -21,6 +21,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { kindServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { NO_FLAT } from "../config/flats.ts";
 import { Choice, type Layout, Place, type TableId, TableKind } from "../contract.ts";
 import { layoutOf, START_LAYOUT, TILE_NAMES, TILE_WIDTH } from "../grid/geometry.ts";
 import { messages } from "../messages.ts";
@@ -279,7 +280,8 @@ async function opensAsItWas(draftVersion: 1 | 2): Promise<void> {
 			async (ctx) => {
 				const now = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
 				assert.deepEqual(now.draft!.value, { rev: 7, edits, situations: draft.situations });
-				assert.deepEqual(now.lights!.value, lights);
+				const filters = lights.filters.map((filter) => ({ ...filter, flat: NO_FLAT }));
+				assert.deepEqual(now.lights!.value, { ...lights, filters });
 				const { protocol, editor, tools, ai, ...others } = now.layout!.value;
 				assert.deepEqual(others, layout);
 				assert.deepEqual([protocol.folded, editor.folded, tools.folded, ai.folded], [false, false, true, true]);

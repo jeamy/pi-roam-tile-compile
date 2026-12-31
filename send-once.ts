@@ -13,6 +13,7 @@ import {
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { BackendFailure } from "./backend/failure.ts";
+import { listOf, textOf } from "./backend/parse.ts";
 import { tileCompilePlugin } from "./plugin.ts";
 
 const turns = new Map<string, Promise<unknown>>();
@@ -171,15 +172,28 @@ export type Sent<T> =
 	/** Nobody knows whether it was carried out: it is looked for, and not sent again. */
 	| { readonly kind: "unclear" };
 
-/** The run's folder is worked in: `stopping` while a stopped run's process has not ended, `deleting` while it goes. */
-export type Busy = "active" | "stopping" | "deleting";
+/**
+ * The run's folder is worked in: `stopping` while a stopped run's process has not ended, `deleting` while it goes.
+ * `twoFolders`: the run's id is that of two, and the backend doesn't take one of them for the one meant.
+ */
+export type Busy = "active" | "stopping" | "deleting" | "twoFolders";
 /** A backend that guards its folders says so with 409 `RUN_ACTIVE`; nothing was carried out then. */
 export function busyOf(error: unknown): Busy | undefined {
 	const answer = error instanceof BackendFailure ? error.answer : undefined;
+	if (answer?.code === "RUN_ID_AMBIGUOUS") return "twoFolders";
 	if (answer?.code !== "RUN_ACTIVE") return undefined;
 	if (answer.reason === "being_deleted") return "deleting";
 	return answer.reason === "job_stopping" ? "stopping" : "active";
 }
+
+/** The folders a run's id stands for, as a backend names them that was asked by the id alone; `""` without any. */
+export const foldersOf = (error: unknown): string =>
+	busyOf(error) === "twoFolders" && error instanceof BackendFailure
+		? listOf(error.answer?.details?.run_dirs)
+				.map((one) => textOf(one, 1024))
+				.filter(Boolean)
+				.join(", ")
+		: "";
 
 /**
  * The codes a deletion is refused with before anything is removed (`runs_routes.cpp`). A deletion that breaks off
@@ -193,6 +207,7 @@ export const NOTHING_DELETED: readonly string[] = [
 	"LEARNING_SNAPSHOT_FAILED",
 	"RUN_IDENTITY_CONFLICT",
 	"RUN_ID_ALIAS_CONFLICT",
+	"RUN_ID_AMBIGUOUS",
 	"PATH_NOT_ALLOWED",
 ];
 
@@ -216,7 +231,7 @@ export async function sendOnce<T>(send: () => Promise<T>, onlyCodes?: readonly s
 				: onlyCodes.includes(answer.code));
 		if (isNo) {
 			const busy = busyOf(error);
-			const words = answer.words || answer.code || String(answer.status);
+			const words = foldersOf(error) || answer.words || answer.code || String(answer.status);
 			return { kind: "refused", words, ...(busy === undefined ? {} : { busy }) };
 		}
 		return { kind: "unclear" };

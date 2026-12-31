@@ -152,7 +152,7 @@ describe("a card that acts on runs", () => {
 
 	it("is told apart from what a look would send, by each value that differs", () => {
 		const start = { kind: "start", folder: "/a/", name: "M 31", mode: "OSC" } as const;
-		const item = { filter: "", folder: "/a", pattern: "", files: 40 };
+		const item = { filter: "", folder: "/a", pattern: "", files: 40, flat: "" };
 		const plan = { items: [item], name: "M_31", mode: "OSC", config: "saved" as const, changes: [] };
 		const changes = [{ key: "pcc.k_max", before: "3", after: "2.5" }];
 		assert.deepEqual(startDiffers(start, plan), []);
@@ -236,7 +236,15 @@ describe("the texts of the AI", () => {
 				...["ANFRAGE_UNGUELTIG", "RATENLIMIT", "ANBIETER_UEBERLASTET", "NETZ", "UMLEITUNG", "ZIEL_UNSICHER"],
 				...["ZEITLIMIT", "ANTWORT_UNLESBAR", "PREVIEW_EXPIRED", "PREVIEW_STATE_CHANGED", "PREVIEW_PLAN_MISMATCH"],
 				...["PREVIEW_APPLIED", "PREVIEW_DISMISSED", "PREVIEW_APPLYING", "NOT_FOUND", "INTERNAL"],
-				...["RUN_NOT_LISTED", "RUN_AMBIGUOUS", "TOO_LONG", "unreachable", "timeout", "badAnswer"],
+				...[
+					"RUN_NOT_LISTED",
+					"RUN_AMBIGUOUS",
+					"RUN_ID_AMBIGUOUS",
+					"TOO_LONG",
+					"unreachable",
+					"timeout",
+					"badAnswer",
+				],
 			]) {
 				assert.ok(String(text(locale, "failed", code, "words")).length > code.length, `${locale} ${code}`);
 				assert.ok(!String(text(locale, "failed", code, "")).includes(code), `${locale} ${code}`);

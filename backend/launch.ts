@@ -1,6 +1,7 @@
 // New runs, queues, reports, deletions and allowed folders over HTTP. `startRun`, `makeReport`, `deleteRun`
 // and `grantRoot` change something at the backend: each is called at one place alone (`launch-object.ts`), after a person
 // confirmed it, and never sent twice.
+import { type Flat, flatFields } from "../config/flats.ts";
 import type { RunRef } from "../contract.ts";
 import { BackendFailure } from "./failure.ts";
 import { idSegment, json, type Limits, MIB, runPath } from "./http.ts";
@@ -172,7 +173,13 @@ export type Start = {
 	readonly yaml: string;
 	/** `""` for the backend's own. */
 	readonly runsDir: string;
-	readonly items: readonly { readonly filter: string; readonly folder: string; readonly pattern: string }[];
+	/** `flat`: of its own (`config/flats.ts`), null for the config's. */
+	readonly items: readonly {
+		readonly filter: string;
+		readonly folder: string;
+		readonly pattern: string;
+		readonly flat: Flat | null;
+	}[];
 	readonly queue: boolean;
 };
 
@@ -184,7 +191,12 @@ export async function startRun(
 ): Promise<{ readonly job: string; readonly run: string; readonly dir: string }> {
 	// No `color_mode`: the config has it, and the backend would write the text anew to put it there.
 	const what = queue
-		? { queue: items.map(({ filter, folder, pattern }) => ({ filter, input_dir: folder, pattern })) }
+		? {
+				queue: items.map(({ filter, folder, pattern, flat }) => ({
+					...{ filter, input_dir: folder, pattern },
+					...(flat === null ? {} : flatFields(flat)),
+				})),
+			}
 		: { input_dir: items[0]!.folder };
 	const answer = await json(address, "/api/runs/start", SEND, signal, {
 		...what,

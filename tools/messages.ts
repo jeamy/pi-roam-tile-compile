@@ -130,6 +130,7 @@ const EN = {
 		moved: "Not started: files or settings have changed since. Check again.",
 		unagreed: "Not started: a confirmation is missing.",
 		unclear: "No answer from the backend. Outcome unknown, not sent again.",
+		runActive: "Not carried out: something is working in the run folder the target lies in. Run:",
 	},
 };
 const DE: typeof EN = {
@@ -256,6 +257,7 @@ const DE: typeof EN = {
 		moved: "Nicht gestartet: Dateien oder Einstellungen haben sich seither geändert. Bitte neu prüfen.",
 		unagreed: "Nicht gestartet: Eine Bestätigung fehlt.",
 		unclear: "Keine Antwort vom Backend. Ausgang unbekannt, nicht erneut gesendet.",
+		runActive: "Nicht ausgeführt: Im Laufordner, in dem das Ziel liegt, wird gerade gearbeitet. Lauf:",
 	},
 };
 

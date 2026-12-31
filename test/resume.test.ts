@@ -251,6 +251,7 @@ describe("the plan", () => {
 			],
 			["unsupported_resume_phase", "invented words", "refused", ""],
 			["", "an alias", "otherFolder", "", "RUN_ID_ALIAS_CONFLICT"],
+			["", "two of them", "twoFolders", "", "RUN_ID_AMBIGUOUS"],
 		] as const;
 		await atTable(async (table, ctx) => {
 			await ready(table, ctx);
@@ -759,6 +760,28 @@ describe("a stop", () => {
 			backend.stops.map(({ path }) => path),
 			["/api/jobs/job_1/cancel"],
 		);
+	});
+
+	it("and a resume carry nothing out where the run's id is that of two folders, and name them", async () => {
+		const details = { run_dirs: ["/made-up/a", "/made-up/b"] };
+		await atTable(async (table, ctx) => {
+			await ready(table, ctx);
+			const planned = await plan(table, ctx, "PCC", []);
+			backend.twoFolders = details.run_dirs;
+			const went = await start(table, ctx, planned, []);
+			assert.deepEqual([went.kind, went.words], ["twoFolders", "/made-up/a, /made-up/b"]);
+			assert.equal(table.control!.value.resume?.state, "refused");
+			backend.twoFolders = undefined;
+			assert.equal((await start(table, ctx, await plan(table, ctx, "PCC", []), [])).kind, "started");
+			backend.instead.set("/cancel", (_request, response) => {
+				response.writeHead(409, { "Content-Type": "application/json" });
+				return response.end(JSON.stringify({ error: { code: "RUN_ID_AMBIGUOUS", message: "invented", details } }));
+			});
+			const { job } = await table.lookStop!({ run: refOf(run) }, ctx);
+			const stopped = await table.stopRun!({ run: refOf(run), job }, ctx);
+			assert.deepEqual([stopped.kind, stopped.words], ["twoFolders", "/made-up/a, /made-up/b"]);
+		});
+		assert.ok(backend.resumes.every(({ body }) => body.run_dir === run.dir));
 	});
 
 	it("ends the job confirmed alone, whatever else has the run's id", async () => {

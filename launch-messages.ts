@@ -34,6 +34,7 @@ export const launchMessages = tileCompilePlugin.messages(
 			calibration: "Calibration",
 			calibrationNone: "off",
 			calibrationOf: (kind: string) => ({ bias: "Bias", dark: "Dark", flat: "Flat" })[kind] ?? kind,
+			flatsEach: "each filter its own",
 			target: "Output",
 			runsDir: "Output folder",
 			ownDir: "the backend's own",
@@ -102,6 +103,18 @@ export const launchMessages = tileCompilePlugin.messages(
 						return `Not usable as a filter's name: ${what}`;
 					case "sameId":
 						return `Two filters would get the same run name: ${what}`;
+					case "flatMissing":
+						return `Flats are on, and these filters have none of their own: ${what}. Set them at each filter in the lights: a folder, a master file or a pattern. Else every filter would be divided by the flats of all.`;
+					case "flatNoSource":
+						return `Filter ${what}: its flats have no folder or file. A pattern alone needs the flat folder of the calibration.`;
+					case "noFlats":
+						return `No flats found: ${what}`;
+					case "flatOldBackend":
+						return "This backend doesn't take flats per filter and would leave them out. It has to be updated.";
+					case "flatRefused":
+						return `The backend can't use the flats of filter ${what}. Check folder, file and pattern at the filter.`;
+					case "targetExists":
+						return `The queue would write into a folder that isn't its own: ${what}. Choose another run name.`;
 					case "patternAlone":
 						return `A single run takes all files of its folder, more than the pattern ${what}. The filter needs a folder of its own.`;
 					default:
@@ -133,6 +146,12 @@ export const launchMessages = tileCompilePlugin.messages(
 						return `Name in the file system: ${what}`;
 					case "sameFiles":
 						return `Filter ${what} takes the same files as another one.`;
+					case "sameFlats":
+						return what === ""
+							? "All filters are divided by the same flats. This backend can't take flats per filter."
+							: `Filter ${what} is divided by the same flats as another one.`;
+					case "flatsOff":
+						return "Filters have flats of their own, but the flat calibration is switched off.";
 					case "guardrail":
 						return `The backend's own check isn't fulfilled: ${rails.en[what] ?? what} (its last scan and the saved config).`;
 					default:
@@ -283,6 +302,10 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Not deleted: with the folder, raw data would be lost too (lights, darks, flats or bias). It needs another place before.";
 					case "mounted":
 						return `Not deleted: a drive or folder is mounted in the run's folder, and would be emptied too: ${words}. Unmount it first.`;
+					case "mountedLate":
+						return `Deleted in part: a drive or folder was mounted in the run's folder meanwhile: ${words}. Nothing on it was touched. Unmount it, then delete the rest.`;
+					case "twoFolders":
+						return `Not deleted: this run's id stands for two folders at the backend: ${words}`;
 					case "incomplete":
 						return "Not deleted: the archive would be incomplete.";
 					case "identity":
@@ -351,6 +374,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Not allowed: the path must not contain . or .. as a part.";
 					case "system":
 						return "Not allowed: a folder of the operating system or of all users. Choose a folder with your own data.";
+					case "control":
+						return "Not allowed: the path has a line break or another control character in it.";
 					case "tooWide":
 						return `Not allowed: the backend doesn't allow this folder as a whole: ${path}. Choose the folder with your data below it.`;
 					case "already":
@@ -394,6 +419,7 @@ export const launchMessages = tileCompilePlugin.messages(
 			calibration: "Kalibrierung",
 			calibrationNone: "aus",
 			calibrationOf: (kind: string) => ({ bias: "Bias", dark: "Dark", flat: "Flat" })[kind] ?? kind,
+			flatsEach: "je Filter eigene",
 			target: "Ausgabe",
 			runsDir: "Ausgabeordner",
 			ownDir: "der des Backends",
@@ -462,6 +488,18 @@ export const launchMessages = tileCompilePlugin.messages(
 						return `Als Filtername nicht verwendbar: ${what}`;
 					case "sameId":
 						return `Zwei Filter bekämen denselben Laufnamen: ${what}`;
+					case "flatMissing":
+						return `Flats sind eingeschaltet, und diese Filter haben keine eigenen: ${what}. Bei jedem Filter in den Lights einen Ordner, eine Master-Datei oder ein Muster angeben. Sonst würde jeder Filter durch die Flats aller geteilt.`;
+					case "flatNoSource":
+						return `Filter ${what}: Für seine Flats fehlt Ordner oder Datei. Ein Muster allein braucht den Flat-Ordner der Kalibrierung.`;
+					case "noFlats":
+						return `Keine Flats gefunden: ${what}`;
+					case "flatOldBackend":
+						return "Dieses Backend kennt keine Flats je Filter und würde sie weglassen. Es muss aktualisiert werden.";
+					case "flatRefused":
+						return `Das Backend kann die Flats des Filters ${what} nicht verwenden. Ordner, Datei und Muster beim Filter prüfen.`;
+					case "targetExists":
+						return `Die Queue würde in einen Ordner schreiben, der nicht ihr gehört: ${what}. Einen anderen Laufnamen wählen.`;
 					case "patternAlone":
 						return `Ein einzelner Lauf nimmt alle Dateien seines Ordners, mehr als das Muster ${what}. Der Filter braucht einen eigenen Ordner.`;
 					default:
@@ -493,6 +531,12 @@ export const launchMessages = tileCompilePlugin.messages(
 						return `Name im Dateisystem: ${what}`;
 					case "sameFiles":
 						return `Filter ${what} nimmt dieselben Dateien wie ein anderer.`;
+					case "sameFlats":
+						return what === ""
+							? "Alle Filter werden durch dieselben Flats geteilt. Dieses Backend nimmt keine Flats je Filter."
+							: `Filter ${what} wird durch dieselben Flats geteilt wie ein anderer.`;
+					case "flatsOff":
+						return "Bei Filtern sind eigene Flats angegeben, die Flat-Kalibrierung ist aber ausgeschaltet.";
 					case "guardrail":
 						return `Eigene Prüfung des Backends nicht erfüllt: ${rails.de[what] ?? what} (sein letzter Scan und die gespeicherte Config).`;
 					default:
@@ -651,6 +695,10 @@ export const launchMessages = tileCompilePlugin.messages(
 						return `Nicht gelöscht: Das Archiv ließ sich nicht schreiben. ${words}`;
 					case "otherFolder":
 						return "Nicht gelöscht: Das Backend hat zu dieser Laufkennung einen anderen Ordner.";
+					case "mountedLate":
+						return `Teilweise gelöscht: Inzwischen wurde im Ordner des Laufs ein Laufwerk oder Ordner eingehängt: ${words}. Darauf wurde nichts angerührt. Erst aushängen, dann den Rest löschen.`;
+					case "twoFolders":
+						return `Nicht gelöscht: Die Kennung dieses Laufs steht beim Backend für zwei Ordner: ${words}`;
 					case "moved":
 						return "Nicht gelöscht: Lauf, Ordner oder Backend haben sich seit dem Ansehen geändert. Schließen und neu ansehen.";
 					case "partial":
@@ -711,6 +759,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Nicht freigegeben: Der Pfad darf . oder .. nicht als Teil enthalten.";
 					case "system":
 						return "Nicht freigegeben: Ordner des Betriebssystems oder aller Benutzer. Einen Ordner mit eigenen Daten wählen.";
+					case "control":
+						return "Nicht freigegeben: Im Pfad steckt ein Zeilenumbruch oder ein anderes Steuerzeichen.";
 					case "tooWide":
 						return `Nicht freigegeben: Diesen Ordner gibt das Backend nicht als Ganzes frei: ${path}. Einen Ordner darunter mit den eigenen Daten wählen.`;
 					case "already":

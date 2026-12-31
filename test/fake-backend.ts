@@ -242,6 +242,8 @@ export class FakeBackend {
 	readonly editor = new FakeEditor();
 	/** What is made of a start, as of a resume. `taken`: the backend refuses the id as one it has. */
 	onStart: "start" | "refuse" | "lose" | "vanish" | "late" | "taken" | "active" | "failed" = "start";
+	/** With what a config is refused: 422 before tile_compile c8138847, which its server made a 500 of. */
+	refusal = 400;
 	onStats: "start" | "lose" | "vanish" | "fail" = "start";
 	/** What is made of a deletion: a refusal by its code, or no answer with the run gone (`vanish`) or not (`lose`). */
 	onDelete: "delete" | "lose" | "vanish" | { code: string; message: string; status?: number; details?: object } =
@@ -270,6 +272,8 @@ export class FakeBackend {
 	orphan: { dir: string; pid: number } | undefined;
 	/** Folders it allows no one as a whole, by where they lead. */
 	tooWide: string[] = [];
+	/** The folders a resume is told the run's id to stand for, its dry run being let pass. */
+	twoFolders: string[] | undefined;
 	/** Why a resume is answered with 409 `RUN_ACTIVE`, its dry run being let pass. */
 	busy: "job_running" | "job_stopping" | "being_deleted" | undefined;
 	readonly jobs = new Map<string, FakeJob>();
@@ -542,7 +546,7 @@ export class FakeBackend {
 		}
 		if (this.previewRefusal !== "") {
 			const code = path.endsWith("bge-preview") ? "BGE_PREVIEW_FAILED" : "HMS_PREVIEW_FAILED";
-			return json(nested(code, this.previewRefusal), 400);
+			return json(nested(code, this.previewRefusal), this.refusal);
 		}
 		const params = body.params as Record<string, number>;
 		if (body.view === "diagnostics") return json(BACKGROUND_MEASURES);
@@ -596,7 +600,7 @@ export class FakeBackend {
 		response: ServerResponse,
 	): Promise<unknown> {
 		const root = String(body.run_id);
-		if (this.onStart === "refuse") return json(nested("CONFIG_INVALID", "an invented refusal"), 422);
+		if (this.onStart === "refuse") return json(nested("CONFIG_INVALID", "an invented refusal"), this.refusal);
 		if (this.onStart === "active")
 			return json(nested("RUN_ACTIVE", "a run is active", { reason: "job_running" }), 409);
 		if (this.onStart === "failed") return json(nested("RUN_LAUNCH_FAILED", "an invented failure"), 500);
@@ -749,6 +753,8 @@ export class FakeBackend {
 		}
 		const from = String(body.from_phase);
 		if (body.dry_run === true) return json({ run_id: run.id, run_dir: run.dir, feasible: true, dry_run: true });
+		if (this.twoFolders !== undefined)
+			return json(nested("RUN_ID_AMBIGUOUS", "invented words", { run_dirs: this.twoFolders }), 409);
 		if (this.busy !== undefined)
 			return json(
 				nested("RUN_ACTIVE", "invented busy", { run_id: run.id, run_dir: run.dir, reason: this.busy }),

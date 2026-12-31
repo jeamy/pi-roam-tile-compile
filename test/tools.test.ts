@@ -1180,6 +1180,36 @@ describe("an order", () => {
 		});
 	});
 
+	it("isn't in doubt where the backend finds the run's folder worked in, whatever the order", async () => {
+		await atTable(async (table, ctx) => {
+			const busy = (end: string) =>
+				backend.instead.set(end, (_request, response) => {
+					const details = { run_id: "night-7", reason: "job_active" };
+					response.writeHead(409, { "Content-Type": "application/json" });
+					return response.end(JSON.stringify({ error: { code: "RUN_ACTIVE", message: "invented", details } }));
+				});
+			await table.setToolForm!({ image: image() }, ctx);
+			busy("/astrometry/solve");
+			assert.deepEqual(await run1(table, ctx, orderOf("solve")), { kind: "runActive", words: "night-7" });
+			assert.equal(table.tools!.value.jobs[0]?.state, "refused");
+			backend.instead.clear();
+			await run1(table, ctx, orderOf("solve"));
+			backend.tools.end(
+				"astrometry_solve",
+				"ok",
+				{ result: { ...backend.tools.solution, wcs_path: `${folder()}/m42.wcs` } },
+				[`${folder()}/m42.wcs`],
+			);
+			await stateOf(table, ctx, "solve", "done");
+			// One without a job, which would else be taken for broken off halfway.
+			busy("/save-solved");
+			const saving = orderOf("saveSolved", { target: `${folder()}/b.fits` });
+			assert.deepEqual(await run1(table, ctx, saving), { kind: "runActive", words: "night-7" });
+			backend.instead.clear();
+			assert.equal((await run1(table, ctx, saving)).kind, "done", "nothing is held");
+		});
+	});
+
 	it("is no plain no when the backend may have broken it off halfway", async () => {
 		await atTable(async (table, ctx) => {
 			await table.setToolForm!({ image: image() }, ctx);

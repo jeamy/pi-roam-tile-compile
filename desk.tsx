@@ -10,6 +10,7 @@ import type {
 	Config,
 	ConfigChange,
 	Draft,
+	Filter,
 	HelpText,
 	Lights,
 	Listing,
@@ -40,10 +41,7 @@ export type Doing = {
 	readonly rebase: (theirs: string[]) => Promise<Outcome<null>>;
 	readonly lights: (fields: Partial<Omit<Lights, "filters">>) => Promise<Outcome<null>>;
 	readonly addFilter: () => Promise<Outcome<null>>;
-	readonly filter: (
-		id: string,
-		fields: { readonly name?: string; readonly folder?: string; readonly pattern?: string } | null,
-	) => Promise<Outcome<null>>;
+	readonly filter: (id: string, fields: Partial<Omit<Filter, "id">> | null) => Promise<Outcome<null>>;
 	readonly scan: (folders: readonly string[], besideRun: boolean) => Promise<Outcome<null>>;
 	readonly browse: (path: string | null, files: boolean) => Promise<Outcome<Listing>>;
 	readonly review: () => Promise<Outcome<Review>>;

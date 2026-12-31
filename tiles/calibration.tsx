@@ -1,6 +1,7 @@
 // The calibration: Bias, Dark and Flat, each a folder or a master, in the same draft the parameters edit. The dark is
 // compared with the lights by what headers and names say; what neither says is named, never assumed.
 import { Button } from "@earendil-works/elanor-react";
+import { FLAT_PATTERN, isOwn } from "../config/flats.ts";
 import {
 	exposureTolerance,
 	fitsWithin,
@@ -15,7 +16,7 @@ import type { ScanResult } from "../contract.ts";
 import { type Desk, useDesk } from "../desk.tsx";
 import { useWords, type Words } from "../words.ts";
 import styles from "./desk.module.css";
-import { Switch } from "./fields.tsx";
+import { Labelled, Switch } from "./fields.tsx";
 import { headersWords, rangeWords } from "./lights.tsx";
 import { ParamField } from "./param.tsx";
 
@@ -51,6 +52,11 @@ function Source({ kind }: { readonly kind: Kind }) {
 	const source = byPath.get(at(master ? `${kind}_master` : FOLDERS[kind]));
 	const missing = sourceOf(desk, kind) === "";
 	const name = t(kind);
+	const flatPattern = kind === "flat" && !master ? byPath.get(FLAT_PATTERN) : undefined;
+	// Each filter of a queue is divided by its own.
+	const filters = kind === "flat" && desk.valueAt("data.color_mode") === '"MONO"' ? desk.lights.filters : [];
+	const own = filters.filter(({ flat }) => isOwn(flat)).length;
+	const isMissing = on && missing && (own === 0 || own < filters.length);
 	return (
 		<section aria-label={name} className={styles.source} data-source={kind}>
 			<header>
@@ -75,7 +81,15 @@ function Source({ kind }: { readonly kind: Kind }) {
 				</select>
 			</header>
 			{source !== undefined && <ParamField param={source} />}
-			{on && missing && <p className={styles.warning}>{t("sourceMissing")}</p>}
+			{flatPattern !== undefined && (
+				<Labelled label={t("filterFlatPattern")}>{(id) => <ParamField id={id} param={flatPattern} />}</Labelled>
+			)}
+			{isMissing && <p className={styles.warning}>{t("sourceMissing")}</p>}
+			{on && filters.length > 1 && (
+				<p className={own < filters.length ? styles.warning : styles.quiet} data-flats-own={own}>
+					{t("flatsPerFilter", own, filters.length)}
+				</p>
+			)}
 			{kind === "dark" && on && !missing && <DarkMatch source={sourceOf(desk, "dark")} />}
 			{kind === "dark" && <DarkScale />}
 		</section>

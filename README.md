@@ -157,6 +157,13 @@ run that fails. **Stop queue** ends the run in progress and all that wait.
 Without it each filter can be started alone, as `<name>_<filter>`. Such a run takes all files of its folder, so a filter
 whose pattern leaves some out needs a folder of its own.
 
+**Flats of each filter.** With flat calibration on and several filters, each filter needs flats of its own: a folder, a master
+file, or a pattern for a folder that holds those of several. They are set at the filter in the lights. The check before a
+start names the filters without any, looks whether the files are there, and has the backend check the config of each run,
+not the shared one alone. A filter computed alone gets its flats in its config. This needs a tile_compile that has
+`calibration.flat_pattern` (since 36766c37). An older one divides every filter by the same flats, and the table says so; it
+sends it no flats per filter.
+
 ## Reports, deleting, folders
 
 - **HTML report** (statistics): the backend writes `report.html` and `stats.json` into the run's folder, replacing older
