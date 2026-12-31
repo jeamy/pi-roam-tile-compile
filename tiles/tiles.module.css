@@ -212,29 +212,29 @@
 	min-inline-size: 0;
 }
 
+/* As high from the first moment as it stays: what is below it, such as the button that deletes, never moves. */
 .picture {
+	position: relative;
 	display: grid;
 	gap: 8px;
 	place-content: center;
-	min-block-size: 200px;
+	aspect-ratio: 3 / 2;
+	overflow: hidden;
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-surface);
 	text-align: center;
 }
 
-.picture[data-shown] {
-	display: block;
-	min-block-size: 0;
-}
-
 .picture img {
-	display: block;
+	position: absolute;
+	inset: 0;
 	inline-size: 100%;
-	border-radius: inherit;
+	block-size: 100%;
+	object-fit: contain;
 }
 
 .picture:not([data-shown]) img {
-	block-size: 0;
+	visibility: hidden;
 }
 
 /* Runs */

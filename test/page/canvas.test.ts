@@ -29,7 +29,8 @@ const PLUGIN = installed();
 const BY = { kind: "plugin", plugin: ids.plugin("test.maker") } as const;
 const WIDE: Viewport = { ...DESKTOP, width: 1700, height: 1000 };
 const LIGHTS = "/made-up/lights";
-const fits = (n: number) => Array.from({ length: n }, (_, at) => ({ name: `light_${at}.fits`, type: "file" as const }));
+const fits = (n: number, name = "light") =>
+	Array.from({ length: n }, (_, at) => ({ name: `${name}_${at}.fits`, type: "file" as const }));
 
 let backend: FakeBackend;
 let run: FakeRun;
@@ -74,7 +75,7 @@ async function shot(name: string) {
 	await mkdir(SHOTS, { recursive: true });
 	await page!.browser.screenshot(join(SHOTS, `tile-compile-canvas-${name}.png`));
 }
-const KEYS: Readonly<Record<string, number>> = { Enter: 13, Escape: 27 };
+const KEYS: Readonly<Record<string, number>> = { Enter: 13, Escape: 27, ArrowDown: 40 };
 async function key(name: string) {
 	const event = { key: name, windowsVirtualKeyCode: KEYS[name]!, ...(name === "Enter" ? { text: "\r" } : {}) };
 	await page!.browser.call("Input.dispatchKeyEvent", { type: "keyDown", ...event });
@@ -284,13 +285,137 @@ for (const look of ["opened", "moved", "phone"] as const) {
 			const { at, push, type, confirm, isPhone } = await open(look);
 			const tile = await at("monitor");
 			if (!isPhone) await push(`${tile} [aria-label='Open Run monitor large']`);
-			// The picture moves the button down once it is there.
-			await page!.browser.wait(`${find("[data-large=monitor] img")}?.naturalHeight > 0`);
 			await push("[data-delete]");
 			await type("[data-delete-name]", run.id);
 			await confirm("[data-delete-confirm]");
 			await gone("[data-delete-confirm]");
 			assert.equal(backend.runs.length, 0);
+			clean();
+		});
+
+		it("the calibration is set", async () => {
+			backend.folders["/made-up"] = [{ name: "master.fits", type: "file" }];
+			const { at, push, browser } = await open(look);
+			const source = `${await at("calibration")} [data-source=dark]`;
+			await push(`${source} [role=switch]`);
+			await browser.wait(`${find(`${source} [role=switch]`)}.checked`);
+			// A list of the browser's own: it opens on the press, and the keys choose in it.
+			const select = `${source} header select`;
+			await push(select);
+			assert.equal(await browser.evaluate(`document.activeElement === ${find(select)}`), true);
+			await key("ArrowDown");
+			await key("Enter");
+			await browser.wait(`${find(select)}.value === "true"`);
+			await push(`${source} [data-choose]`);
+			await push("[data-folder-picker] li button");
+			await push("[data-folder-picker] li button:not([data-folder])");
+			await gone("[data-folder-picker]");
+			await browser.wait(`${find(`${source} [data-field$=dark_master]`)}.value === "/made-up/master.fits"`);
+			clean();
+		});
+
+		it("a situation is chosen, and taken back", async () => {
+			const { at, push, isPhone } = await open(look);
+			await at("parameters");
+			await push("[data-situation=fewFrames]");
+			await shows("[data-situation=fewFrames][aria-pressed=true]");
+			if (!isPhone) await shows("[data-changes]");
+			await push("[data-situation=fewFrames]");
+			await shows("[data-situation=fewFrames][aria-pressed=false]");
+			await gone("[data-changes]");
+			clean();
+		});
+
+		it("a queue is stopped", async () => {
+			backend.config = CONFIG.replace("color_mode: OSC", "color_mode: MONO");
+			backend.features = ["nested_run_id"];
+			backend.folders[LIGHTS] = ["Ha", "OIII"].flatMap((filter) => fits(35, filter));
+			const { at, push, type, confirm, isPhone } = await open(look);
+			const tile = await at("lights");
+			await type(`${tile} [data-field=input]`, LIGHTS);
+			await key("Enter");
+			if (!isPhone) await push(`${tile} [data-edit-filters]`);
+			for (const filter of ["Ha", "OIII"]) {
+				await push("[data-large=lights] [data-add-filter]");
+				const added = `[data-large=lights] [data-filter=""]`;
+				await type(`${added} [data-field=filter-pattern]`, `${filter}_*`);
+				await key("Enter");
+				await type(`${added} [data-field=filter-name]`, filter);
+				await key("Enter");
+				await shows(`[data-large=lights] [data-filter=${filter}]`);
+			}
+			if (!isPhone) await push("[data-large=lights] > header button");
+			await push(`${await at("monitor")} [data-new-run]`);
+			await shows("[data-start=ready]");
+			await push("[data-start-go]");
+			await confirm("[data-start-confirm]");
+			await push("[data-large=monitor] [data-stop-queue]");
+			await confirm("[data-stop-queue-confirm]");
+			await shows("[data-queue=cancelled]");
+			assert.equal(backend.stops.length, 1);
+			clean();
+		});
+
+		it("the editor's question of an earlier picture is answered", async () => {
+			run.files["outputs/live_edit.fits"] = "fits";
+			backend.editor.saved.set(run.id, { steps: [{ type: "invert", params: {} }], redo: [] });
+			const { at, push } = await open(look);
+			const tile = await at("editor");
+			await push(`${tile} [data-editor-open]`);
+			await shows(`${tile} [data-note=choice]`);
+			await push(`${tile} [data-choose=rebuild]`);
+			await gone(`${tile} [data-note=choice]`);
+			await until(() => backend.editor.sessions.size === 1, "the session");
+			assert.deepEqual(backend.editor.chosen, ["rebuild"]);
+			clean();
+		});
+
+		it("steps someone else made meanwhile are chosen over", async () => {
+			const { at, push, isPhone } = await open(look);
+			const tile = await at("editor");
+			await push(`${tile} [data-editor-open]`);
+			await gone(`${tile} [data-editor-open]`);
+			if (!isPhone) await push(`${tile} [data-editor-large]`);
+			await push("[data-command=invert]");
+			await push("[data-apply]");
+			await shows("[data-steps='1']");
+			backend.editor.elsewhere(run.id, { type: "contrast", params: { amount: 0.5 } });
+			if (isPhone) await push("[data-undo-step]");
+			else {
+				await push("[data-large=editor] > header button");
+				await push(`${tile} [data-tile-undo]`);
+				await says(tile, "Nothing was written over.");
+				await push(`${tile} [data-editor-large]`);
+			}
+			await push("[data-note=conflict] [data-take=mine]");
+			await shows("[data-editor=open] [data-steps='1']");
+			assert.deepEqual(
+				[...backend.editor.sessions.values()].at(-1)?.steps.map(({ type }) => type),
+				["invert"],
+			);
+			clean();
+		});
+
+		it("the button that deletes stays where it is as the picture comes", async () => {
+			let come = () => {};
+			const there = new Promise<void>((done) => {
+				come = done;
+			});
+			backend.hold = (path) => (path.endsWith("/image-preview") ? there : undefined);
+			const { at, push, isPhone, browser } = await open(look);
+			const tile = await at("monitor");
+			if (!isPhone) await push(`${tile} [aria-label='Open Run monitor large']`);
+			await says("[data-large=monitor]", "270 of 300");
+			await browser.wait(`${find("[data-delete]")}?.disabled === false`);
+			await browser.evaluate(`${find("[data-delete]")}.scrollIntoView({ block: "center" })`);
+			const place = () => browser.evaluate<number>(`${find("[data-delete]")}.getBoundingClientRect().top`);
+			const before = await place();
+			assert.equal(await browser.evaluate(`${find("[data-large=monitor] img")}?.naturalHeight > 0`), false);
+			come();
+			await browser.wait(`${find("[data-large=monitor] img")}?.naturalHeight > 0`);
+			await drawn();
+			assert.equal(await place(), before);
+			await shot(`delete-${look}`);
 			clean();
 		});
 

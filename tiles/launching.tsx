@@ -231,11 +231,6 @@ export function DeleteRun({ monitor }: { readonly monitor: Monitor }) {
 	return (
 		<div data-delete-run="">
 			<p className={styles.note}>{l("deleteNote")}</p>
-			{last !== null && (sameRun(last.run, monitor.run) || waits) && (
-				<output className={styles.sent} data-deletion={last.state}>
-					{l("deletion", last.state, last.run.id, last.words)}
-				</output>
-			)}
 			<Button
 				data-delete=""
 				density="compact"
@@ -247,6 +242,11 @@ export function DeleteRun({ monitor }: { readonly monitor: Monitor }) {
 			>
 				{l("delete")}
 			</Button>
+			{last !== null && (sameRun(last.run, monitor.run) || waits) && (
+				<output className={styles.sent} data-deletion={last.state}>
+					{l("deletion", last.state, last.run.id, last.words)}
+				</output>
+			)}
 			{said !== "" && (
 				<output className={styles.sent} data-delete-said="">
 					{said}

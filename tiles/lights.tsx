@@ -183,13 +183,20 @@ function Filters() {
 					<div className={styles.filter} data-filter={name} key={id}>
 						<Labelled label={t("filterName")}>
 							{(field) => (
-								<TextField disabled={disabled} id={field} onTake={(name) => set({ name })} value={name} />
+								<TextField
+									disabled={disabled}
+									field="filter-name"
+									id={field}
+									onTake={(name) => set({ name })}
+									value={name}
+								/>
 							)}
 						</Labelled>
 						<Labelled label={t("filterPattern")}>
 							{(field) => (
 								<TextField
 									disabled={disabled}
+									field="filter-pattern"
 									id={field}
 									mono
 									onTake={(pattern) => set({ pattern })}

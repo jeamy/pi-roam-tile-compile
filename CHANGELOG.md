@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.6] - 2026-12-31
+
+- The place of the result picture is kept free from the first moment. The button that deletes a run no longer moves down as the
+  picture comes, and how a deletion went is told below the button.
+
 ## [0.6.5] - 2026-12-31
 
 - Fixed: a double press on a tile's head opens the tile again. The canvas took the presses for a pan.
