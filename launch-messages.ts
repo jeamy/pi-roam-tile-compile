@@ -115,6 +115,10 @@ export const launchMessages = tileCompilePlugin.messages(
 						return `The backend can't use the flats of filter ${what}. Check folder, file and pattern at the filter.`;
 					case "targetExists":
 						return `The queue would write into a folder that isn't its own: ${what}. Choose another run name.`;
+					case "runExists":
+						return `There is a run or folder of this name: ${what}. Nothing in it was changed. Choose another run name.`;
+					case "severalInputs":
+						return `A single run reads one folder, not several: ${what}. Choose one, or make a filter with a folder of its own for each.`;
 					case "patternAlone":
 						return `A single run takes all files of its folder, more than the pattern ${what}. The filter needs a folder of its own.`;
 					default:
@@ -305,7 +309,9 @@ export const launchMessages = tileCompilePlugin.messages(
 					case "mountedLate":
 						return `Deleted in part: a drive or folder was mounted in the run's folder meanwhile: ${words}. Nothing on it was touched. Unmount it, then delete the rest.`;
 					case "twoFolders":
-						return `Not deleted: this run's id stands for two folders at the backend: ${words}`;
+						return `Not deleted: this run's id stands for several folders at the backend: ${words}`;
+					case "linked":
+						return `Not deleted: the run's folder is a link. The link and the files it leads to are still there: ${words}. The run can be deleted only at that place.`;
 					case "incomplete":
 						return "Not deleted: the archive would be incomplete.";
 					case "identity":
@@ -500,6 +506,10 @@ export const launchMessages = tileCompilePlugin.messages(
 						return `Das Backend kann die Flats des Filters ${what} nicht verwenden. Ordner, Datei und Muster beim Filter prüfen.`;
 					case "targetExists":
 						return `Die Queue würde in einen Ordner schreiben, der nicht ihr gehört: ${what}. Einen anderen Laufnamen wählen.`;
+					case "runExists":
+						return `Einen Lauf oder Ordner dieses Namens gibt es schon: ${what}. Darin wurde nichts geändert. Einen anderen Laufnamen wählen.`;
+					case "severalInputs":
+						return `Ein einzelner Lauf liest einen Ordner, nicht mehrere: ${what}. Einen davon wählen oder für jeden einen Filter mit eigenem Ordner anlegen.`;
 					case "patternAlone":
 						return `Ein einzelner Lauf nimmt alle Dateien seines Ordners, mehr als das Muster ${what}. Der Filter braucht einen eigenen Ordner.`;
 					default:
@@ -698,7 +708,9 @@ export const launchMessages = tileCompilePlugin.messages(
 					case "mountedLate":
 						return `Teilweise gelöscht: Inzwischen wurde im Ordner des Laufs ein Laufwerk oder Ordner eingehängt: ${words}. Darauf wurde nichts angerührt. Erst aushängen, dann den Rest löschen.`;
 					case "twoFolders":
-						return `Nicht gelöscht: Die Kennung dieses Laufs steht beim Backend für zwei Ordner: ${words}`;
+						return `Nicht gelöscht: Die Kennung dieses Laufs steht beim Backend für mehrere Ordner: ${words}`;
+					case "linked":
+						return `Nicht gelöscht: Der Ordner des Laufs ist ein Link. Der Link und die Dateien, auf die er zeigt, sind noch da: ${words}. Löschen lässt sich der Lauf nur an diesem Ort.`;
 					case "moved":
 						return "Nicht gelöscht: Lauf, Ordner oder Backend haben sich seit dem Ansehen geändert. Schließen und neu ansehen.";
 					case "partial":

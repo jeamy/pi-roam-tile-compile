@@ -91,7 +91,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 					case "otherFolder":
 						return "The backend has another folder for this run id.";
 					case "twoFolders":
-						return `This run's id stands for two folders at the backend: ${what}`;
+						return `This run's id stands for several folders at the backend: ${what}`;
 					case "noConfig":
 						return "The run's config.yaml can't be read as YAML.";
 					case "program":
@@ -127,7 +127,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 					case "moved":
 						return "Not started: run, config or draft changed since the check. Checked again.";
 					case "twoFolders":
-						return `Not started: this run's id stands for two folders at the backend: ${words}`;
+						return `Not started: this run's id stands for several folders at the backend: ${words}`;
 					case "card":
 						return "Not started: the AI's card can't be used.";
 					case "beside":
@@ -195,7 +195,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 				if (kind === "moved") return "Not stopped: the run has another job by now.";
 				if (kind === "card") return "Not stopped: the AI's card can't be used.";
 				if (kind === "twoFolders")
-					return `Not stopped: this run's id stands for two folders at the backend: ${words}`;
+					return `Not stopped: this run's id stands for several folders at the backend: ${words}`;
 				if (kind === "unclear")
 					return "No answer from the backend. Whether the stop arrived is being looked up; it is not sent again.";
 				return words === "" ? "Not stopped: the backend can't be read." : `Not stopped: ${words}`;
@@ -299,7 +299,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 					case "otherFolder":
 						return "Das Backend führt unter dieser Laufkennung einen anderen Ordner.";
 					case "twoFolders":
-						return `Die Kennung dieses Laufs steht beim Backend für zwei Ordner: ${what}`;
+						return `Die Kennung dieses Laufs steht beim Backend für mehrere Ordner: ${what}`;
 					case "noConfig":
 						return "Die config.yaml des Laufs ist nicht als YAML lesbar.";
 					case "program":
@@ -335,7 +335,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 					case "moved":
 						return "Nicht gestartet: Lauf, Config oder Entwurf seit der Prüfung geändert. Es wurde neu geprüft.";
 					case "twoFolders":
-						return `Nicht gestartet: Die Kennung dieses Laufs steht beim Backend für zwei Ordner: ${words}`;
+						return `Nicht gestartet: Die Kennung dieses Laufs steht beim Backend für mehrere Ordner: ${words}`;
 					case "card":
 						return "Nicht gestartet: Die Karte der KI ist nicht verwendbar.";
 					case "beside":
@@ -406,7 +406,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 				if (kind === "moved") return "Nicht gestoppt: Der Lauf hat inzwischen einen anderen Job.";
 				if (kind === "card") return "Nicht gestoppt: Die Karte der KI ist nicht verwendbar.";
 				if (kind === "twoFolders")
-					return `Nicht gestoppt: Die Kennung dieses Laufs steht beim Backend für zwei Ordner: ${words}`;
+					return `Nicht gestoppt: Die Kennung dieses Laufs steht beim Backend für mehrere Ordner: ${words}`;
 				if (kind === "unclear")
 					return "Keine Antwort vom Backend. Ob der Stopp angekommen ist, wird geprüft; er wird nicht erneut gesendet.";
 				return words === "" ? "Nicht gestoppt: Das Backend ist nicht lesbar." : `Nicht gestoppt: ${words}`;

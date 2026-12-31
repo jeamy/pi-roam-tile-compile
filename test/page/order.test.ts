@@ -17,7 +17,8 @@ import {
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
 import { TableKind } from "../../contract.ts";
-import { FakeBackend, finishedRun } from "../fake-backend.ts";
+import { FakeBackend, finishedRun, scanResult } from "../fake-backend.ts";
+import { CONFIG } from "../fake-config.ts";
 import { installed } from "./installed.ts";
 
 const PLUGIN = installed();
@@ -141,6 +142,63 @@ describe("the table", { skip: BROWSER_SKIP }, () => {
 		);
 		assert.ok(all.every((box) => box.left >= stage.left && box.right <= stage.right && box.bottom <= stage.bottom));
 		await shot("tidy");
+	});
+
+	it("keeps the lights above the calibration with five filters, before and after tidying", async () => {
+		backend.config = CONFIG.replace("color_mode: OSC", "color_mode: MONO").replace(
+			"use_dark: false",
+			"use_flat: true",
+		);
+		const browser = await open({ viewport: { ...DESKTOP, width: 1900, height: 1000 }, language: "de-DE" });
+		await browser.click("[data-tile=lights] [data-edit-filters]");
+		for (const [at, name] of ["L", "R", "G", "B", "Ha"].entries()) {
+			await browser.click("[data-large=lights] [data-add-filter]");
+			const field = (n: number) =>
+				`document.querySelectorAll("[data-large=lights] [data-filter]")[${at}].querySelectorAll("input")[${n}]`;
+			await browser.wait(`document.querySelectorAll("[data-large=lights] [data-filter]").length === ${at + 1}`);
+			for (const [n, text] of [name, `${name}_*`].entries()) {
+				await browser.evaluate(`(() => { ${field(n)}.focus(); ${field(n)}.select(); })()`);
+				await browser.call("Input.insertText", { text });
+				await browser.evaluate(`${field(n)}.blur()`);
+			}
+			await shows(`[data-large=lights] [data-filter=${name}]`);
+		}
+		await browser.click("[data-tile-compile] [data-view=table]");
+		await shows("[data-tile=lights] [data-filter-line=Ha]");
+		await browser.wait(`${find("[data-filter-line=Ha]")}.textContent.includes("keine eigenen Flats")`);
+		const input = find("[data-tile=lights] [data-field=input]");
+		await browser.evaluate(`(() => { ${input}.focus(); ${input}.select(); })()`);
+		await browser.call("Input.insertText", { text: "/made-up/lights" });
+		await browser.evaluate(`${input}.blur()`);
+		await browser.wait(`${find("[data-scan]")}?.disabled === false`);
+		await browser.click("[data-scan]");
+		await browser.wait(`${find("[data-tile=lights] output")} !== null`);
+		const result = {
+			...scanResult("/made-up/lights"),
+			warnings: ["An invented warning", "Another one", "A third one"],
+		};
+		backend.jobs.set("job_1", { type: "scan", state: "ok", data: { result } });
+		await shows("[data-tile=lights] [data-scan-result]");
+		assert.ok(
+			await browser.evaluate(
+				`(() => { const e = ${find("[data-filter-line=Ha]")}.parentElement; return e.scrollHeight <= e.clientHeight + 1; })()`,
+			),
+			"five filters are in sight without scrolling",
+		);
+		const press = (words: string) =>
+			browser.evaluate(
+				`[...document.querySelectorAll('button')].find((one) => one.textContent === '${words}').click()`,
+			);
+		await press("Alles zeigen");
+		await still("[data-tile=editor]");
+		await still("[data-tile=calibration]");
+		await shot("five-filters");
+		assert.deepEqual(overlaps(await boxes()), []);
+		await press("Aufräumen");
+		await still("[data-tile=editor]");
+		await still("[data-tile=calibration]");
+		await shot("five-filters-tidy");
+		assert.deepEqual(overlaps(await boxes()), []);
 	});
 
 	it("keeps the bar in one line, and the open view's name in sight", async () => {

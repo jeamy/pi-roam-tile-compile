@@ -1,6 +1,7 @@
 // The lights: where they are, what a run will be called, and what a scan of them found.
 import { Button } from "@earendil-works/elanor-react";
 import { useState } from "react";
+import { isOwn, USE_FLAT } from "../config/flats.ts";
 import type { ScanResult } from "../contract.ts";
 import { type Doing, useDesk } from "../desk.tsx";
 import { dayTime, useWords, type Words } from "../words.ts";
@@ -12,12 +13,17 @@ import { Facts, Panel } from "./parts.tsx";
 
 const MODE = "data.color_mode";
 
-export function LightsTile() {
+export function LightsTile({ onOpen }: { readonly onOpen: () => void }) {
+	const t = useWords();
 	return (
 		<>
 			<Input />
-			<Filters />
-			<Found />
+			<FilterList onOpen={onOpen} />
+			{/* biome-ignore lint/a11y/useSemanticElements: a scrolling region, reached and scrolled by keys */}
+			{/* biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls by keys */}
+			<div aria-label={t("scan")} className={styles.found} role="region" tabIndex={0}>
+				<Found />
+			</div>
 			<ScanButton />
 		</>
 	);
@@ -122,6 +128,43 @@ function Input() {
 				</Labelled>
 			</div>
 		</>
+	);
+}
+
+/** The filters in short: with all their fields a few of them would run over the tile below. */
+function FilterList({ onOpen }: { readonly onOpen: () => void }) {
+	const t = useWords();
+	const { lights, doing, valueAt } = useDesk();
+	if (valueAt(MODE) !== '"MONO"') return null;
+	const { filters } = lights;
+	const asksFlats = valueAt(USE_FLAT) === "true" && filters.length > 1;
+	return (
+		<section aria-label={t("filters")} className={styles.filters}>
+			<header className={styles.filtersHead}>
+				<span>{t("filters")}</span>
+				<Button data-edit-filters="" density="compact" hierarchy="secondary" onClick={onOpen}>
+					{t(doing === undefined ? "filtersShow" : "filtersEdit")}
+				</Button>
+			</header>
+			{filters.length === 0 ? (
+				<p className={styles.quiet}>{t("filtersNone")}</p>
+			) : (
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls by keys
+				<ul aria-label={t("filters")} className={styles.filterList} tabIndex={0}>
+					{filters.map(({ id, name, folder, pattern, flat }) => (
+						<li data-filter-line={name} key={id}>
+							<b>{name || "–"}</b>
+							<code>{[folder, pattern].filter(Boolean).join(": ") || t("filterInput")}</code>
+							{asksFlats && (
+								<span className={isOwn(flat) ? styles.quiet : styles.warning}>
+									{t(isOwn(flat) ? "filterFlatOwn" : "filterFlatNone")}
+								</span>
+							)}
+						</li>
+					))}
+				</ul>
+			)}
+		</section>
 	);
 }
 
@@ -248,16 +291,6 @@ function Found() {
 	return (
 		<div data-scan-result="">
 			{found === null && <p className={styles.warning}>{t("scanOther")}</p>}
-			<Facts rows={factsOf(t, result)} />
-			{result.folders.length > 1 && (
-				<ul className={styles.plain}>
-					{result.folders.map(({ folder, frames }) => (
-						<li key={folder}>
-							<code>{folder}</code>: {t("framesCount", t("number", frames, 0))}
-						</li>
-					))}
-				</ul>
-			)}
 			{result.errors.map((error) => (
 				<p className={styles.error} key={error} lang="en">
 					{error}
@@ -268,6 +301,16 @@ function Found() {
 					{warning}
 				</p>
 			))}
+			<Facts rows={factsOf(t, result)} />
+			{result.folders.length > 1 && (
+				<ul className={styles.plain}>
+					{result.folders.map(({ folder, frames }) => (
+						<li key={folder}>
+							<code>{folder}</code>: {t("framesCount", t("number", frames, 0))}
+						</li>
+					))}
+				</ul>
+			)}
 			<p className={styles.quiet}>
 				{dayTime(result.at)}, {headersWords(t, result)}
 			</p>

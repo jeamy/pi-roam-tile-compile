@@ -1,4 +1,5 @@
 // The texts of the protocol and of how a run ended, a catalog of their own.
+import type { Known } from "./known-messages.ts";
 import { tileCompilePlugin } from "./plugin.ts";
 
 /** The signals an exit code above 128 stands for, where that is certain. */
@@ -78,6 +79,24 @@ const silent: Readonly<Record<"en" | "de", Readonly<Record<string, string>>>> = 
 export const protocolMessages = tileCompilePlugin.messages(
 	{
 		en: {
+			known: (known: Known): string => {
+				if (known.code === "flatFilters") {
+					const way = known.several
+						? "Lights of several filters need a run each, with flats of the same filter."
+						: "Give this filter its own flats: at the filter in the lights, or as folder, master file or pattern in the calibration.";
+					return `Lights and flats differ in their filter. Lights: ${known.lights}. Flats: ${known.flats}. The run ended before it calibrated anything. ${way} If they do belong together, correct FILTER in the headers.`;
+				}
+				return known.code === "flatUnchecked"
+					? `Nobody could compare the filters of lights and flats: the ${known.where} have no FILTER in their headers. The run uses these flats all the same. Check that they fit.`
+					: `The filters of lights and flats were compared, but not for every file: ${known.file} has no FILTER in its header.`;
+			},
+			knownBrief: (known: Known): string =>
+				known.code === "flatFilters"
+					? `lights and flats differ in their filter: lights ${known.lights}, flats ${known.flats}`
+					: known.code === "flatUnchecked"
+						? `filters of lights and flats not compared: no FILTER in the ${known.where}`
+						: `no FILTER in ${known.file}`,
+			factOriginal: "As the runner wrote it",
 			errorsCount: (n: number) => (n === 1 ? "1 error" : `${n} errors`),
 			warningsCount: (n: number) => (n === 1 ? "1 warning" : `${n} warnings`),
 			kindsCount: (n: number) => (n === 1 ? "1 kind" : `${n} kinds`),
@@ -153,6 +172,25 @@ export const protocolMessages = tileCompilePlugin.messages(
 			stderrHead: "stderr, first part only: the backend keeps no more",
 		},
 		de: {
+			known: (known: Known): string => {
+				if (known.code === "flatFilters") {
+					const way = known.several
+						? "Lights mehrerer Filter brauchen je einen eigenen Lauf mit Flats desselben Filters."
+						: "Diesem Filter eigene Flats geben: beim Filter in den Lights oder als Ordner, Master-Datei oder Muster in der Kalibrierung.";
+					return `Lights und Flats haben nicht denselben Filter. Lights: ${known.lights}. Flats: ${known.flats}. Der Lauf endete, bevor er etwas kalibriert hat. ${way} Gehören sie doch zusammen, FILTER in den Headern berichtigen.`;
+				}
+				const where = known.code === "flatUnchecked" && known.where === "lights" ? "Lights" : "Flats";
+				return known.code === "flatUnchecked"
+					? `Die Filter von Lights und Flats ließen sich nicht vergleichen: In den Headern der ${where} fehlt FILTER. Der Lauf verwendet diese Flats trotzdem. Prüfen, ob sie passen.`
+					: `Die Filter von Lights und Flats wurden verglichen, aber nicht für jede Datei: Im Header von ${known.file} fehlt FILTER.`;
+			},
+			knownBrief: (known: Known): string =>
+				known.code === "flatFilters"
+					? `Lights und Flats mit verschiedenen Filtern: Lights ${known.lights}, Flats ${known.flats}`
+					: known.code === "flatUnchecked"
+						? `Filter von Lights und Flats nicht verglichen: FILTER fehlt in den ${known.where === "lights" ? "Lights" : "Flats"}`
+						: `FILTER fehlt in ${known.file}`,
+			factOriginal: "Wortlaut des Runners",
 			errorsCount: (n: number) => `${n} Fehler`,
 			warningsCount: (n: number) => (n === 1 ? "1 Warnung" : `${n} Warnungen`),
 			kindsCount: (n: number) => (n === 1 ? "1 Art" : `${n} Arten`),

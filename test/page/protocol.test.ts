@@ -158,6 +158,43 @@ describe("the log on a desktop", { skip: BROWSER_SKIP }, () => {
 		assert.deepEqual([browser.errors, page!.server.errors], [[], []]);
 	});
 
+	it("tells in its own words that the flats are of another filter, and what to do, beside the runner's", async () => {
+		const said =
+			"FLAT_FILTER_MISMATCH: lights have FILTER HA (l.fit), flats have FILTER R (f.fit); give each its own";
+		const run = finishedRun("night-1");
+		run.status = "failed";
+		run.events = [
+			{ type: "run_start", ts: "2030-01-05T20:00:00Z" },
+			{ type: "phase_start", phase_name: "SCAN_INPUT", ts: "2030-01-05T20:00:01Z" },
+			{
+				type: "warning",
+				ts: "2030-01-05T20:00:02Z",
+				message: "Calibration flat filter not checked: no FILTER header in the lights",
+			},
+			{ type: "phase_end", phase_name: "SCAN_INPUT", ts: "2030-01-05T20:00:03Z", status: "error", error: said },
+			{
+				...{ type: "run_end", ts: "2030-01-05T20:00:03Z", success: false, status: "error" },
+				message: `Error during SCAN_INPUT: ${said}`,
+			},
+		];
+		backend.runs.push(run);
+		const browser = await open(DESKTOP, "de-DE");
+		for (const place of ["[data-tile=monitor]", "[data-tile=protocol]"]) {
+			await says(place, "Lights HA (l.fit), Flats R (f.fit)");
+		}
+		await shot("flat-filter");
+		await browser.click("[data-view=protocol]");
+		await says("[data-ending-facts]", "beim Filter in den Lights");
+		await says("[data-ending-facts]", "FLAT_FILTER_MISMATCH");
+		await browser.click("[data-part=errors]");
+		await says("[data-case] [data-known]", "Lights: HA (l.fit). Flats: R (f.fit).");
+		await shot("flat-filter-errors");
+		await browser.click("[data-part=warnings]");
+		await says("[data-case] [data-known]", "In den Headern der Lights fehlt FILTER.");
+		await shot("flat-filter-warning");
+		assert.deepEqual([browser.errors, page!.server.errors], [[], []]);
+	});
+
 	it("says so without an exit code once the backend forgot the job, and never that the run goes on", async () => {
 		backend.runs.push(Object.assign(stoppedRun("night-1"), { status: "aborted" }));
 		backend.jobs.clear();

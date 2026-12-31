@@ -266,7 +266,7 @@ describe("a queue, a report, a deletion and a folder", { skip: BROWSER_SKIP }, (
 		backend.folders["/made-up/flats"] = [...fits(5, "Ha_flat"), ...fits(5, "OIII_flat")];
 		const browser = await open();
 		await fill("input", LIGHTS);
-		const row = (at: number) => `document.querySelectorAll("[data-tile=lights] [data-filter]")[${at}]`;
+		const row = (at: number) => `document.querySelectorAll("[data-large=lights] [data-filter]")[${at}]`;
 		const into = async (at: number, n: number, text: string) => {
 			const field = `${row(at)}.querySelectorAll("input")[${n}]`;
 			await browser.wait(`${field} !== undefined`);
@@ -274,19 +274,22 @@ describe("a queue, a report, a deletion and a folder", { skip: BROWSER_SKIP }, (
 			await browser.call("Input.insertText", { text });
 			await press("Enter");
 		};
+		await browser.click("[data-tile=lights] [data-edit-filters]");
 		for (const [at, name] of ["Ha", "OIII"].entries()) {
-			await browser.click("[data-tile=lights] [data-add-filter]");
+			await browser.click("[data-large=lights] [data-add-filter]");
 			await browser.wait(`${row(at)} !== undefined`);
 			await into(at, 0, name);
 			await into(at, 1, `${name}_*`);
-			await shows(`[data-tile=lights] [data-filter=${name}]`);
+			await shows(`[data-large=lights] [data-filter=${name}]`);
 		}
+		await browser.click("[data-tile-compile] [data-view=table]");
+		await says("[data-tile=lights] [data-filter-line=OIII]", "no own flats");
 		await says("[data-tile=calibration] [data-flats-own='0']", "Filters with flats of their own: 0 of 2.");
 		await browser.click("[data-tile=monitor] [data-new-run]");
 		await says("[data-start=blocked] [data-start-obstacle=flatMissing]", "have none of their own: Ha, OIII");
 		await shot("flats-missing");
-		await browser.click("[data-tile-compile] [data-view=table]");
-		await shows("[data-tile=lights] [data-filter=OIII]");
+		await browser.click("[data-tile-compile] [data-view=lights]");
+		await shows("[data-large=lights] [data-filter=OIII]");
 		for (const [at, name] of ["Ha", "OIII"].entries()) {
 			await browser.evaluate(`(() => {
 				const select = ${row(at)}.querySelector("[data-filter-flat] select");
@@ -296,10 +299,12 @@ describe("a queue, a report, a deletion and a folder", { skip: BROWSER_SKIP }, (
 			await browser.wait(`${row(at)}.querySelector("[data-filter-flat=folder]") !== null`);
 			await into(at, 3, "/made-up/flats");
 			await into(at, 4, `${name}_flat_*`);
-			await shows(`[data-tile=calibration] [data-flats-own='${at + 1}']`);
 		}
 		await browser.evaluate(`${row(0)}.scrollIntoView({ block: "center" })`);
 		await shot("flats-lights");
+		await browser.click("[data-tile-compile] [data-view=table]");
+		await shows("[data-tile=calibration] [data-flats-own='2']");
+		await says("[data-tile=lights] [data-filter-line=OIII]", "OIII_*own flats");
 		await browser.click("[data-tile=monitor] [data-new-run]");
 		await shows("[data-start=ready]");
 		await says("[data-start-item=OIII]", "/made-up/flats: OIII_flat_*");
@@ -326,18 +331,20 @@ describe("a queue, a report, a deletion and a folder", { skip: BROWSER_SKIP }, (
 		backend.folders[LIGHTS] = [...fits(35, "Ha"), ...fits(35, "OIII"), ...fits(35, "SII")];
 		const browser = await open();
 		await fill("input", LIGHTS);
+		await browser.click("[data-tile=lights] [data-edit-filters]");
 		for (const [at, name] of ["Ha", "OIII", "SII"].entries()) {
-			await browser.click("[data-tile=lights] [data-add-filter]");
-			await browser.wait(`document.querySelectorAll("[data-tile=lights] [data-filter]").length === ${at + 1}`);
+			await browser.click("[data-large=lights] [data-add-filter]");
+			await browser.wait(`document.querySelectorAll("[data-large=lights] [data-filter]").length === ${at + 1}`);
 			const field = (n: number) =>
-				`document.querySelectorAll("[data-tile=lights] [data-filter]")[${at}].querySelectorAll("input")[${n}]`;
+				`document.querySelectorAll("[data-large=lights] [data-filter]")[${at}].querySelectorAll("input")[${n}]`;
 			for (const [n, text] of [name, `${name}_*`].entries()) {
 				await browser.evaluate(`(() => { ${field(n)}.focus(); ${field(n)}.select(); })()`);
 				await browser.call("Input.insertText", { text });
 				await press("Enter");
 			}
-			await shows(`[data-tile=lights] [data-filter=${name}]`);
+			await shows(`[data-large=lights] [data-filter=${name}]`);
 		}
+		await browser.click("[data-tile-compile] [data-view=table]");
 		await browser.click("[data-tile=monitor] [data-new-run]");
 		// A backend whose runner doesn't take a queue's ids: each filter alone, once it has a folder of its own.
 		await says("[data-start=blocked] [data-start-obstacle=queueIds]", "FORWARD_RUN_INVALID_ID");

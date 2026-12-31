@@ -529,6 +529,52 @@
 	grid-column: 1 / -1;
 }
 
+.filtersHead {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+/* What a scan found names each folder and each warning. */
+.found {
+	max-block-size: 240px;
+	overflow-y: auto;
+}
+
+.found p {
+	margin: 4px 0;
+}
+
+.filters + .found {
+	max-block-size: 115px;
+}
+
+/* A few lines of them: the rest is scrolled to, so that the tile ends above the one below it. */
+.filterList {
+	max-block-size: 122px;
+	margin: 6px 0 0;
+	padding: 0;
+	overflow-y: auto;
+	list-style: none;
+}
+
+.filterList li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 8px;
+	padding-block: 2px;
+}
+
+.filterList code {
+	flex: 1 1 0;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font: var(--semantic-typography-code-secondary);
+}
+
 .filterFlat {
 	min-inline-size: 0;
 	margin-block-start: 6px;

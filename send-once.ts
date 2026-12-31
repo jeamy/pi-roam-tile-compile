@@ -202,6 +202,7 @@ export const foldersOf = (error: unknown): string =>
 export const NOTHING_DELETED: readonly string[] = [
 	"RUN_ACTIVE",
 	"MOUNT_INSIDE_RUN",
+	"RUN_DIR_IS_LINK",
 	"RAW_SOURCE_INSIDE_RUN",
 	"LEARNING_SNAPSHOT_INCOMPLETE",
 	"LEARNING_SNAPSHOT_FAILED",

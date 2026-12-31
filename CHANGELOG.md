@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.2] - 2026-12-31
+
+- When a run ends because lights and flats have different filters, the log and the run monitor name both filters and what to
+  do. The warnings about a missing FILTER header are told the same way. The runner's own words stand below.
+- The tile of the lights lists the filters in short, each with whether it has flats of its own; they are edited in the large
+  view. The list and a scan's result scroll within the tile, which no longer reaches over the calibration.
+- A scan's errors and warnings stand above its other results.
+- A run whose folder is a link is said to be not deleted, with where the link leads.
+- A start is said to be not carried out where a run or folder of its name exists, or where it names several input folders.
+
 ## [0.6.1] - 2026-12-31
 
 - Each filter can have flats of its own: a folder, a master file or a pattern. With flats on and several filters a queue

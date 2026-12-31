@@ -721,7 +721,8 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 	}, NOTHING_DELETED);
 	const mounts = listOf(said?.details?.mount_points).map((one) => textOf(one, 1024));
 	const folders = sent.kind === "refused" && sent.busy === "twoFolders" ? sent.words : "";
-	const words = mounts.filter(Boolean).join(", ") || folders || said?.words || said?.code || "";
+	const target = said?.code === "RUN_DIR_IS_LINK" ? textOf(said.details?.target, 4096) : "";
+	const words = mounts.filter(Boolean).join(", ") || folders || target || said?.words || said?.code || "";
 	const more = { words, issues: [], token: "", isAnswered: sent.kind === "done" || (said?.code ?? "") !== "" };
 	if (sent.kind === "done") return { ...more, kind: "deleted" };
 	if (sent.kind === "unclear") return { ...more, kind: "unclear" };
@@ -738,7 +739,7 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 /** What the backend says of a queue before it writes anything, as the plan says it; whatever status it comes with. */
 function againstOf(error: unknown): StartObstacle | undefined {
 	const answer = error instanceof BackendFailure ? error.answer : undefined;
-	const { filters, filter, pattern, input_dir, run_id, run_dir } = answer?.details ?? {};
+	const { filters, filter, pattern, input_dir, input_dirs, run_id, run_dir } = answer?.details ?? {};
 	const text = (value: unknown) => textOf(value, 4096);
 	switch (answer?.code) {
 		case "FLAT_PER_FILTER_REQUIRED":
@@ -753,6 +754,10 @@ function againstOf(error: unknown): StartObstacle | undefined {
 			return { code: "noInput", what: "" };
 		case "QUEUE_TARGET_EXISTS":
 			return { code: "targetExists", what: text(run_dir) };
+		case "RUN_TARGET_EXISTS":
+			return { code: "runExists", what: text(run_dir) };
+		case "MULTIPLE_INPUT_DIRS":
+			return { code: "severalInputs", what: listOf(input_dirs).map(text).filter(Boolean).join(", ") };
 		default:
 			return undefined;
 	}
@@ -761,6 +766,7 @@ function againstOf(error: unknown): StartObstacle | undefined {
 const WHY_NOT: Readonly<Partial<Record<string, Deleted["kind"]>>> = {
 	RUN_ACTIVE: "active",
 	MOUNT_INSIDE_RUN: "mounted",
+	RUN_DIR_IS_LINK: "linked",
 	RAW_SOURCE_INSIDE_RUN: "rawInside",
 	LEARNING_SNAPSHOT_INCOMPLETE: "incomplete",
 	LEARNING_SNAPSHOT_FAILED: "snapshot",

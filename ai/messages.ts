@@ -90,7 +90,7 @@ const codes: Readonly<Record<"en" | "de", Texts>> = {
 		MOVED: "Einstellungen oder Backend haben sich geändert. Neu lesen.",
 		RUN_NOT_LISTED: "Das Backend führt den Lauf nicht mehr auf.",
 		RUN_ID_AMBIGUOUS:
-			"Beim Backend haben zwei Ordner einen Lauf mit dieser Kennung, und die KI kennt einen Lauf nur daran. Es wurde nichts ausgeführt.",
+			"Beim Backend haben mehrere Ordner einen Lauf mit dieser Kennung, und die KI kennt einen Lauf nur daran. Es wurde nichts ausgeführt.",
 		RUN_AMBIGUOUS:
 			"Das Backend nennt Läufe nur mit ihrer Kennung, und diese ist nicht eindeutig. Der Lauf kann nur als Text in die Frage.",
 		TOO_LONG: "Die Frage ist leer oder zu lang.",

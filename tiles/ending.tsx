@@ -1,5 +1,6 @@
 // How a run ended that has no result, in one line for the tiles and the list, and in full for the log.
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import { knownIn } from "../known-messages.ts";
 import type { Ending } from "../protocol.ts";
 import { protocolMessages } from "../protocol-messages.ts";
 import { clock, dayTime, useWords, type Words } from "../words.ts";
@@ -14,7 +15,10 @@ const kindOf = (p: ProtocolWords, { kind, resumed }: Ending): string =>
 
 /** Why, in the source's own words and with the source. `""` when nothing says so. */
 function reasonOf(p: ProtocolWords, { reason, source, kind, stopAt }: Ending): string {
-	if (reason !== "") return `${reason} (${p("source", source)})`;
+	if (reason !== "") {
+		const known = knownIn(reason);
+		return `${known === undefined ? reason : p("knownBrief", known)} (${p("source", source)})`;
+	}
 	if (kind !== "stopped") return "";
 	if (stopAt !== "") return p("stopRequest");
 	return p(source === "job" ? "jobCancelled" : "statusCancelled");
@@ -90,13 +94,15 @@ export function EndingFacts({ ending }: { readonly ending: Ending }) {
 	const { at, atLast, phase, between, progress, reason, source, stopAt, exitCode, stderr, stderrPart, last, silent } =
 		ending;
 	const known = reasonOf(p, ending) !== "";
+	const said = knownIn(reason);
 	const noCode = noCodeOf(p, ending);
 	const rows: (readonly [string, string])[] = [
 		[p("factKind"), kindOf(p, ending)],
 		[p(atLast ? "factLastEntry" : "factTime"), fullTime(at)],
 		[p("factPhase"), phase === "" ? "–" : between ? p("afterPhase", phase) : phase],
 		...(progress === null || between ? [] : [[p("factProgress"), t("percent", progress)] as const]),
-		[p("factReason"), reason || reasonOf(p, ending) || p("noReason")],
+		[p("factReason"), said === undefined ? reason || reasonOf(p, ending) || p("noReason") : p("known", said)],
+		...(said === undefined ? [] : [[p("factOriginal"), reason] as const]),
 		...(known ? [[p("factSource"), p("source", source)] as const] : []),
 		...(stopAt === "" ? [] : [[p("factStop"), fullTime(stopAt)] as const]),
 		...(exitCode !== null

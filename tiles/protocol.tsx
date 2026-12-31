@@ -6,6 +6,7 @@ import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useSt
 import { SELECTION_CHARS } from "../ai/model.ts";
 import { AskAi } from "../ai/tile.tsx";
 import type { Monitor, RunRef } from "../contract.ts";
+import { knownIn } from "../known-messages.ts";
 import type { Case, Group, Protocol, Step } from "../protocol.ts";
 import type { Reading } from "../table-view.tsx";
 import { clock, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
@@ -201,6 +202,12 @@ function List({
 
 type Looking = { readonly looked: string; readonly run: RunRef; readonly read: Reading | undefined };
 
+/** What a message of the runner means, `""` for one the table has no words for. */
+function inWords(p: ProtocolWords, text: string): string {
+	const known = knownIn(text);
+	return known === undefined ? "" : p("known", known);
+}
+
 const has = (looked: string, ...texts: readonly string[]) => texts.some((text) => text.toLowerCase().includes(looked));
 
 function Groups(props: Looking & { readonly groups: readonly Group[]; readonly live: boolean; readonly none: string }) {
@@ -209,10 +216,12 @@ function Groups(props: Looking & { readonly groups: readonly Group[]; readonly l
 	const found = useMemo(
 		() =>
 			groups.flatMap((group) => {
-				const cases = group.cases.filter(({ at, phase, text }) => has(looked, text, phase, clock(at)));
+				const cases = group.cases.filter(({ at, phase, text }) =>
+					has(looked, text, inWords(p, text), phase, clock(at)),
+				);
 				return cases.length === 0 ? [] : [{ group, cases }];
 			}),
-		[groups, looked],
+		[groups, looked, p],
 	);
 	if (groups.length === 0) return <p className={styles.quiet}>{none}</p>;
 	return (
@@ -227,7 +236,7 @@ function Groups(props: Looking & { readonly groups: readonly Group[]; readonly l
 							<details open={looked !== "" ? true : undefined}>
 								<summary>
 									<b>{looked === "" ? p("times", count) : p("timesOf", cases.length, count)}</b>
-									<span>{title}</span>
+									<span>{inWords(p, title) || title}</span>
 									<span className={styles.quiet}>
 										{p("span", clock(cases[0]!.at), clock(cases.at(-1)!.at))}
 									</span>
@@ -252,12 +261,18 @@ function Groups(props: Looking & { readonly groups: readonly Group[]; readonly l
 function CaseRow(props: { readonly one: Case; readonly live: boolean } & Omit<Looking, "looked">) {
 	const { one, live, run, read } = props;
 	const { at, phase, text, raw } = one;
+	const words = inWords(useProtocolWords(), text);
 	return (
 		<li className={styles.entry} data-case="">
 			<time dateTime={at}>{clock(at)}</time>
 			<div>
 				{phase !== "" && !text.startsWith(phase) && <code>{phase}</code>}{" "}
-				<span className={styles.text}>{text}</span>
+				{words !== "" && (
+					<span className={styles.text} data-known="">
+						{words}
+					</span>
+				)}
+				<span className={words === "" ? styles.text : styles.detail}>{text}</span>
 			</div>
 			<AskEntry live={live} one={one} run={run} />
 			<RawEvent event={raw} read={read} run={run} />
@@ -314,7 +329,7 @@ function Steps({
 									<span className={styles.detail}>{substep}</span>
 								)}
 								{kind !== "other" && kind !== "exit" && text !== "" && (
-									<span className={styles.detail}>{text}</span>
+									<span className={styles.detail}>{briefly(p, text)}</span>
 								)}
 							</div>
 							{raw !== "" && <RawEvent event={raw} read={read} run={run} />}
@@ -324,6 +339,12 @@ function Steps({
 			</ol>
 		</List>
 	);
+}
+
+/** For a step, whose message stands in full among the errors. */
+function briefly(p: ProtocolWords, text: string): string {
+	const known = knownIn(text);
+	return known === undefined ? text : p("knownBrief", known);
 }
 
 function stepName(p: ProtocolWords, { kind, phase, text }: Step): string {

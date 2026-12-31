@@ -162,7 +162,8 @@ file, or a pattern for a folder that holds those of several. They are set at the
 start names the filters without any, looks whether the files are there, and has the backend check the config of each run,
 not the shared one alone. A filter computed alone gets its flats in its config. This needs a tile_compile that has
 `calibration.flat_pattern` (since 36766c37). An older one divides every filter by the same flats, and the table says so; it
-sends it no flats per filter.
+sends it no flats per filter. When the runner ends a run because the FILTER headers of lights and flats differ, or can't
+compare them, the log says so with both filters and what to do, and with the runner's own words below.
 
 ## Reports, deleting, folders
 
@@ -180,6 +181,8 @@ sends it no flats per filter.
     that are still there. A drive that is away isn't a deletion.
   - **A drive or share mounted inside the run's folder would be emptied too.** The table can't see that it is one. A backend
     since tile_compile 854a632f refuses then, and the table names where it is mounted; an older one doesn't.
+  - A run whose own folder is a link isn't deleted by a backend since tile_compile 1a02cab2, and the table names where the
+    link leads.
   - Links in the folder are deleted, what they lead to stays. Those that lead out of the allowed folders aren't shown, as
     the backend leaves them out. **It can't be undone.**
 - **Allow a folder** (folder dialog): the backend may read it and all below it from then on, for everyone who uses the

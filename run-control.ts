@@ -25,7 +25,7 @@ export const Obstacle = obj({
 		/** The backend doesn't resume from these phases: one from before may take a check for the real thing. */
 		"backend",
 		"otherFolder",
-		/** The backend has two folders for the run's id: `what` names them. */
+		/** The backend has several folders for the run's id: `what` names them. */
 		"twoFolders",
 		/** The resume would run another program than the saved config names, which no owner let through: `what`. */
 		"program",
@@ -152,7 +152,7 @@ export const NO_CONTROL: RunControl = { resume: null, stop: null };
 export const Started = obj({
 	kind: oneOf(
 		...(["started", "blocked", "moved", "beside", "active", "stopping", "deleting", "refused", "unclear"] as const),
-		/** The backend has two folders for the run's id: `words` names them. */
+		/** The backend has several folders for the run's id: `words` names them. */
 		"twoFolders",
 		"card",
 	),

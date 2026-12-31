@@ -243,7 +243,7 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 			title: t("lights"),
 			status: desk.found === null ? "" : t("framesCount", t("number", desk.found.frames, 0)),
 			glance: [lights.object, lights.input].filter(Boolean).join(", ") || t("noInput"),
-			body: <LightsTile />,
+			body: <LightsTile onOpen={() => go("lights")} />,
 		},
 		calibration: {
 			title: t("calibration"),

@@ -874,6 +874,8 @@ describe("a queue", () => {
 			["QUEUE_PATTERN_NO_MATCH", { filter: "Ha", pattern: "x_*", input_dir: "/a" }, "noFiles", "/a: x_*"],
 			["QUEUE_DUPLICATE_ID", { run_id: "N/Ha" }, "sameId", "N/Ha"],
 			["QUEUE_TARGET_EXISTS", { run_id: "N", run_dir: "/runs/N" }, "targetExists", "/runs/N"],
+			["RUN_TARGET_EXISTS", { run_id: "N", run_dir: "/runs/N" }, "runExists", "/runs/N"],
+			["MULTIPLE_INPUT_DIRS", { input_dirs: ["/a", "/b"] }, "severalInputs", "/a, /b"],
 		] as const;
 		await atTable(async (table, ctx) => {
 			await mono(table, ctx);
@@ -1139,6 +1141,17 @@ describe("a deletion", () => {
 			assert.equal(table.launches!.value.deletion?.state, "refused");
 			assert.equal(deletes()[0]?.body.run_dir, run.dir, "asked by its folder");
 		}, "owner");
+	});
+
+	it("isn't in doubt where the run's folder is a link, and names what it leads to", async () => {
+		const details = { run_dir: run.dir, target: "/made-up/disk/night-1" };
+		backend.onDelete = { code: "RUN_DIR_IS_LINK", message: "invented words", details };
+		await atTable(async (table, ctx) => {
+			const went = await remove(table, ctx);
+			assert.deepEqual([went.kind, went.words], ["linked", details.target]);
+			assert.equal(table.launches!.value.deletion?.state, "refused");
+		}, "owner");
+		assert.equal(backend.runs.length, 1);
 	});
 
 	it("isn't in doubt where a drive is mounted in the run's folder, and names it", async () => {

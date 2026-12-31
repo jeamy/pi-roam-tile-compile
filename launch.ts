@@ -58,6 +58,10 @@ export const StartObstacle = obj({
 		"flatRefused",
 		/** Where the runs would go is somebody's folder already: `what`. */
 		"targetExists",
+		/** The same for a single run: a run or folder has its name. */
+		"runExists",
+		/** One run reads one folder: `what` names those that were sent. */
+		"severalInputs",
 		/** A filter alone is computed without its pattern, and that would take in other files. */
 		"patternAlone",
 	),
@@ -287,7 +291,9 @@ export const Deleted = obj({
 		"mounted",
 		/** One was mounted there while it was deleted: that is untouched, other files are gone. `words` names where. */
 		"mountedLate",
-		/** The backend has two folders for the run's id: `words` names them. */
+		/** The run's folder is a link, which stays as what it leads to does: `words` names that. */
+		"linked",
+		/** The backend has several folders for the run's id: `words` names them. */
 		"twoFolders",
 		/** The backend could not archive all it keeps of a run: `issues`. */
 		"incomplete",
