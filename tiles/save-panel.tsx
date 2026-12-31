@@ -2,11 +2,15 @@
 // meanwhile, both versions are shown and nothing is saved until a person said how to go on.
 import { Button } from "@earendil-works/elanor-react";
 import { useState } from "react";
+import { useAiWords } from "../ai/state.tsx";
+import { AskAi } from "../ai/tile.tsx";
 import type { ConfigChange, Review, Saved } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import { useWords } from "../words.ts";
 import styles from "./desk.module.css";
 import { shownValue, useLabel } from "./param.tsx";
+import { Programs } from "./programs.tsx";
+import { ApplyToRun } from "./run-control.tsx";
 
 export function SavePanel() {
 	const t = useWords();
@@ -54,6 +58,17 @@ export function SavePanel() {
 				</p>
 			))}
 			{current !== undefined && <Look review={current} />}
+			{current !== undefined && doing !== undefined && (
+				<Programs
+					confirm={async ({ key, value }) => {
+						const outcome = await doing.confirmProgram(key, value);
+						if (!outcome.ok) return outcome.error;
+						await look();
+						return "";
+					}}
+					list={current.programs}
+				/>
+			)}
 			{doing === undefined ? null : !machine ? (
 				<p className={styles.quiet} data-save-who="">
 					{t("saveWho")}
@@ -74,6 +89,7 @@ export function SavePanel() {
 					>
 						{t(current === undefined ? "review" : "reviewAgain")}
 					</Button>
+					{changes > 0 && <ApplyToRun />}
 				</div>
 			)}
 			{doing !== undefined && changes > 0 && (
@@ -81,9 +97,20 @@ export function SavePanel() {
 					{t("undoAll")}
 				</Button>
 			)}
+			{changes > 0 && <AskDraft />}
 			<p className={styles.quiet}>{t("saveMeans")}</p>
 		</section>
 	);
+}
+
+function AskDraft() {
+	const t = useWords();
+	const a = useAiWords();
+	const { draft, savedOf } = useDesk();
+	const list = Object.entries(draft.edits).map(
+		([path, { json }]) => `${path}: ${shownValue(t, savedOf(path))} → ${shownValue(t, json)}`,
+	);
+	return <AskAi label={a("askDraft")} subject={null} text={a("textDraft", list.join("\n"))} title={a("draft")} />;
 }
 
 const SAVED = {
@@ -93,6 +120,7 @@ const SAVED = {
 	foreign: "foreign",
 	moved: "savedMoved",
 	unwritable: "reviewUnwritable",
+	unconfirmed: "reviewProgram",
 	notSaved: "savedNot",
 	unclear: "savedUnclear",
 } as const;
@@ -102,6 +130,7 @@ const LOOKED = {
 	invalid: "reviewInvalid",
 	foreign: "foreign",
 	unwritable: "reviewUnwritable",
+	unconfirmed: "reviewProgram",
 	failed: "reviewFailed",
 } as const;
 

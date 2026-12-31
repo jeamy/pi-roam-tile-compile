@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { configChanges } from "../backend/config-changes.ts";
 import { seriesOf } from "../backend/measures.ts";
+import type { TileName } from "../contract.ts";
 import { partOf, secondsOf } from "../durations.ts";
-import { type Box, fit, wire, zoomed } from "../grid/geometry.ts";
+import { type Box, fit, opening, START_LAYOUT, TILE_NAMES, TILE_WIDTH, wire, zoomed } from "../grid/geometry.ts";
 import { messages } from "../messages.ts";
 import { TableRoute } from "../table-route.ts";
 
@@ -21,6 +22,24 @@ describe("the canvas", () => {
 		assert.equal(fit([box(0, 0)], { width: 4000, height: 4000 }).zoom, 1);
 	});
 
+	it("opens at a size its text can be read in, on the parameters and the run", () => {
+		const boxes = Object.fromEntries(
+			TILE_NAMES.map((name) => [name, { ...START_LAYOUT[name], width: TILE_WIDTH[name], height: 600 }]),
+		) as unknown as Record<TileName, Box>;
+		const small = opening(boxes, { width: 944, height: 680 });
+		assert.equal(small.zoom, 0.7);
+		for (const { x, y, width } of [boxes.parameters, boxes.monitor]) {
+			assert.ok(x * small.zoom + small.x >= 0 && (x + width) * small.zoom + small.x <= 944);
+			assert.ok(y * small.zoom + small.y >= 0 && y * small.zoom + small.y < 340);
+		}
+		const large = { width: 2600, height: 1400 };
+		assert.deepEqual(opening(boxes, large), fit(Object.values(boxes), large));
+		// Moved far apart, the run is what is seen.
+		const apart = { ...boxes, parameters: { ...boxes.parameters, x: -9000 } };
+		const { x } = opening(apart, { width: 944, height: 680 });
+		assert.ok(boxes.monitor.x * 0.7 + x >= 0 && (boxes.monitor.x + 390) * 0.7 + x <= 944);
+	});
+
 	it("zooms around the point given, within its bounds", () => {
 		const camera = { x: 40, y: -20, zoom: 0.5 };
 		const next = zoomed(camera, 1, 300, 200);
@@ -35,6 +54,22 @@ describe("the canvas", () => {
 			{ x: 200, y: 300 },
 			{ x: 220, y: 500 },
 		]);
+	});
+
+	it("keeps the wire up a column beside the one down it", () => {
+		assert.deepEqual(wire(box(20, 500), box(0, 0)).ends, [
+			{ x: 320, y: 500 },
+			{ x: 300, y: 300 },
+		]);
+	});
+
+	it("joins a tile with one on its left from side to side, not around both", () => {
+		const { ends, path } = wire(box(800, 0), box(0, 100));
+		assert.deepEqual(ends, [
+			{ x: 800, y: 54 },
+			{ x: 400, y: 154 },
+		]);
+		assert.equal(path, "M800 54C600 54 600 154 400 154");
 	});
 });
 

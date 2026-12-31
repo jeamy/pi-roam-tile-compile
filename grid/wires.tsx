@@ -13,7 +13,7 @@ export type Link = {
 	readonly from: TileName;
 	readonly to: TileName;
 	/** What it carries: its colour. */
-	readonly carries: "frames" | "config" | "run";
+	readonly carries: "frames" | "config" | "run" | "image";
 	/** The names of its two tiles, `A → B`. */
 	readonly title: string;
 	readonly label: string;

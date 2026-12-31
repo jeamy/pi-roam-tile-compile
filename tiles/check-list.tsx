@@ -1,6 +1,8 @@
 // The checks as people read them: what was measured, the limit it is held against, where both are from.
 import { Button } from "@earendil-works/elanor-react";
 import type { ReactNode } from "react";
+import { useAiWords } from "../ai/state.tsx";
+import { AskAi } from "../ai/tile.tsx";
 import {
 	atCeiling,
 	brokenOffPhases,
@@ -72,6 +74,7 @@ export function CheckList(props: Shown) {
 								<p className={shared.quiet}>{t("positionLimit", t("number", positionResidual, 3))}</p>
 							)}
 							{level !== "none" && more[id]}
+							{level !== "none" && <AskCheck check={check} measures={measures} text={text} title={title} />}
 						</div>
 						<div className={styles.held}>
 							{id === "lost" && measures.fwhm !== null && (
@@ -101,6 +104,26 @@ export function CheckList(props: Shown) {
 			})}
 		</ul>
 	);
+}
+
+/** The value, its limit and where both are from go along as words: the backend has no reference for a check. */
+function AskCheck(props: {
+	readonly check: Check;
+	readonly measures: Measures;
+	readonly title: string;
+	readonly text: string;
+}) {
+	const { check, measures, title, text } = props;
+	const t = useWords();
+	const a = useAiWords();
+	const { id, dir } = measures.run;
+	const lines = [
+		a("textCheck", title, id),
+		text,
+		...check.held.map((one) => `${heldText(t, one)}. ${limitText(t, one, measures)}`),
+		t("source", check.sources.join(", ")),
+	];
+	return <AskAi subject={{ kind: "run", run: { id, dir } }} text={lines.filter(Boolean).join("\n")} title={title} />;
 }
 
 function levelWord({ id, level, held }: Check) {

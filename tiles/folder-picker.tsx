@@ -5,6 +5,7 @@ import type { Listing } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import { useWords } from "../words.ts";
 import styles from "./desk.module.css";
+import { GrantFolder } from "./launching.tsx";
 
 type Shown = { readonly kind: "reading" } | Listing | { readonly kind: "refused"; readonly error: string };
 
@@ -13,10 +14,12 @@ export function FolderPicker(props: {
 	readonly from: string;
 	/** Whether a file is chosen, not a folder. */
 	readonly files: boolean;
+	/** The files to choose from, FITS files when it isn't said. */
+	readonly accept?: RegExp;
 	readonly onTake: (path: string) => void;
 	readonly onClose: () => void;
 }) {
-	const { from, files, onTake, onClose } = props;
+	const { from, files, accept = FITS, onTake, onClose } = props;
 	const t = useWords();
 	const { doing } = useDesk();
 	const [shown, setShown] = useState<Shown>({ kind: "reading" });
@@ -36,7 +39,8 @@ export function FolderPicker(props: {
 	useEffect(() => {
 		void begin();
 	}, []);
-	const items = shown.kind === "listed" ? shown.items.filter(({ folder, name }) => folder || isFits(name)) : [];
+	const typed = files ? from.replace(/[\\/][^\\/]*$/, "") : from;
+	const items = shown.kind === "listed" ? shown.items.filter(({ folder, name }) => folder || accept.test(name)) : [];
 	return (
 		<fieldset
 			className={styles.picker}
@@ -87,8 +91,9 @@ export function FolderPicker(props: {
 				</Button>
 			</div>
 			<small className={styles.quiet}>{t("folderOnly")}</small>
+			<GrantFolder from={shown.kind === "denied" ? shown.path : typed} onGranted={(path) => void show(path)} />
 		</fieldset>
 	);
 }
 
-const isFits = (name: string) => /\.(fits?|fts)(\.fz)?$/i.test(name);
+const FITS = /\.(fits?|fts)(\.fz)?$/i;

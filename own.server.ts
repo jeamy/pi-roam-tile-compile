@@ -39,8 +39,32 @@ import {
 	TableKind,
 } from "./contract.ts";
 import { layoutOf, START_LAYOUT } from "./grid/geometry.ts";
+import {
+	ConfigChoice,
+	Deleted,
+	DeleteLook,
+	Granted,
+	GrantLook,
+	Launches,
+	QueueStopped,
+	Reported,
+	StartPlan,
+} from "./launch.ts";
 import { tileCompilePlugin } from "./plugin.ts";
 import { Ending, Protocol } from "./protocol.ts";
+import {
+	EntryName,
+	NO_CONTROL,
+	Plan,
+	Released,
+	RunControl,
+	Started,
+	StopLook,
+	Stopped,
+	Unclear,
+} from "./run-control.ts";
+
+const WANTED = { run: RunRef, paths: union([arr(str()), nul()]), from: union([EntryName, nul()]) };
 
 /** The address an owner set, `""` for the default. */
 export const AddressValue = tileCompilePlugin.thingValue(TableKind, "address", {
@@ -48,9 +72,12 @@ export const AddressValue = tileCompilePlugin.thingValue(TableKind, "address", {
 	schema: str(),
 	empty: "",
 });
-/** Version 1 (0.1.0) had the tiles monitor, runs and statistics; version 2 (0.2.0) had all but the protocol. */
+/**
+ * Version 1 (0.1.0) had the tiles monitor, runs and statistics; version 2 (0.2.0) had all but the protocol,
+ * version 3 all but the live editor, the tools and the AI.
+ */
 export const LayoutValue = tileCompilePlugin.thingValue(TableKind, "layout", {
-	version: 3,
+	version: 4,
 	schema: Layout,
 	empty: START_LAYOUT,
 	migrate: (old, from) => layoutOf(old, from),
@@ -73,11 +100,11 @@ const KeptDraft = obj({
 });
 export type KeptDraft = Static<typeof KeptDraft>;
 export const DraftValue = tileCompilePlugin.thingValue(TableKind, "draft", {
-	version: 2,
+	version: 3,
 	schema: KeptDraft,
 	empty: { rev: 0, basis: null, edits: {}, situations: [], sent: null },
-	// Version 1 had no `sent`.
-	migrate: (old) => ({ ...(old as Omit<KeptDraft, "sent">), sent: null }),
+	// Version 1 had no `sent`, version 2 no values that came from the AI.
+	migrate: (old, from) => (from >= 2 ? (old as KeptDraft) : { ...(old as Omit<KeptDraft, "sent">), sent: null }),
 });
 export const LightsValue = tileCompilePlugin.thingValue(TableKind, "lights", {
 	version: 1,
@@ -92,6 +119,72 @@ export const ScanValue = tileCompilePlugin.thingValue(TableKind, "scan", {
 	empty: { job: "", scan: NO_SCAN },
 });
 
+/** The table's last resume and its last stop, written down before they are sent. */
+export const ControlValue = tileCompilePlugin.thingValue(TableKind, "control", {
+	version: 2,
+	schema: RunControl,
+	empty: NO_CONTROL,
+	// Version 1 didn't note where a resume or a stop was sent.
+	migrate: (old) => {
+		const { resume, stop } = old as RunControl;
+		return { resume: resume && { ...resume, address: "" }, stop: stop && { ...stop, address: "" } };
+	},
+});
+
+/** The program values an owner let be sent from this table, by key (`programs.ts`). */
+export const ProgramsValue = tileCompilePlugin.thingValue(TableKind, "programs", {
+	version: 1,
+	schema: map(str()),
+	empty: {},
+});
+
+/** Resumes and stops of the run table `table` shows: one per table, for everyone at it. */
+export const TableControl = tileCompilePlugin.local("runs-control", {
+	version: 1,
+	params: { table: TableId },
+	members: {
+		control: RunControl,
+		plan: method(obj(WANTED), Plan),
+		/** `caller`: the name its right is asked for again by (`admin.ts`). */
+		start: method(obj({ ...WANTED, token: str(), besideRun: bool(), caller: str() }), Started),
+		lookStop: method(obj({ run: RunRef }), StopLook),
+		stop: method(obj({ run: RunRef, job: str(), caller: str() }), Stopped),
+		lookUnclear: method(obj({ run: RunRef }), Unclear),
+		free: method(obj({ run: RunRef, token: str(), gone: bool(), caller: str() }), Released),
+	},
+});
+
+/** The table's last start, report and deletion, written down before they are sent. */
+export const LaunchValue = tileCompilePlugin.thingValue(TableKind, "launches", {
+	version: 1,
+	/** By the backend, as `backendOf` names it: what went to one is no other's. */
+	schema: map(Launches),
+	empty: {},
+});
+
+/**
+ * New runs, reports, deletions and allowed folders of table `table`: one per table, for everyone at it. `caller`: the
+ * name its right is asked for again by (`admin.ts`).
+ */
+export const TableLaunch = tileCompilePlugin.local("runs-launch", {
+	version: 1,
+	params: { table: TableId },
+	members: {
+		launches: Launches,
+		plan: method(obj({ config: ConfigChoice, filter: str() }), StartPlan),
+		start: method(
+			obj({ config: ConfigChoice, filter: str(), token: str(), besideRun: bool(), caller: str() }),
+			Started,
+		),
+		stopQueue: method(obj({ job: str(), caller: str() }), QueueStopped),
+		report: method(obj({ run: RunRef, caller: str() }), Reported),
+		lookDelete: method(obj({ run: RunRef }), DeleteLook),
+		remove: method(obj({ run: RunRef, typed: str(), token: str(), incomplete: str(), caller: str() }), Deleted),
+		lookGrant: method(obj({ path: str() }), GrantLook),
+		grant: method(obj({ path: str(), target: str(), caller: str() }), Granted),
+	},
+});
+
 /** The config, the lights and the draft of table `table`, over its backend: one per table, for everyone at it. */
 export const TableDesk = tileCompilePlugin.local("desk", {
 	version: 1,
@@ -103,10 +196,17 @@ export const TableDesk = tileCompilePlugin.local("desk", {
 		askAgain: method(),
 		catalog: method(undefined, obj({ stamp: str(), params: arr(Param) })),
 		help: method(obj({ language: oneOf("de", "en") }), map(HelpText)),
-		editParams: method(obj({ changes: arr(obj({ path: str(), typed: union([str(), nul()]) })), from: Origin })),
+		editParams: method(
+			obj({ changes: arr(obj({ path: str(), typed: union([str(), nul()]) })), from: Origin, owner: bool() }),
+		),
+		/** Lets `value` of a program key be sent; the caller was found to be an owner. */
+		confirmProgram: method(obj({ path: str(), value: str() })),
 		clearDraft: method(),
 		setSituation: method(obj({ situation: str(), on: bool() })),
-		loadValues: method(obj({ preset: union([str(), nul()]) }), obj({ changed: int(), unknown: arr(str()) })),
+		loadValues: method(
+			obj({ preset: union([str(), nul()]), owner: bool() }),
+			obj({ changed: int(), unknown: arr(str()), programs: arr(str()) }),
+		),
 		rebase: method(obj({ theirs: arr(str()) })),
 		browse: method(obj({ path: union([str(), nul()]), files: bool() }), Listing),
 		scanLights: method(obj({ folders: arr(str()), besideRun: bool() })),

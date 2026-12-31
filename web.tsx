@@ -1,6 +1,7 @@
 // The table on the page: its view, its Settings part (the backend's address) and its texts.
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { LayersIcon, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { aiMessages } from "./ai/messages.ts";
 import { TableKind, TableView } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { TableRoute } from "./table-route.ts";
@@ -23,5 +24,5 @@ export default defineFacet((_host, self) => {
 		],
 		settings: { component: TableSettings, read: SETTINGS_READ },
 	});
-	self.contribute(Translations, messages.translations);
+	self.contribute(Translations, [...messages.translations, ...aiMessages.translations]);
 });

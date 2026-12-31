@@ -1,0 +1,130 @@
+// The live editor's small tile: the picture as it is edited, how it stands, and its last steps.
+import { Button } from "@earendil-works/elanor-react";
+import type { Monitor } from "../contract.ts";
+import { useDesk } from "../desk.tsx";
+import type { OwnLink } from "../flow.ts";
+import styles from "./editor.module.css";
+import type { Editor } from "./model.ts";
+import { LeftNotes, OpenQuestion, troubleWords, useStepWords } from "./notes.tsx";
+import { computesOwn, type EditorProps, elsewhere, useOrders, usePicture } from "./state.tsx";
+import { type EditorWords, useEditorWords } from "./words.ts";
+
+/** How many steps the tile lists: the last ones. */
+const LAST = 3;
+
+export function editorState(e: EditorWords, { phase, steps }: Editor): string {
+	if (phase === "closed") return e("closed");
+	if (phase === "conflict") return e("conflict");
+	return e(phase === "paused" ? "paused" : "stepsCount", steps.length);
+}
+
+/** What the tile's head says of another result, `""` without one. */
+export const offerWord = (e: EditorWords, { offer }: Editor): string =>
+	offer === "none" ? "" : e(offer === "unclear" ? "unclearShort" : "newResult");
+
+/** The wire that brings the shown run's result. */
+export function editorLinks(e: EditorWords, monitor: Monitor | null, online: boolean): OwnLink[] {
+	const picture = monitor?.picture ?? null;
+	return [
+		{
+			...{ id: "image", from: "monitor", to: "editor", carries: "image" },
+			label: e("wire"),
+			last: monitor === null || picture === null ? e("wireNone") : `${monitor.run.name}: ${picture.file}`,
+			why: e("wireWhy"),
+			stamp: picture?.key ?? "",
+			idle: !online || picture === null,
+		},
+	];
+}
+
+export function EditorTile(props: EditorProps & { readonly onOpen: () => void }) {
+	const { editor, monitor, read, arrange, onOpen } = props;
+	const e = useEditorWords();
+	const orders = useOrders(arrange);
+	const { runs } = useDesk();
+	const { phase, run, steps, redo, picture: seen } = editor;
+	const url = usePicture(read, seen);
+	const stepWords = useStepWords();
+	const busy = editor.busy !== "" || orders?.pending === true;
+	const { offer } = editor;
+	const computes = computesOwn(editor, monitor);
+	const trouble = troubleWords(e, editor);
+	return (
+		<>
+			{run !== null && <p className={styles.runName}>{run.name}</p>}
+			{url !== "" && run !== null && (
+				<div className={styles.crop43}>
+					<img alt={e("picture", run.name, e("stepsCount", steps.length))} src={url} />
+				</div>
+			)}
+			<output className={styles.quiet} data-editor-busy="">
+				{editor.busy === "" ? "" : e("busy", editor.busy)}
+			</output>
+			{phase === "closed" && <p className={styles.quiet}>{e(monitor?.picture == null ? "noResult" : "notBegun")}</p>}
+			{trouble !== "" && <p className={styles.warning}>{trouble}</p>}
+			{phase === "conflict" && <p className={styles.warning}>{e("conflictSaid")}</p>}
+			{(offer === "same" || offer === "other") && (
+				<p className={styles.news} data-new-result="">
+					{e("newResult")} {offer === "same" ? e("newSame") : e("newOf", monitor?.run.name ?? "")}
+				</p>
+			)}
+			{offer === "unclear" && (
+				<p className={styles.news} data-unclear="">
+					{e("unclearResult")}
+				</p>
+			)}
+			{steps.length > 0 && (
+				<ol className={styles.last} data-last-steps="" start={Math.max(1, steps.length - LAST + 1)}>
+					{steps.slice(-LAST).map((step, n) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: a step is its place among the others
+						<li key={n}>{stepWords(step)}</li>
+					))}
+				</ol>
+			)}
+			{computes ? (
+				<p className={styles.quiet} data-computes="">
+					{e(phase === "open" ? "computesOpen" : "computes")}
+				</p>
+			) : (
+				orders !== undefined &&
+				runs === "running" &&
+				phase !== "closed" && <p className={styles.quiet}>{e("loadsRun")}</p>
+			)}
+			{orders !== undefined && <OpenQuestion busy={busy} orders={orders} />}
+			<LeftNotes left={editor.left} />
+			<div className={styles.row}>
+				{orders !== undefined && (phase === "closed" || phase === "paused") && !elsewhere(editor, monitor) && (
+					<Button
+						data-editor-open=""
+						disabled={busy || computes || monitor?.picture == null}
+						hierarchy="secondary"
+						onClick={() => void orders.give({ kind: "open", sure: false })}
+					>
+						{e(phase === "closed" ? "open" : "reopen")}
+					</Button>
+				)}
+				{orders !== undefined && phase === "open" && (
+					<>
+						<Button
+							disabled={busy || steps.length === 0}
+							hierarchy="secondary"
+							onClick={() => void orders.give({ kind: "undo", seen })}
+						>
+							{e("undo")}
+						</Button>
+						<Button
+							disabled={busy || redo.length === 0}
+							hierarchy="secondary"
+							onClick={() => void orders.give({ kind: "redo", seen })}
+						>
+							{e("redo")}
+						</Button>
+					</>
+				)}
+				<Button data-editor-large="" hierarchy="secondary" onClick={onOpen}>
+					{e("openLarge")}
+				</Button>
+			</div>
+		</>
+	);
+}

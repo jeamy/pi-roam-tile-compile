@@ -8,9 +8,9 @@ import { isAway, problemOf } from "./backend/failure.ts";
 import { NO_FRAMES } from "./backend/frames.ts";
 import { readConfig, readFiles, readLogHead, readPicture, readReport, readRuns } from "./backend/http.ts";
 import { readMeasures } from "./backend/measures.ts";
-import { brokenOff } from "./backend/phases.ts";
+import { afterResume, brokenOff, progressOf } from "./backend/phases.ts";
 import { type Picture, pictureOf, reportOf } from "./backend/picture.ts";
-import { type AskedNow, Records } from "./backend/records.ts";
+import { type AskedNow, Records, type Resumed } from "./backend/records.ts";
 import { inputOf } from "./backend/run-start.ts";
 import { followRun, isOver, type RunStatus, readStatus, revived } from "./backend/socket.ts";
 import {
@@ -30,8 +30,9 @@ import {
 	sameRun,
 } from "./contract.ts";
 import { secondsOf } from "./durations.ts";
-import { Endings, keyOf } from "./endings.ts";
+import { Endings } from "./endings.ts";
 import type { Ending, Protocol } from "./protocol.ts";
+import { keyOf } from "./run-key.ts";
 import { sleep } from "./sleep.ts";
 
 /** What the feed tells, each part replaced whole when it changes. */
@@ -253,6 +254,10 @@ export class Feed {
 	 */
 	#known(): Run[] {
 		return this.#listing.map((run) => {
+			// The list calls a run completed that is resumed: it reads the log alone.
+			if (this.#watch !== undefined && sameRun(this.#watch.run, run) && this.#watch.runs) {
+				return { ...run, status: "running" };
+			}
 			const over = this.#over.get(keyOf(run));
 			return over === undefined || over.modified !== run.modified || isOver(run.status)
 				? run
@@ -504,6 +509,11 @@ class Watch {
 	/** The protocol told last. */
 	#protocol = "";
 	#exitTries = 0;
+	/** The backend's last status, and the resume it is of, if any. */
+	#told: RunStatus | undefined;
+	#resume: Resumed | null = null;
+	/** Whether the run ended without a result, its last resume counting. */
+	#broken = false;
 	/** The number of the last thing asked of the run that its protocol knows; undefined before it was read. */
 	#seq: number | undefined;
 	readonly #files = new Map<"picture" | "report", { readonly shown: Picture; bytes?: Promise<Uint8Array> }>();
@@ -713,7 +723,9 @@ class Watch {
 		}
 	}
 
-	#heard({ status, phase, reason, progress, phases }: RunStatus, ended: boolean): void {
+	#heard(told: RunStatus, ended: boolean): void {
+		this.#told = told;
+		const { status, phase, reason, progress, phases } = this.#asLogged(told, ended);
 		const before = finished(this.#monitor.phases);
 		const again = this.#monitor.state !== "live" || this.#monitor.problem !== "none";
 		this.#set({
@@ -728,6 +740,22 @@ class Watch {
 		this.#readLog.ask();
 		// Each phase writes its files as it ends.
 		if (again || ended || before !== finished(phases)) this.#readResults.ask();
+	}
+
+	/** Whether the backend says that it is computed now. */
+	get runs(): boolean {
+		return this.#monitor.state === "live" && this.#told?.status === "running";
+	}
+
+	/** What the backend told, a resume's phases as the log has them. */
+	#asLogged(told: RunStatus, ended: boolean): RunStatus {
+		const goesOn = !ended && told.status === "running" && this.#resume !== null;
+		const logged = afterResume(told.phases, this.#log.log.items, goesOn ? this.#resume! : undefined);
+		// The backend calls a run completed that had a result before a resume of it came to nothing.
+		const phases = ended && this.#broken ? brokenOff(logged) : logged;
+		if (!goesOn) return { ...told, phases };
+		const phase = phases.findLast(({ status }) => status === "running")?.name ?? "";
+		return { ...told, phases, phase, progress: progressOf(phases) };
 	}
 
 	/** Takes in how the last reads of the log and the results went. */
@@ -745,10 +773,20 @@ class Watch {
 		const over = state === "ended";
 		const found = await this.#records.of(this.run, this.#log, { status, reason }, over, signal);
 		if (signal.aborted) return;
-		const { protocol, ending, goesOn, seq, away, pending } = found;
+		const { protocol, ending, goesOn, resume, seq, away, pending } = found;
 		// It has written since it was found over.
 		if (goesOn && this.#overAt !== undefined) return this.#followAgain();
 		this.#seq = seq;
+		this.#resume = resume;
+		this.#broken = ending !== null;
+		// The log says how far the phases are where the backend's own word doesn't.
+		if (this.#told !== undefined) {
+			const before = finished(this.#monitor.phases);
+			const { phase, progress, phases } = this.#asLogged(this.#told, this.#monitor.state === "ended");
+			if (JSON.stringify(phases) !== JSON.stringify(this.#monitor.phases))
+				this.#set({ phase, progress, phases: [...phases] });
+			if (before !== finished(phases)) this.#readResults.ask();
+		}
 		const text = JSON.stringify(protocol);
 		if (text !== this.#protocol) this.#tell({ protocol });
 		this.#protocol = text;

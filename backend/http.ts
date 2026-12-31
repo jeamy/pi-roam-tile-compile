@@ -6,7 +6,7 @@
 
 import type { Run, RunRef } from "../contract.ts";
 import { BackendFailure } from "./failure.ts";
-import { type Fields, isFields, listOf, numberOf, textOf } from "./parse.ts";
+import { type Fields, fieldsAt, isFields, listOf, numberOf, textOf } from "./parse.ts";
 
 const KIB = 1024;
 export const MIB = 1024 * KIB;
@@ -105,7 +105,7 @@ export const readReport = (address: string, run: RunRef, path: string, signal: A
 /** A run's id in an address, in the backend's own encoding: an id may hold slashes. */
 export const idSegment = (id: string): string => `b64_${Buffer.from(id, "utf8").toString("base64url")}`;
 
-function runPath(run: RunRef, call: string, query: Readonly<Record<string, string>> = {}): string {
+export function runPath(run: RunRef, call: string, query: Readonly<Record<string, string>> = {}): string {
 	return `/api/runs/${idSegment(run.id)}/${call}?${new URLSearchParams({ ...query, run_dir: run.dir })}`;
 }
 
@@ -130,13 +130,21 @@ export async function json(
  * The body of `GET address/path`, or of a `POST` of `post`, read up to `limits`; the read stops at the first byte too
  * many. Nothing is ever sent twice: a `POST` that broke off may have been carried out.
  */
-async function body(
+async function body(...args: Parameters<typeof answerOf>): Promise<Uint8Array> {
+	return (await answerOf(...args)).bytes;
+}
+
+/** What a `POST` of `post` answers, with its headers. It is sent once. */
+export const postBytes = (address: string, path: string, limits: Limits, signal: AbortSignal, post: Fields) =>
+	answerOf(address, path, limits, signal, post);
+
+async function answerOf(
 	address: string,
 	path: string,
 	limits: Limits,
 	signal: AbortSignal,
 	post?: Fields,
-): Promise<Uint8Array> {
+): Promise<{ readonly bytes: Uint8Array; readonly headers: Headers }> {
 	const late = AbortSignal.timeout(limits.ms);
 	try {
 		// Never followed elsewhere: only the address an owner set is asked.
@@ -151,11 +159,13 @@ async function body(
 			const said = await bounded(answer, 64 * KIB).catch(() => undefined);
 			throw new BackendFailure("refused", `the backend answered ${answer.status}`, refusalOf(answer.status, said));
 		}
-		return await bounded(answer, limits.bytes);
+		return { bytes: await bounded(answer, limits.bytes), headers: answer.headers };
 	} catch (error) {
 		if (error instanceof BackendFailure || signal.aborted) throw error;
 		if (late.aborted) throw new BackendFailure("timeout", `no answer within ${limits.ms} ms`);
-		throw new BackendFailure("unreachable", `${address} can't be reached`);
+		const { cause } = error as { cause?: { code?: string } };
+		const unsent = cause?.code === "ECONNREFUSED";
+		throw new BackendFailure("unreachable", `${address} can't be reached`, undefined, { unsent });
 	}
 }
 
@@ -172,7 +182,10 @@ async function bounded(answer: Response, most: number): Promise<Uint8Array> {
 	return Buffer.concat(chunks);
 }
 
-/** What an error answer says: `{ code, message }`, or `{ error }` with the words alone. */
+/**
+ * What an error answer says. The routes below `/api/runs` nest it, `{ error: { code, message, details } }`
+ * (`runs_routes.cpp`); the others have it flat, `{ code, message, details }`, or `{ error }` with the words alone.
+ */
 function refusalOf(status: number, body: Uint8Array | undefined) {
 	let said: unknown;
 	try {
@@ -180,6 +193,13 @@ function refusalOf(status: number, body: Uint8Array | undefined) {
 	} catch {
 		said = undefined;
 	}
-	const fields = isFields(said) ? said : {};
-	return { status, code: textOf(fields.code, 80), words: textOf(fields.message, 600) || textOf(fields.error, 600) };
+	const outer = isFields(said) ? said : {};
+	const fields = isFields(outer.error) ? outer.error : outer;
+	return {
+		status,
+		code: textOf(fields.code, 80),
+		words: textOf(fields.message, 1200) || textOf(fields.error, 1200),
+		reason: textOf(fieldsAt(fields.details).reason, 80),
+		details: fieldsAt(fields.details),
+	};
 }

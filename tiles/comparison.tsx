@@ -1,5 +1,7 @@
 // Two ticked runs side by side with the differences of their configs, and the reconstructions a run chose from.
 import type { ReactNode } from "react";
+import { useAiWords } from "../ai/state.tsx";
+import { AskAi } from "../ai/tile.tsx";
 import type { Candidate, Compared, Comparison, Measures } from "../contract.ts";
 import { candidateName, dayTime, useWords } from "../words.ts";
 import { AskAgainButton, FramesUsed, Measure, NotYet, RunIsOver, StarWidth } from "./parts.tsx";
@@ -124,6 +126,7 @@ export function ComparisonTables({ comparison: { state, runs, changes } }: { rea
 			) : (
 				state === "ready" && (
 					<>
+						<AskComparison comparison={{ state, runs, changes }} />
 						<h3>{t("configChanges")}</h3>
 						{changes === null ? (
 							<p className={styles.warning}>{t("configUnreadable")}</p>
@@ -157,6 +160,44 @@ export function ComparisonTables({ comparison: { state, runs, changes } }: { rea
 				)
 			)}
 		</>
+	);
+}
+
+/** So many differences of the configs go along; the AI can read both. */
+const SOME = 40;
+
+/** Both runs' figures go along as words, the newer run as the reference: the backend knows none for two. */
+function AskComparison({ comparison: { runs, changes } }: { readonly comparison: Comparison }) {
+	const t = useWords();
+	const a = useAiWords();
+	const newer = runs.at(-1)?.run;
+	if (newer === undefined) return null;
+	const said = (value: number | null | undefined, digits: number) =>
+		value == null ? t("notMeasured") : t("number", value, digits);
+	const lines = runs.map(({ run, measures, seconds }) => {
+		const { starWidth, framesUsed, framesTotal, selected, pccResidual, pccStars } = measures ?? {};
+		return [
+			`${run.id}: ${t("starWidth")} ${said(starWidth, 2)} px`,
+			`${t("framesUsed")} ${t("ofFrames", said(framesUsed, 0), said(framesTotal, 0))}`,
+			`${t("selected")} ${selected == null ? t("notThere") : candidateName(t, selected)}`,
+			`${t("pccResidual")} ${said(pccResidual, 3)}`,
+			`${t("pccStars")} ${said(pccStars, 0)}`,
+			`${t("phasesTogether")} ${seconds === null ? t("notThere") : t("duration", seconds)}`,
+		].join(", ");
+	});
+	const list = (changes ?? [])
+		.slice(0, SOME)
+		.map(({ key, before, after }) => `${key}: ${before ?? t("notSet")} → ${after ?? t("notSet")}`);
+	const more = (changes?.length ?? 0) - list.length;
+	const names = runs.map(({ run }) => run.id).join(", ");
+	const text = [
+		a("textComparison", names),
+		...lines,
+		...(list.length > 0 ? [a("textConfigs"), ...list] : []),
+		...(more > 0 ? [a("textMore", more)] : []),
+	].join("\n");
+	return (
+		<AskAi subject={{ kind: "run", run: { id: newer.id, dir: newer.dir } }} text={text} title={t("comparison")} />
 	);
 }
 

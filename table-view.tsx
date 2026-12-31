@@ -4,34 +4,53 @@ import {
 	ErrorLine,
 	type ThingViewProps,
 	useAction,
+	useMe,
 	useMessages,
 	useNarrowViewport,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { AiProvider, useAiAt, useAiWords } from "./ai/state.tsx";
+import { AiLarge, AiTile, aiGlance, aiLinks, aiStatus } from "./ai/tile.tsx";
 import type { Connection, TableKind, TileName } from "./contract.ts";
 import { DeskProvider, useDesk, useDeskOf } from "./desk.tsx";
+import { EditorLarge } from "./editor/large.tsx";
+import { EditorTile, editorLinks, editorState, offerWord } from "./editor/tile.tsx";
+import { useEditorWords } from "./editor/words.ts";
 import { linksOf } from "./flow.ts";
-import { type Camera, TILE_NAMES } from "./grid/geometry.ts";
-import { type Arranging, Stage, type Tile } from "./grid/stage.tsx";
+import type { Arranging, View as StageView, Tile } from "./grid/stage.tsx";
 import { messages } from "./messages.ts";
+import type { PreviewKind } from "./preview/model.ts";
+import { PreviewLarge } from "./preview/view.tsx";
+import { usePreviewWords } from "./preview/words.ts";
+import { keyOf } from "./run-key.ts";
 import styles from "./table.module.css";
-import type { Shown } from "./table-route.ts";
+import { TableFrame, type View } from "./table-frame.tsx";
+import type { ExtraView, Shown } from "./table-route.ts";
 import { CalibrationTile, calibrationState, calibrationWords } from "./tiles/calibration.tsx";
 import { EndingNote, statusWith, useProtocolWords } from "./tiles/ending.tsx";
+import { LaunchLarge } from "./tiles/launch.tsx";
+import { type Launching, LaunchNote, LaunchProvider, NewRun, useLaunchWords } from "./tiles/launching.tsx";
 import { LightsLarge, LightsTile } from "./tiles/lights.tsx";
 import { MonitorLarge, MonitorTile } from "./tiles/monitor.tsx";
 import { useLabel } from "./tiles/param.tsx";
 import { ParametersLarge, ParametersTile } from "./tiles/parameters.tsx";
 import { AskAgain, RunIsOver } from "./tiles/parts.tsx";
 import { countsLine, ProtocolLarge, type ProtocolPart, ProtocolTile, useNewErrors } from "./tiles/protocol.tsx";
+import { ResumeLarge } from "./tiles/resume.tsx";
+import { type Controlling, ControlProvider, useResumeWords } from "./tiles/run-control.tsx";
 import { type Choosing, Runs } from "./tiles/runs.tsx";
+import { selectionOf } from "./tiles/selection.ts";
 import { isEvaluated, NoMeasures, type Part, StatisticsLarge, StatisticsTile } from "./tiles/statistics.tsx";
+import { ToolsLarge } from "./tools/large.tsx";
+import { ToolsProvider } from "./tools/state.tsx";
+import { ToolsTile, toolLinks, toolsGlance, toolsState } from "./tools/tile.tsx";
+import { useToolWords } from "./tools/words.ts";
 import { candidateName, clock, dayTime, runWord, useWords } from "./words.ts";
 
 export const TABLE_READ = [
 	...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
 	...(["against", "protocol", "endings"] as const),
-	...(["config", "draft", "lights", "scan"] as const),
+	...(["config", "draft", "lights", "scan", "control", "previews", "editor", "tools", "launches"] as const),
 ] as const;
 
 type Props = ThingViewProps<typeof TableKind, typeof TABLE_READ, Shown>;
@@ -39,18 +58,22 @@ type Props = ThingViewProps<typeof TableKind, typeof TABLE_READ, Shown>;
 export type Reading = NonNullable<Props["held"]["can"]["read"]>;
 /** What Arrange lets a page call. */
 export type Arranger = NonNullable<Props["held"]["can"]["arrange"]>;
+/** What Manage lets a page call. */
+export type Manager = NonNullable<Props["held"]["can"]["manage"]>;
 
-/** The tiles in the order of the work: the phone's. */
-const ORDER: readonly TileName[] = TILE_NAMES;
+/** Large views of the shown run, whose name stands beside their title. */
+const OF_RUN: readonly Shown[] = ["monitor", "protocol", "statistics", "resume", "bgePreview", "hmsPreview"];
 
-export function TableScreen({ held, route }: Props) {
+export function TableScreen({ held, route, workspace, thing }: Props) {
 	const { t } = useMessages(messages);
 	const { address, layout, choice, connection, runs, monitor, measures, comparison, against } = held.data;
-	const { config, draft, lights, scan, protocol, endings } = held.data;
+	const { config, draft, lights, scan, protocol, endings, control, previews, editor, tools, launches } = held.data;
 	const p = useProtocolWords();
-	const { read, arrange } = held.can;
+	const e = useEditorWords();
+	const w = useToolWords();
+	const { read, arrange, manage } = held.can;
 	const narrow = useNarrowViewport();
-	const [camera, setCamera] = useState<Camera>();
+	const [camera, setCamera] = useState<StageView>();
 	const moving = useAction(held);
 	const picking = useAction(held);
 	const shown = route.value;
@@ -101,12 +124,53 @@ export function TableScreen({ held, route }: Props) {
 		open: openParameters,
 	});
 
+	const a = useAiWords();
+	const ai = useAiAt(workspace, thing, desk.machine);
+	const openAi = useCallback(() => go("ai"), [go]);
+
+	// What the resume is to take over stays here: going back and forth keeps it.
+	const [selection, setSelection] = useState(() => selectionOf(""));
+	const resumeWords = useResumeWords();
+	const previewWords = usePreviewWords();
+	const controlling: Controlling = {
+		control,
+		arrange: desk.machine ? arrange : undefined,
+		resumable: connection.state === "online" && monitor?.state === "ended" && monitor.phases.length > 0,
+		open: ({ from, all, picked }) => {
+			setSelection(selectionOf(monitor === null ? "" : keyOf(monitor.run), from, all ? null : (picked ?? {})));
+			go("resume");
+		},
+		openPreview: (kind) => go(kind === "bge" ? "bgePreview" : "hmsPreview"),
+	};
+	const preview = (kind: PreviewKind) => () =>
+		monitor === null ? (
+			nothing
+		) : (
+			<PreviewLarge
+				key={`${kind} ${keyOf(monitor.run)}`}
+				kind={kind}
+				monitor={monitor}
+				previews={previews}
+				read={read}
+			/>
+		);
+
+	const me = useMe();
+	const launchWords = useLaunchWords();
+	const launching: Launching = {
+		launches,
+		arrange: desk.machine ? arrange : undefined,
+		owning: me?.kind === "person" && me.owner ? arrange : undefined,
+		online: connection.state === "online",
+		open: () => go("start"),
+	};
+
 	const arranging = useMemo<Arranging | undefined>(
 		() =>
 			arrange && {
 				move: (tile, x, y) => moving.overlap((ctx) => arrange.move({ tile, x, y }, ctx)),
 				fold: (tile, folded) => void moving.overlap((ctx) => arrange.fold({ tile, folded }, ctx)),
-				tidy: () => moving.overlap((ctx) => arrange.tidy(ctx)),
+				tidy: (heights) => moving.overlap((ctx) => arrange.tidy({ heights }, ctx)),
 				error: moving.error ?? "",
 			},
 		[arrange, moving],
@@ -120,6 +184,13 @@ export function TableScreen({ held, route }: Props) {
 
 	const nothingWords = t(connection.state === "online" && runs.length === 0 ? "noRuns" : "waiting");
 	const nothing = <p className={styles.quiet}>{nothingWords}</p>;
+	const noRun = (
+		<>
+			{nothing}
+			<NewRun />
+			<LaunchNote monitor={null} />
+		</>
+	);
 	const runsTile = (large: boolean) => (
 		<>
 			{runs.length === 0 ? (
@@ -180,7 +251,7 @@ export function TableScreen({ held, route }: Props) {
 				),
 			body:
 				monitor === null ? (
-					nothing
+					noRun
 				) : (
 					<>
 						<MonitorTile ending={protocol?.ending ?? null} monitor={monitor} />
@@ -236,6 +307,27 @@ export function TableScreen({ held, route }: Props) {
 					/>
 				),
 		},
+		editor: {
+			title: t("editor"),
+			status: offerWord(e, editor) || editorState(e, editor),
+			alert: editor.phase === "conflict",
+			glance: editor.run === null ? editorState(e, editor) : `${editor.run.name}, ${editorState(e, editor)}`,
+			body: (
+				<EditorTile arrange={arrange} editor={editor} monitor={monitor} onOpen={() => go("editor")} read={read} />
+			),
+		},
+		tools: {
+			title: t("tools"),
+			status: toolsState(t, w, tools),
+			glance: toolsGlance(w, tools),
+			body: <ToolsTile onOpen={() => go("tools")} />,
+		},
+		ai: {
+			title: t("ai"),
+			status: aiStatus(a, ai),
+			glance: aiGlance(a, ai),
+			body: ai.refused ? <p className={styles.quiet}>{a("onlyAdmin")}</p> : <AiTile onOpen={openAi} />,
+		},
 	};
 	const large: Readonly<Record<TileName, () => ReactNode>> = {
 		lights: () => <LightsLarge />,
@@ -247,7 +339,7 @@ export function TableScreen({ held, route }: Props) {
 		parameters: () => <ParametersLarge start={start} />,
 		monitor: () =>
 			monitor === null ? (
-				nothing
+				noRun
 			) : (
 				<MonitorLarge
 					measures={measures}
@@ -286,87 +378,81 @@ export function TableScreen({ held, route }: Props) {
 				stopped={stopped}
 			/>
 		),
+		editor: () => <EditorLarge arrange={arrange} editor={editor} monitor={monitor} read={read} />,
+		tools: () => <ToolsLarge />,
+		ai: () => (ai.refused ? <p className={styles.quiet}>{a("onlyAdmin")}</p> : <AiLarge table={thing} />),
 	};
 
-	return (
-		<DeskProvider desk={desk}>
-			<AskAgain value={askAgain}>
-				<RunIsOver value={monitor?.state === "ended" && measures?.afterEnd === true}>
-					<div className={styles.table} data-tile-compile="">
-						{!narrow && (
-							<nav aria-label={t("views")} className={styles.bar}>
-								{(["table", ...TILE_NAMES] as const).map((view) => (
-									<button
-										aria-current={view === shown ? "page" : undefined}
-										key={view}
-										data-view={view}
-										onClick={() => {
-											if (view === "table") {
-												if (view !== shown) go(view);
-											} else if (view === "parameters" || view !== shown) openTile(view);
-										}}
-										type="button"
-									>
-										{t(view)}
-									</button>
-								))}
-								<ConnectionWord connection={connection} />
-							</nav>
-						)}
-						<Offline address={address} connection={connection} read={read} />
-						<output className={styles.said} data-new-errors="">
-							{news.n > 0 && p("newErrors", news.n)}
-						</output>
-						{shown !== "table" ? (
-							<main className={styles.large} data-large={shown} key={shown}>
-								<header>
-									<h2>{t(shown)}</h2>
-									{(shown === "monitor" || shown === "protocol" || shown === "statistics") && (
-										<span className={styles.quiet}>{monitor?.run.name}</span>
-									)}
-									<Button hierarchy="secondary" onClick={() => route.go("table")}>
-										{t("back")}
-									</Button>
-								</header>
-								{large[shown]()}
-							</main>
-						) : narrow ? (
-							<div className={styles.phone}>
-								{ORDER.map((name, at) => (
-									<button
-										className={styles.card}
-										data-carries={at > 0 ? CARRIES[name] : undefined}
-										key={name}
-										data-card={name}
-										onClick={() => (name === "parameters" ? openParameters("") : openTile(name))}
-										type="button"
-									>
-										<span className={styles.cardHead}>
-											<b>{tiles[name].title}</b>
-											<span className={tiles[name].alert ? styles.alert : styles.quiet}>
-												{tiles[name].status}
-											</span>
-										</span>
-										<span className={styles.glance}>{tiles[name].glance}</span>
-									</button>
-								))}
-							</div>
-						) : (
-							<Stage
-								arranging={arranging}
-								camera={camera}
-								layout={layout}
-								links={linksOf(t, p, { measures, monitor, comparison, connection, protocol }, desk)}
-								onCamera={setCamera}
-								onOpen={openTile}
-								tiles={tiles}
-							/>
-						)}
-					</div>
-				</RunIsOver>
-			</AskAgain>
-		</DeskProvider>
+	const views: Readonly<Record<ExtraView, View>> = {
+		resume: {
+			title: resumeWords("resume"),
+			body: () =>
+				monitor === null ? (
+					nothing
+				) : (
+					<ResumeLarge
+						key={keyOf(monitor.run)}
+						monitor={monitor}
+						onSelect={setSelection}
+						onStarted={() => go("monitor")}
+						selection={selection.run === keyOf(monitor.run) ? selection : selectionOf(keyOf(monitor.run))}
+					/>
+				),
+		},
+		start: {
+			title: launchWords("title"),
+			body: () => <LaunchLarge onLights={() => go("lights")} onStarted={() => go("monitor")} />,
+		},
+		bgePreview: { title: previewWords("title", "bge"), body: preview("bge") },
+		hmsPreview: { title: previewWords("title", "hms"), body: preview("hms") },
+	};
+	/** Whose large view names the run it is of; what isn't here is of no run, or of the one shown. */
+	const runName =
+		shown === "editor" ? editor.run?.name : OF_RUN.some((view) => view === shown) ? monitor?.run.name : undefined;
+
+	const frame = (
+		<TableFrame
+			arranging={arranging}
+			camera={camera}
+			connection={connection}
+			large={large}
+			links={linksOf(t, p, { measures, monitor, comparison, connection, protocol }, desk, [
+				...editorLinks(e, monitor, connection.state === "online"),
+				...aiLinks(a, ai),
+				...toolLinks(w, monitor, connection.state === "online"),
+			])}
+			layout={layout}
+			narrow={narrow}
+			offline={<Offline address={address} connection={connection} read={read} />}
+			onCamera={setCamera}
+			onCard={(name) => (name === "parameters" ? openParameters("") : openTile(name))}
+			onOpen={openTile}
+			onTable={() => go("table")}
+			runName={runName}
+			said={news.n > 0 ? p("newErrors", news.n) : ""}
+			shown={shown}
+			tiles={tiles}
+			views={views}
+		/>
 	);
+	const isOver = monitor?.state === "ended" && measures?.afterEnd === true;
+	const act = desk.machine ? arrange : undefined;
+	const using = { tools, address, monitor, read, edit: arrange, act, manage };
+	// What the tiles share, the outermost first: one line each.
+	const around: readonly ((inside: ReactNode) => ReactNode)[] = [
+		(inside) => <DeskProvider desk={desk}>{inside}</DeskProvider>,
+		(inside) => <ControlProvider value={controlling}>{inside}</ControlProvider>,
+		(inside) => <LaunchProvider value={launching}>{inside}</LaunchProvider>,
+		(inside) => <ToolsProvider value={using}>{inside}</ToolsProvider>,
+		(inside) => (
+			<AiProvider at={ai} backend={address} onOpen={openAi}>
+				{inside}
+			</AiProvider>
+		),
+		(inside) => <AskAgain value={askAgain}>{inside}</AskAgain>,
+		(inside) => <RunIsOver value={isOver}>{inside}</RunIsOver>,
+	];
+	return around.reduceRight<ReactNode>((inside, wrap) => wrap(inside), frame);
 }
 
 /** The names of the changed parameters. */
@@ -374,17 +460,6 @@ function ChangedNames() {
 	const label = useLabel();
 	return Object.keys(useDesk().draft.edits).map(label).join(", ");
 }
-
-/** What a tile on the phone gets from the one above it. */
-const CARRIES: Readonly<Record<TileName, string>> = {
-	lights: "frames",
-	calibration: "frames",
-	parameters: "config",
-	monitor: "config",
-	protocol: "run",
-	statistics: "run",
-	runs: "run",
-};
 
 function Glance({
 	measures: { starWidth, framesUsed, framesTotal },
@@ -399,16 +474,6 @@ function Glance({
 			: `${t("ofFrames", t("number", framesUsed, 0), t("number", framesTotal, 0))} Frames`,
 	].filter(Boolean);
 	return words.length === 0 ? t("noMeasures") : words.join(", ");
-}
-
-function ConnectionWord({ connection: { state } }: { readonly connection: Connection }) {
-	const t = useWords();
-	return (
-		<span className={styles.connection} data-state={state}>
-			<i aria-hidden="true" />
-			{t(state)}
-		</span>
-	);
 }
 
 /** Says that the backend doesn't answer, from when what is shown is, and when it is tried again. */

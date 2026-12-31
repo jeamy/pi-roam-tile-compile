@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.4.0] - 2026-12-31
+
+- Background extraction and stretch of a finished run can be looked at with other values before it is resumed: before,
+  after, the background's model and measures. What was tried is taken into the draft on a press.
+- A resume also offers the values the shared config says otherwise than the run's own.
+- New runs can be started from the run monitor, over the table's lights, with the open changes or the saved config. What is
+  computed, what differs from the last run and what speaks against it is shown before it is confirmed. It is sent once.
+- Monochrome lights with filters start as a queue, with each filter's state and a stop for all of it, where the backend
+  says that its runner can compute one. Each filter can also be started alone.
+- An HTML report can be made. An owner of the Pi can delete a run by typing its name, and allow the backend a folder.
+- The tile AI, for an Admin of the Pi: questions to the backend's AI, sent once and by a press alone, with the answer as it
+  is written, the tools it calls, what it costs and what is left of the month's budget.
+- Ask the AI beside parameters, checks, frames, phases, errors and warnings, comparisons and the result picture. What goes
+  along shows before, an open change as a draft.
+- Values the AI proposes are taken into the draft one by one, with the source AI. A proposal that can't be shown whole is
+  locked, and one that names a program goes through the draft and an owner's confirmation alone.
+- A question, a setting and a key go to the backend they were looked at with or nowhere, a key to Pi's own machine only.
+- The backend's conversations, its learning history, and for an owner the AI's settings, whose keys are never shown.
+- Which program the backend runs (`astrometry.astap_bin`, `astrometry.astap_data_dir`) is for an owner of the Pi alone:
+  other values are not sent before an owner confirmed them.
+- A finished run can be resumed from a phase, with open changes of the draft written into the run's own config. What is
+  computed again, what is replaced and what speaks against it is shown before it is confirmed.
+- A run that is computed can be stopped, by its job alone.
+- What was sent, a save and a scan too, is seen through although everyone leaves the table: a late answer is noted, and
+  the table opens meanwhile.
+- A resume whose answer didn't come holds its run's folder, also past a restart, until it is known how it went or an
+  Admin of the Pi has looked at what is known and allows sending again.
+- The tile Tools: plate solving with ASTAP, its program and its star catalogs; colour calibration with catalog stars and
+  Siril's catalog; and a raw stack with its phases and report. What each writes, replaces or loads is shown before it is
+  confirmed, and each is sent once; one whose answer didn't come is held like a resume.
+- While a run is resumed, its phases are shown as the log has them; the backend shows the first one alone.
+- The live editor on a tile and large: the backend's commands with a preview before each is applied, curves, crop, steps with
+  undo and redo, presets and export. For an Admin of the Pi, as each step writes a working copy into the run's folder.
+- The live editor, resumes, deletions, new runs and the tools keep out of each other's way in a run's folder.
+- The AI's cards that start, resume or stop a run or export a picture can only be dismissed so far.
+- A table opens at a size that can be read, on the parameters and the run; **Tidy up** puts the tiles along the work.
+- A table that is closed while the backend's config is read ends without an error in the server.
+- Tables of earlier versions open as before, with their drafts; the new tiles take free places, Tools and AI folded.
+
 ## [0.3.1]
 
 - Blurred frames are found where 1.5 times the median FWHM lies above the measurement's ceiling: the ceiling is the limit.

@@ -53,7 +53,18 @@ const job = (more: Partial<Job>): Job => ({
 });
 let seq = 0;
 const asked = (kind: Asked["kind"], minute: number, more: Partial<Asked> = {}): Asked => ({
-	...{ kind, at: at(minute), run: RUN.id, dir: "", runsDir: "", fromPhase: "", job: "", stopped: [], raw: "{}" },
+	...{
+		kind,
+		at: at(minute),
+		run: RUN.id,
+		dir: "",
+		runsDir: "",
+		fromPhase: "",
+		job: "",
+		jobType: "",
+		stopped: [],
+		raw: "{}",
+	},
 	seq: ++seq,
 	...more,
 });
@@ -162,6 +173,19 @@ describe("a stop the run went on after", () => {
 		assert.equal(of()?.kind, "unseen");
 		assert.equal(of(["job_2", true])?.kind, "unseen");
 		assert.equal(of(["job_2", false])?.kind, "stopped", "the resume was of the other folder");
+	});
+
+	it("is told of a queue's run whose own job was ended, when the backend has no job left", () => {
+		const run = { id: "queue/item-1", dir: "/made-up/queue/item-1" };
+		const started = { seq: 1, ts: at(0), event: "run.start.queue", run_id: run.id, job_id: "queue" };
+		// As the backend notes a job's end: the run's id and the job's kind, no folder.
+		const cancel = { seq: 2, ts: at(9), event: "job.cancel", run_id: run.id, job_id: "child" };
+		const events = [started, { ...cancel, payload: { ok: true, job_type: "run" } }].map((one) => askedOf(one)!);
+		assert.equal(ending({ run, trace: traceOf(events, run, true), job: "none" })?.kind, "stopped");
+		assert.equal(traceOf(events, run, false).stops.length, 0, "another run may have the id");
+		assert.equal(traceOf(events, { ...run, id: "queue/item-2" }, true).stops.length, 0);
+		const scan = [started, { ...cancel, payload: { job_type: "scan" } }].map((one) => askedOf(one)!);
+		assert.equal(traceOf(scan, run, true).stops.length, 0);
 	});
 
 	it("is no reason for a run of a queue that had ended before the queue was stopped", () => {

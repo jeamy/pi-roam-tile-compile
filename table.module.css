@@ -12,15 +12,25 @@
 
 .bar {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: 2px;
+	gap: 12px;
 	padding: 6px 12px;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
 	background: var(--semantic-color-background-canvas);
 }
 
+.views {
+	display: flex;
+	gap: 2px;
+	min-inline-size: 0;
+	/* Room for the focus ring, which the scrolling would cut off. */
+	padding: 3px;
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+
 .bar button {
+	flex: none;
 	padding: 4px 9px;
 	border: 0;
 	border-radius: var(--semantic-dimension-radius-small);
@@ -47,6 +57,7 @@
 
 .connection {
 	display: flex;
+	flex: none;
 	align-items: center;
 	gap: 6px;
 	margin-inline-start: auto;
@@ -170,6 +181,10 @@
 
 .card[data-carries="frames"]::before {
 	background: var(--semantic-color-text-information);
+}
+
+.card[data-carries="image"]::before {
+	background: var(--semantic-color-background-fill-data-viz-700);
 }
 
 .deviates {

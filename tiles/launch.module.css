@@ -1,0 +1,232 @@
+.start,
+.column {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+	align-content: start;
+}
+
+.columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 12px;
+}
+
+@container (inline-size >= 52rem) {
+	.columns {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		align-items: start;
+	}
+}
+
+.panel {
+	min-inline-size: 0;
+	padding: 14px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.panel h3,
+.panel h4 {
+	margin: 0 0 8px;
+	font: inherit;
+	font-weight: 600;
+}
+
+.panel h4 {
+	margin-block: 12px 4px;
+}
+
+.panel p {
+	margin: 0 0 8px;
+}
+
+.panel code,
+.typed code {
+	font: var(--semantic-typography-code-secondary);
+	overflow-wrap: anywhere;
+}
+
+.facts {
+	display: grid;
+	grid-template-columns: minmax(6rem, auto) minmax(0, 1fr);
+	gap: 4px 14px;
+	margin: 0 0 8px;
+}
+
+.facts dt {
+	color: var(--semantic-color-text-secondary);
+}
+
+.facts dd {
+	min-inline-size: 0;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.note,
+.panel p.note {
+	display: block;
+	margin: 6px 0;
+	color: var(--semantic-color-text-secondary);
+	overflow-wrap: anywhere;
+}
+
+.warning {
+	color: var(--semantic-color-text-warning);
+}
+
+.good {
+	color: var(--semantic-color-text-positive);
+}
+
+.bad {
+	color: var(--semantic-color-text-negative);
+}
+
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.list li {
+	padding: 4px 0;
+}
+
+.more summary {
+	cursor: pointer;
+}
+
+.more ul {
+	max-block-size: 16rem;
+	overflow: auto;
+}
+
+.choices {
+	margin: 0 0 8px;
+	padding: 0;
+	border: 0;
+}
+
+.tick {
+	display: flex;
+	gap: 8px;
+	align-items: start;
+	min-block-size: 28px;
+	padding: 3px 0;
+	cursor: pointer;
+}
+
+.tick input {
+	flex: none;
+	inline-size: 18px;
+	block-size: 18px;
+	margin: 1px 0;
+	accent-color: var(--semantic-color-text-primary);
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-block-start: 12px;
+}
+
+.hidden {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* In the other tiles */
+.sent {
+	display: block;
+	margin-block: 8px;
+	color: var(--semantic-color-text-warning);
+	overflow-wrap: anywhere;
+}
+
+.line {
+	margin: 0 0 6px;
+}
+
+.queue {
+	margin-block-start: 10px;
+}
+
+.queue p {
+	margin: 0 0 4px;
+}
+
+.queue ol {
+	margin: 0 0 8px;
+	padding: 0;
+	list-style: none;
+}
+
+.queue li {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0 12px;
+	padding: 2px 0;
+}
+
+.queue li small {
+	flex-basis: 100%;
+	color: var(--semantic-color-text-negative);
+	overflow-wrap: anywhere;
+}
+
+.queue li button {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.queue li button:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+}
+
+.typed {
+	display: grid;
+	gap: 6px;
+	margin-block: 8px;
+}
+
+.typed input {
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-block-size: 36px;
+	padding: 4px 8px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-code-secondary);
+}
+
+.typed input:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+/* Many paths scroll in their own place: the question and its buttons stay in reach. */
+.named ul {
+	max-height: 12rem;
+	overflow: auto;
+	overflow-wrap: anywhere;
+}

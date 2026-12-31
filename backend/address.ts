@@ -11,6 +11,10 @@ export function defaultAddress(): string | undefined {
 	return set === "" ? FALLBACK : readAddress(set);
 }
 
+/** Whether `address`, an origin, is on the very machine that asks: what is sent there goes over no network. */
+export const isLocal = (address: string): boolean =>
+	["localhost", "127.0.0.1", "[::1]"].includes(new URL(address).hostname);
+
 /** `text` as an origin (`http://host:port`), undefined for anything else: no sign-in, path or query. */
 export function readAddress(text: string): string | undefined {
 	let url: URL;

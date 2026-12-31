@@ -2,50 +2,94 @@
 import {
 	type Caller,
 	type Ctx,
-	callerKeyOf,
 	defineFacet,
 	forbidden,
 	invalid,
-	isChordError,
-	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	uuidv7,
-	Workspace,
 } from "@earendil-works/pi-roam/v1";
-import { OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { thingServer } from "@earendil-works/pi-roam/v1/server";
+import { asChecked, asPiAdmin, checkPiAdmin, isOwner } from "./admin.ts";
+import { serveAi } from "./ai/object.ts";
+import { AiValue, NO_AI } from "./ai/own.server.ts";
+import { serveAiPages } from "./ai/pages.ts";
 import { defaultAddress, readAddress } from "./backend/address.ts";
 import { sameRun, TableKind } from "./contract.ts";
 import { serveDesk } from "./desk-object.ts";
+import { NO_EDITOR } from "./editor/model.ts";
+import { serveEditor } from "./editor/object.ts";
+import { EditorValue, TableEditor } from "./editor/own.ts";
 import { serveFeed } from "./feed-object.ts";
 import { fileUrl, serveFiles } from "./file-routes.ts";
-import { START_LAYOUT } from "./grid/geometry.ts";
+import { tidied } from "./grid/geometry.ts";
+import { serveLaunch } from "./launch-object.ts";
 import { messages } from "./messages.ts";
 import {
 	AddressValue,
 	ChoiceValue,
+	ControlValue,
 	DraftValue,
+	LaunchValue,
 	LayoutValue,
 	LightsValue,
 	NO_SCAN,
+	ProgramsValue,
 	ScanValue,
+	TableControl,
 	TableDesk,
 	TableFeed,
+	TableLaunch,
 } from "./own.server.ts";
+import { servePreviews } from "./preview/object.ts";
+import { TablePreview } from "./preview/own.ts";
+import { programRefused } from "./program-refusal.ts";
+import { NO_CONTROL } from "./run-control.ts";
+import { serveControl } from "./run-control-object.ts";
+import { serveHolds } from "./send-once.ts";
+import { serveTools } from "./tools/object.ts";
+import { elsewhere, TableTools, ToolsValue } from "./tools/own.ts";
 
 export default defineFacet((host) => {
 	serveFeed(host);
 	serveDesk(host);
+	serveAi(host);
+	serveAiPages(host);
+	serveControl(host);
+	serveLaunch(host);
+	serveHolds(host);
+	serveEditor(host);
+	servePreviews(host);
+	serveTools(host);
 	serveFiles(host);
 	thingServer(host, TableKind, {
-		values: [AddressValue, LayoutValue, ChoiceValue, DraftValue, LightsValue, ScanValue],
+		values: [
+			...[AddressValue, LayoutValue, ChoiceValue, DraftValue, LightsValue, ScanValue],
+			...[ControlValue, LaunchValue, ProgramsValue, EditorValue, ToolsValue, AiValue],
+		],
 		implement: ({ thing, workspace, caller, self }) => {
 			const address = AddressValue.at(self, thing);
 			const layout = LayoutValue.at(self, thing);
 			const choice = ChoiceValue.at(self, thing);
 			const lights = LightsValue.at(self, thing);
 			const scan = ScanValue.at(self, thing);
+			const ai = AiValue.at(self, thing);
+			const kept = ControlValue.at(self, thing);
+			const edited = EditorValue.at(self, thing);
+			const setTools = ToolsValue.at(self, thing);
+			const confirmed = ProgramsValue.at(self, thing);
 			const feed = self.get(TableFeed, { table: thing });
 			const desk = self.get(TableDesk, { table: thing });
+			const control = self.get(TableControl, { table: thing });
+			const editor = self.get(TableEditor, { table: thing });
+			const preview = self.get(TablePreview, { table: thing });
+			const tools = self.get(TableTools, { table: thing });
+			/** A program put on the machine is an owner's to want. */
+			const ownerFor = (kind: string, ctx: Ctx<PiRoamPrincipal>) => async () => {
+				if (kind === "install" && !(await isOwner(caller, ctx))) throw programRefused();
+			};
+			const launch = self.get(TableLaunch, { table: thing });
+			const asOwner = <T>(ctx: Ctx<PiRoamPrincipal>, act: (caller: string) => Promise<T>) =>
+				asChecked(() => checkOwner(caller, ctx, "onlyOwnerRuns"), act);
 			return {
 				address: () => self.derive([address.value], ([set]) => set || (defaultAddress() ?? "")),
 				layout: () => layout.value,
@@ -66,16 +110,66 @@ export default defineFacet((host) => {
 				draft: () => desk.draft,
 				lights: () => lights.value,
 				scan: () => desk.scan,
+				control: () => control.control,
+				editor: () => editor.editor,
+				editorPicture: ({ key }, ctx) => fileUrl("edit", workspace, thing, key, ctx),
+				editorOrder: (args, ctx) => asPiAdmin(ctx, (caller) => editor.order({ ...args, caller }, ctx)),
+				editorPreview: async (args, ctx) => {
+					const { key, words } = await asPiAdmin(ctx, (caller) => editor.look({ args, caller }, ctx));
+					return { url: key === "" ? "" : await fileUrl("edit", workspace, thing, key, ctx), words };
+				},
+				editorSuggest: (args, ctx) => asPiAdmin(ctx, (caller) => editor.suggest({ args, caller }, ctx)),
+				previews: () => preview.previews,
+				previewUrl: ({ key }, ctx) => fileUrl("preview", workspace, thing, key, ctx),
+				renderPreview: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return preview.render(args, ctx);
+				},
+				tools: () => tools.tools,
+				setToolForm: async (part, ctx) => {
+					await setTools.update((now) => ({ ...now, form: { ...now.form, ...part } }), ctx);
+					return null;
+				},
+				setToolValues: async (args, ctx) => tools.setValues({ ...args, owner: await isOwner(caller, ctx) }, ctx),
+				stackParams: (ctx) => tools.stackParams(ctx),
+				stackReportUrl: async (ctx) => {
+					const key = await tools.reportKey(ctx);
+					return key === "" ? "" : fileUrl("stack-report", workspace, thing, key, ctx);
+				},
+				setAstap: async (part, ctx) => {
+					if (!(await isOwner(caller, ctx))) throw programRefused();
+					await setTools.update((now) => ({ ...now, form: { ...now.form, ...part } }), ctx);
+					return null;
+				},
+				lookTool: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return tools.look(args, ctx);
+				},
+				planTool: (args, ctx) => asPiAdmin(ctx, () => tools.plan(args, ctx), ownerFor(args.order.kind, ctx)),
+				startTool: (args, ctx) =>
+					asPiAdmin(ctx, (caller) => tools.start({ ...args, caller }, ctx), ownerFor(args.order.kind, ctx)),
+				lookUnclearTool: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return tools.lookUnclear(args, ctx);
+				},
+				releaseTool: (args, ctx) =>
+					asPiAdmin(ctx, (caller) => tools.free({ ...args, caller }, ctx), ownerFor(args.kind, ctx)),
+				cancelTool: (args, ctx) => asPiAdmin(ctx, (caller) => tools.cancel({ ...args, caller }, ctx)),
+				launches: () => launch.launches,
 				catalog: (ctx) => desk.catalog(ctx),
 				help: (args, ctx) => desk.help(args, ctx),
 				askAgain: async (ctx) => {
 					await desk.askAgain(ctx);
 					return feed.askAgain(ctx);
 				},
-				editParams: (args, ctx) => desk.editParams(args, ctx),
+				editParams: async (args, ctx) => desk.editParams({ ...args, owner: await isOwner(caller, ctx) }, ctx),
+				confirmProgram: async (args, ctx) => {
+					if (!(await isOwner(caller, ctx))) throw programRefused();
+					return desk.confirmProgram(args, ctx);
+				},
 				clearDraft: (ctx) => desk.clearDraft(ctx),
 				setSituation: (args, ctx) => desk.setSituation(args, ctx),
-				loadValues: (args, ctx) => desk.loadValues(args, ctx),
+				loadValues: async (args, ctx) => desk.loadValues({ ...args, owner: await isOwner(caller, ctx) }, ctx),
 				rebase: (args, ctx) => desk.rebase(args, ctx),
 				setLights: async (fields, ctx) => {
 					await lights.update((now) => ({ ...now, ...fields }), ctx);
@@ -117,6 +211,38 @@ export default defineFacet((host) => {
 					await checkPiAdmin(ctx);
 					return desk.saveConfig(args, ctx);
 				},
+				planResume: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return control.plan(args, ctx);
+				},
+				startResume: (args, ctx) => asPiAdmin(ctx, (caller) => control.start({ ...args, caller }, ctx)),
+				lookStop: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return control.lookStop(args, ctx);
+				},
+				stopRun: (args, ctx) => asPiAdmin(ctx, (caller) => control.stop({ ...args, caller }, ctx)),
+				planStart: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return launch.plan(args, ctx);
+				},
+				startRun: (args, ctx) => asPiAdmin(ctx, (caller) => launch.start({ ...args, caller }, ctx)),
+				stopQueue: (args, ctx) => asPiAdmin(ctx, (caller) => launch.stopQueue({ ...args, caller }, ctx)),
+				makeReport: (args, ctx) => asPiAdmin(ctx, (caller) => launch.report({ ...args, caller }, ctx)),
+				lookDelete: async (args, ctx) => {
+					await checkOwner(caller, ctx, "onlyOwnerRuns");
+					return launch.lookDelete(args, ctx);
+				},
+				deleteRun: (args, ctx) => asOwner(ctx, (caller) => launch.remove({ ...args, caller }, ctx)),
+				lookGrant: async (args, ctx) => {
+					await checkOwner(caller, ctx, "onlyOwnerRuns");
+					return launch.lookGrant(args, ctx);
+				},
+				grantFolder: (args, ctx) => asOwner(ctx, (caller) => launch.grant({ ...args, caller }, ctx)),
+				lookUnclear: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return control.lookUnclear(args, ctx);
+				},
+				releaseUnclear: (args, ctx) => asPiAdmin(ctx, (caller) => control.free({ ...args, caller }, ctx)),
 				move: async ({ tile, x, y }, ctx) => {
 					await layout.update((now) => ({ ...now, [tile]: { ...now[tile], x, y } }), ctx);
 					return null;
@@ -125,8 +251,8 @@ export default defineFacet((host) => {
 					await layout.update((now) => ({ ...now, [tile]: { ...now[tile], folded } }), ctx);
 					return null;
 				},
-				tidy: async (ctx) => {
-					await layout.update(() => START_LAYOUT, ctx);
+				tidy: async ({ heights }, ctx) => {
+					await layout.update((now) => tidied(now, heights), ctx);
 					return null;
 				},
 				watchRun: async ({ run }, ctx) => {
@@ -144,7 +270,9 @@ export default defineFacet((host) => {
 					return null;
 				},
 				setAddress: async ({ address: typed }, ctx) => {
-					await checkOwner(caller, ctx);
+					// The server calls the address from its own machine, so choosing it is no right of a place: whoever makes a
+					// session or a table is an Admin there.
+					await checkOwner(caller, ctx, "onlyOwner");
 					// Empty: none of its own, so the default one.
 					const own = typed.trim() === "" ? "" : readAddress(typed);
 					if (own === undefined) {
@@ -156,6 +284,13 @@ export default defineFacet((host) => {
 					if ((own || defaultAddress()) !== (address.value.value || defaultAddress())) {
 						await choice.update(() => ({ watched: null, compared: [] }), ctx);
 						await scan.update(() => ({ job: "", scan: NO_SCAN }), ctx);
+						// A question's name counts for good: put to another backend it would be asked twice.
+						await ai.update(({ known }) => ({ ...NO_AI, known }), ctx);
+						await kept.update(() => NO_CONTROL, ctx);
+						await edited.update(() => NO_EDITOR, ctx);
+						await setTools.update(elsewhere, ctx);
+						// A path on another machine names another program.
+						await confirmed.update(() => ({}), ctx);
 					}
 					await address.update(() => own, ctx);
 					return null;
@@ -167,41 +302,18 @@ export default defineFacet((host) => {
 
 /**
  * Refuses a caller who isn't an owner of the Pi. The server calls the address from its own machine, so choosing it is no
- * right of a place: whoever makes a session or a table is an Admin there.
+ * right of a place: whoever makes a session or a table is an Admin there. Nor is what can't be taken back.
  */
-async function checkOwner(caller: Caller, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	if (caller.kind === "person") {
-		const access = await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) });
-		if (access.owner.value) return;
-	}
-	throw forbidden("tile-compile: only an owner of the Pi may set the backend's address", {
-		message: messages.message("onlyOwner"),
+async function checkOwner(
+	caller: Caller,
+	ctx: Ctx<PiRoamPrincipal>,
+	words: "onlyOwner" | "onlyOwnerRuns",
+): Promise<void> {
+	if (await isOwner(caller, ctx)) return;
+	throw forbidden("tile-compile: only an owner of the Pi may do this", {
+		message: messages.message(words),
 	});
 }
 
 /** More filters than a wheel holds. */
 const FILTERS = 40;
-
-/**
- * Refuses a caller who isn't an Admin of the Pi itself. A scan, a look through folders and a save reach the machine and
- * everyone's next run, so they follow the role at the Pi's root: whoever makes a session is an Admin there, and could
- * take a table along.
- */
-async function checkPiAdmin(ctx: Ctx<PiRoamPrincipal>): Promise<void> {
-	if (ctx.principal?.kind === "person") {
-		try {
-			const pi = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
-			try {
-				// Share is an Admin's.
-				if (pi.setRole !== undefined) return;
-			} finally {
-				pi.release();
-			}
-		} catch (error) {
-			if (!isChordError(error) || error.code !== "forbidden") throw error;
-		}
-	}
-	throw forbidden("tile-compile: only an Admin of the Pi may reach the machine from a table", {
-		message: messages.message("onlyPiAdmin"),
-	});
-}

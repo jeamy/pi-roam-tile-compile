@@ -56,6 +56,60 @@ export const SCHEMA = {
 	},
 };
 
+/** With the parameters of the last phase, for resuming a run from there. */
+export const RESUME_SCHEMA = {
+	properties: {
+		...SCHEMA.properties,
+		bge: {
+			properties: {
+				...SCHEMA.properties.bge.properties,
+				autobge: {
+					properties: {
+						patch_size: { type: "integer", minimum: 3, maximum: 101, default: 35 },
+						poly_degree: { type: "integer", minimum: 1, maximum: 6, default: 2 },
+						rbf_smooth: { type: "number", minimum: 0, maximum: 10, default: 2 },
+						exclusion_polygons: { type: "array", default: [] },
+						user_sample_points: { type: "array", default: [] },
+					},
+				},
+			},
+		},
+		astrometry: {
+			properties: {
+				astap_bin: { type: "string", default: "" },
+				astap_data_dir: { type: "string", default: "" },
+			},
+		},
+		hypermetric_stretch: {
+			properties: {
+				enabled: { type: "boolean", default: true },
+				target_bg: { type: "number", minimum: 0, maximum: 1, default: 0.1 },
+				output_rgb: { type: "string", default: "stacked_rgb_hms.fits" },
+				mode: { type: "string", enum: ["ready_to_use", "scientific"], default: "ready_to_use" },
+				protect_b: { type: "number", minimum: 0, default: 6 },
+				local_contrast: { properties: { strength: { type: "number", minimum: 0, maximum: 3, default: 0.6 } } },
+			},
+		},
+	},
+};
+
+/** With what the colour calibration's tool takes besides. */
+export const TOOLS_SCHEMA = {
+	properties: {
+		...RESUME_SCHEMA.properties,
+		pcc: {
+			properties: {
+				...SCHEMA.properties.pcc.properties,
+				source: { type: "string", enum: ["auto", "siril", "vizier_gaia", "vizier_apass"], default: "auto" },
+				siril_catalog_dir: { type: "string", default: "" },
+				min_stars: { type: "integer", minimum: 3, default: 10 },
+				sigma_clip: { type: "number", exclusiveMinimum: 0, default: 2.5 },
+				highlight_knee: { type: "number", default: 0.85 },
+			},
+		},
+	},
+};
+
 /** What the runner takes where the file says nothing: another value than the schema's in one place. */
 export const DEFAULTS = { config: { pcc: { k_max: 3.5 } } };
 

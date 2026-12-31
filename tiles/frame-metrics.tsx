@@ -2,8 +2,10 @@
 import { Button } from "@earendil-works/elanor-react";
 import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useAiWords } from "../ai/state.tsx";
+import { AskAi } from "../ai/tile.tsx";
 import { atCeiling, FWHM_CEILING, FWHM_UNSURE } from "../checks.ts";
-import type { FrameValues, Measures } from "../contract.ts";
+import type { FrameValues, Measures, RunRef } from "../contract.ts";
 import type { Reading } from "../table-view.tsx";
 import { useWords } from "../words.ts";
 import { heightOf, lineOf, rangeOf, stretchesOf } from "./course.ts";
@@ -35,7 +37,8 @@ export function FrameMetrics({ measures, read }: { readonly measures: Measures; 
 			</p>
 		);
 	}
-	if (values !== undefined && values.fwhm.length > 0) return <Curves key={values.fwhm.length} values={values} />;
+	if (values !== undefined && values.fwhm.length > 0)
+		return <Curves key={values.fwhm.length} run={measures.run} values={values} />;
 	if (!failed) return <output>{t("framesReading")}</output>;
 	return (
 		<p>
@@ -70,7 +73,28 @@ function useFrames(read: Reading | undefined, key: string) {
 	return { values, failed, again: () => setTried((n) => n + 1) };
 }
 
-function Curves({ values }: { readonly values: FrameValues }) {
+/** The frame's values go along as words: the backend has no reference for a single frame. */
+function AskFrame(props: {
+	readonly run: RunRef;
+	readonly values: FrameValues;
+	readonly at: number;
+	readonly state: string;
+}) {
+	const { run, values, at, state } = props;
+	const t = useWords();
+	const a = useAiWords();
+	const { id, dir } = run;
+	const list = CURVES.map(({ of, title }) => `${t(title)}: ${valueText(t, of, values[of][at] ?? null)}`);
+	return (
+		<AskAi
+			subject={{ kind: "run", run: { id, dir } }}
+			text={[a("textFrame", at + 1, id), ...list, state].join("\n")}
+			title={t("frame", at + 1)}
+		/>
+	);
+}
+
+function Curves({ values, run }: { readonly values: FrameValues; readonly run: RunRef }) {
 	const t = useWords();
 	const count = values.fwhm.length;
 	const lost = lostGroups(values.groups);
@@ -146,6 +170,7 @@ function Curves({ values }: { readonly values: FrameValues }) {
 					{state}
 					{ceiling !== "" && <span className={styles.ceiling}>{ceiling}</span>}
 				</span>
+				<AskFrame at={at} run={run} state={state} values={values} />
 			</div>
 			<div className={styles.timeline}>
 				<Drawn values={values} />

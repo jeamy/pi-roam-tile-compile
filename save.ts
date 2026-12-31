@@ -2,12 +2,13 @@
 // the save names the text it was made from, so nobody's change is written over. A save whose answer didn't come is never
 // sent again: the file says whether it was carried out.
 
-import { type Check, checkConfig, hashOf, writeConfig } from "./backend/config.ts";
+import { type Check, checkConfig, hashOf, readCurrent, writeConfig } from "./backend/config.ts";
 import { BackendFailure, problemOf } from "./backend/failure.ts";
 import { type Basis, basisOf, draftChanges, draftText, foreignChanges, type StoredDraft } from "./config/draft.ts";
 import { readValue, typedOf } from "./config/values.ts";
 import type { ConfigWatch } from "./config-watch.ts";
 import type { Review, Saved } from "./contract.ts";
+import { programChanges, programsOf } from "./programs.ts";
 
 const NOTHING_FOUND = { errors: [], warnings: [], pathIssues: [] };
 
@@ -18,9 +19,13 @@ async function look(
 	address: string,
 	watch: ConfigWatch,
 	draft: () => StoredDraft,
+	confirmed: Readonly<Record<string, string>>,
 	signal: AbortSignal,
 ): Promise<Ready | { readonly review: Review }> {
-	let answer: Omit<Review, "kind" | "problem"> = { rev: draft().rev, changes: [], blocked: null, ...NOTHING_FOUND };
+	let answer: Omit<Review, "kind" | "problem"> = {
+		...{ rev: draft().rev, changes: [], blocked: null, programs: [] },
+		...NOTHING_FOUND,
+	};
 	try {
 		const { params, current } = await watch.refresh(signal);
 		const now = draft();
@@ -43,6 +48,9 @@ async function look(
 			return { review: { ...end("unwritable").review, blocked: { path, why } } };
 		}
 		const yaml = changed.text;
+		answer = { ...answer, programs: programChanges(programsOf(yaml), programsOf(basis.yaml), confirmed) };
+		// Not even checked: nothing with it leaves the table.
+		if (answer.programs.some((one) => !one.confirmed)) return end("unconfirmed");
 		const { ok, ...found } = await checkConfig(address, yaml, signal);
 		const review: Review = { ...answer, ...found, kind: ok ? "ready" : "invalid", problem: "none" };
 		return { review, yaml, basis };
@@ -59,9 +67,13 @@ export const reviewDraft = async (...args: Parameters<typeof look>): Promise<Rev
  */
 export async function saveDraft(props: {
 	readonly address: string;
+	/** Whether the table still asks `address`: the watch and the draft are of the one it asks. */
+	readonly isThere: () => boolean;
 	readonly watch: ConfigWatch;
 	readonly draft: () => StoredDraft;
 	readonly rev: number;
+	/** The program values an owner let be sent (`programs.ts`). */
+	readonly confirmed: Readonly<Record<string, string>>;
 	readonly sending: (sha: string, edits: StoredDraft["edits"]) => Promise<unknown>;
 	/** Forgets what `sending` stored: the backend said no. */
 	readonly refused: (sha: string) => Promise<unknown>;
@@ -69,18 +81,18 @@ export async function saveDraft(props: {
 	readonly saved: (basis: Basis) => Promise<unknown>;
 	readonly signal: AbortSignal;
 }): Promise<Saved> {
-	const { address, watch, draft, rev, sending, refused, saved, signal } = props;
+	const { address, isThere, watch, draft, rev, confirmed, sending, refused, saved, signal } = props;
 	const answer = (kind: Saved["kind"], problem: Saved["problem"] = "none", errors: string[] = []): Saved => ({
 		kind,
 		problem,
 		errors,
 	});
 	const written = draft();
-	if (written.rev !== rev) return answer("moved");
-	const ready = await look(address, watch, draft, signal);
+	if (written.rev !== rev || !isThere()) return answer("moved");
+	const ready = await look(address, watch, draft, confirmed, signal);
 	const { review } = ready;
 	// Someone changed the draft since it was looked at.
-	if (draft().rev !== rev) return answer("moved");
+	if (draft().rev !== rev || !isThere()) return answer("moved");
 	if (review.kind === "failed") return answer("notSaved", review.problem);
 	if (review.kind !== "ready" || !("yaml" in ready)) {
 		return answer(review.kind === "ready" ? "notSaved" : review.kind, "none", review.errors);
@@ -88,6 +100,10 @@ export async function saveDraft(props: {
 	const { yaml, basis } = ready;
 	const sha = hashOf(yaml);
 	await sending(sha, written.edits);
+	if (!isThere()) {
+		await refused(sha);
+		return answer("moved");
+	}
 	let words: string[] = [];
 	let carried = false;
 	let conflict = false;
@@ -105,10 +121,13 @@ export async function saveDraft(props: {
 	}
 	try {
 		// Read by the watch, the file takes the save into the draft.
-		const { current } = await watch.refresh(signal);
+		const file = () => readCurrent(address, signal);
+		let current = isThere() ? (await watch.refresh(signal)).current : await file();
+		// Another backend's file, read as the table changed over, tells nothing of this one.
+		if (!isThere()) current = await file();
 		if (current.sha === sha) return answer("saved");
 		if (carried) {
-			await saved({ ...basis, sha, yaml });
+			if (isThere()) await saved({ ...basis, sha, yaml });
 			return answer("saved");
 		}
 		// Only now: whoever was faster may have saved the very same text.

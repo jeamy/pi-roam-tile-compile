@@ -60,6 +60,7 @@ async function open(viewport: Viewport = DESKTOP, language = "en-GB") {
 	await browser.call("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: language });
 	await opened.open(targetPath([pi], { kind: "thing", workspace: pi, thing: table }));
 	await shows("[data-tile-compile]");
+	await browser.evaluate('document.querySelector("[data-show-all]")?.click()');
 	return browser;
 }
 const find = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;

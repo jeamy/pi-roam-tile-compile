@@ -101,7 +101,19 @@ describe("the course", () => {
 		const { log } = await logOf(run);
 		await log.read(signal);
 		const asked = (kind: "stop" | "resume", seq: number, at: string) => ({
-			...{ kind, seq, at, run: run.id, dir: "", runsDir: "", fromPhase: "BGE", job: "", stopped: [], raw: "{}" },
+			...{
+				kind,
+				seq,
+				at,
+				run: run.id,
+				dir: "",
+				runsDir: "",
+				fromPhase: "BGE",
+				job: "",
+				jobType: "",
+				stopped: [],
+				raw: "{}",
+			},
 		});
 		const trace = {
 			began: [asked("resume", 2, "2030-01-05T20:09:00Z")],

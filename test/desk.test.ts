@@ -49,6 +49,30 @@ const edits = (table: Table) =>
 	Object.fromEntries(Object.entries(table.draft!.value.edits).map(([path, { json }]) => [path, json]));
 const saves = () => backend.posts.filter(({ path }) => path === "/api/config/save");
 
+/**
+ * Lets `send` ask for something at `path`, leaves once the backend has it, and waits: by default longer than a table
+ * without anyone stays. Answers what lets the backend answer.
+ */
+async function leaving(table: TableId, path: string, send: Work, ms = 22_000): Promise<() => void> {
+	let answer = () => {};
+	const held = new Promise<void>((done) => {
+		answer = done;
+	});
+	await k.holding(await personAt("Ann", "admin"), k.pi, table, async (ref, ctx) => {
+		let isThere = false;
+		backend.hold = (one) => {
+			if (one !== path) return undefined;
+			isThere = true;
+			return held;
+		};
+		await send(ref, ctx);
+		while (!isThere) await new Promise((done) => setTimeout(done, 5));
+	});
+	// The desk goes some seconds after those that hold it, and they after the table.
+	await new Promise((done) => setTimeout(done, ms));
+	return answer;
+}
+
 /** A new table held by an Admin of the Pi, its config read. */
 async function atTable(work: Work, rung: "editor" | "admin" = "admin"): Promise<TableId> {
 	const table = await k.thingIn(k.pi);
@@ -133,7 +157,7 @@ describe("the draft", () => {
 	it("takes a preset's or the shown run's values in as changes, and names the keys it left out", async () => {
 		await atTable(async (table, ctx) => {
 			const loaded = await table.loadValues!({ preset: "wide.yaml" }, ctx);
-			assert.deepEqual(loaded, { changed: 2, unknown: ["bge.gone_key"] });
+			assert.deepEqual(loaded, { changed: 2, unknown: ["bge.gone_key"], programs: [] });
 			assert.deepEqual(edits(table), { "registration.star_topk": "200", "bge.method": '"autobge"' });
 			await until(table.config!, ({ run }) => run?.name === "night-1", within("the run's config", ctx));
 			await table.loadValues!({ preset: null }, ctx);
@@ -250,6 +274,70 @@ describe("a save", () => {
 			assert.equal(ref.config!.value.foreign, null);
 			assert.deepEqual(edits(ref), {});
 		});
+	});
+
+	for (const how of ["save", "refuse"] as const) {
+		it(`is seen through although everyone left, and the table opens meanwhile (${how})`, async () => {
+			const table = await k.thingIn(k.pi);
+			let sent = "";
+			const answer = await leaving(table, "/api/config/save", async (ref, ctx) => {
+				await ready(ref, ctx);
+				await ref.editParams!(hand("registration.star_topk", "120"), ctx);
+				const { rev } = await ref.review!(ctx);
+				if (how === "refuse") backend.onSave = "refuse";
+				void ref.saveConfig!({ rev }, ctx).catch(() => {});
+			});
+			await k.holding(await personAt("Ben", "admin"), k.pi, table, async (ref, ctx) => {
+				await ready(ref, ctx);
+				// Nothing is called saved while nobody knows.
+				assert.deepEqual(edits(ref), { "registration.star_topk": "120" });
+				assert.equal(ref.config!.value.values["registration.star_topk"], "80");
+				answer();
+				if (how === "save") {
+					await until(ref.draft!, ({ edits }) => Object.keys(edits).length === 0, within("the save", ctx));
+					assert.equal(ref.config!.value.values["registration.star_topk"], "120");
+					assert.equal(ref.config!.value.foreign, null);
+					return;
+				}
+				while (saves().length === 0) await new Promise((done) => setTimeout(done, 5));
+				await new Promise((done) => setTimeout(done, 300));
+				assert.deepEqual(edits(ref), { "registration.star_topk": "120" }, "it stays to be saved");
+				// The no was noted: the same text saved by someone else is theirs.
+				sent = String(saves()[0]!.body.yaml);
+				await ref.editParams!(hand("registration.star_topk", null), ctx);
+				await ref.editParams!(hand("pcc.k_max", "2"), ctx);
+				backend.config = sent;
+				await ref.askAgain!(ctx);
+				await until(ref.config!, ({ foreign }) => foreign?.length === 1, within("their change", ctx));
+			});
+			assert.equal(saves().length, 1);
+		});
+	}
+
+	it("is told by the backend it was sent to, not by the one the table asks since", async () => {
+		const other = await FakeBackend.start(finishedRun("elsewhere"));
+		try {
+			const table = await k.thingIn(k.pi);
+			const ann = await personAt("Ann", "admin");
+			await k.things.setOwner({ person: ann.person, owner: true }, context);
+			await k.holding(ann, k.pi, table, async (ref, ctx) => {
+				await ready(ref, ctx);
+				await ref.editParams!(hand("registration.star_topk", "120"), ctx);
+				const { rev } = await ref.review!(ctx);
+				backend.onSave = "lose";
+				backend.hold = async (path) => {
+					if (path !== "/api/config/save") return;
+					// The very text it is about, at the other one.
+					other.config = backend.config.replace("star_topk: 80", "star_topk: 120");
+					await ref.setAddress!({ address: other.address }, ctx);
+					await until(ref.config!, ({ values }) => values["registration.star_topk"] === "120", within("it", ctx));
+				};
+				assert.equal((await ref.saveConfig!({ rev }, ctx)).kind, "notSaved");
+			});
+			assert.deepEqual([backend.config.includes("120"), other.posts], [false, []]);
+		} finally {
+			await other.down();
+		}
 	});
 
 	it("is known as the table's own when neither the answer nor the file could be read, also after a restart", async () => {
@@ -384,6 +472,50 @@ describe("a save", () => {
 const LIGHTS = ["/made-up/lights"];
 
 describe("a scan of the lights", () => {
+	it("is noted although everyone left before the backend named its job", async () => {
+		const table = await k.thingIn(k.pi);
+		const answer = await leaving(
+			table,
+			"/api/scan",
+			async (ref, ctx) => {
+				await ready(ref, ctx);
+				await until(ref.connection!, ({ state }) => state === "online", within("the runs", ctx));
+				await ref.setLights!({ input: LIGHTS[0]! }, ctx);
+				void ref.scanLights!({ folders: LIGHTS, besideRun: false }, ctx).catch(() => {});
+				// The backend is waited for 20 s at most.
+			},
+			11_500,
+		);
+		await k.holding(await personAt("Ben", "admin"), k.pi, table, async (ref, ctx) => {
+			await ready(ref, ctx);
+			assert.equal(ref.scan!.value.state, "unclear");
+			await refused(ref.scanLights!({ folders: LIGHTS, besideRun: false }, ctx), "invalid", "scanGoesOn");
+			answer();
+			await until(ref.scan!, ({ state }) => state === "running", within("the job", ctx));
+		});
+	});
+
+	it("isn't noted at a table that asks another backend since", async () => {
+		const other = await FakeBackend.start(finishedRun("elsewhere"));
+		try {
+			const table = await k.thingIn(k.pi);
+			const ann = await personAt("Ann", "admin");
+			await k.things.setOwner({ person: ann.person, owner: true }, context);
+			await k.holding(ann, k.pi, table, async (ref, ctx) => {
+				await ready(ref, ctx);
+				await until(ref.connection!, ({ state }) => state === "online", within("the runs", ctx));
+				await ref.setLights!({ input: LIGHTS[0]! }, ctx);
+				backend.hold = async (path) => {
+					if (path === "/api/scan") await ref.setAddress!({ address: other.address }, ctx);
+				};
+				await ref.scanLights!({ folders: LIGHTS, besideRun: false }, ctx);
+				assert.equal(ref.scan!.value.state, "none");
+			});
+		} finally {
+			await other.down();
+		}
+	});
+
 	const finish = (id: string, result: object, state = "ok") =>
 		backend.jobs.set(id, { type: "scan", state, data: { result } });
 
@@ -555,4 +687,51 @@ it("has no way to start, stop, resume or delete, and never uses the calls that s
 	const allowed = ["/api/config/validate", "/api/config/save", "/api/scan"];
 	assert.ok(backend.posts.every(({ path }) => allowed.includes(path)));
 	assert.ok(saves().every(({ body }) => typeof body.expected_source_sha256 === "string"));
+});
+
+describe("the live editor", () => {
+	const opened = (table: Table, ctx: Ctx<PiRoamPrincipal>) =>
+		until(table.monitor!, (monitor) => monitor?.picture != null, within("the result", ctx));
+	const step = { type: "contrast", params: '{"amount":0.2}' };
+
+	it("is an Admin's of the Pi, as each step writes into the run's folder; everyone else sees it", async () => {
+		await atTable(async (table, ctx) => {
+			await opened(table, ctx);
+			await refused(table.editorOrder!({ order: { kind: "open", sure: true } }, ctx), "forbidden", "onlyPiAdmin");
+			await refused(table.editorPreview!({ seen: "", step }, ctx), "forbidden", "onlyPiAdmin");
+			await refused(table.editorSuggest!({ seen: "", command: "levels" }, ctx), "forbidden", "onlyPiAdmin");
+			assert.equal(table.editor!.value.phase, "closed");
+			assert.deepEqual(backend.posts, []);
+		}, "editor");
+	});
+
+	it("keeps its steps over a restart, and shows both people the same", async () => {
+		const table = await atTable(async (table, ctx) => {
+			await opened(table, ctx);
+			assert.equal((await table.editorOrder!({ order: { kind: "open", sure: true } }, ctx)).kind, "done");
+			await until(table.editor!, ({ phase }) => phase === "open", within("the editor", ctx));
+			const seen = table.editor!.value.picture;
+			assert.equal((await table.editorOrder!({ order: { kind: "apply", seen, step } }, ctx)).kind, "done");
+			await until(table.editor!, ({ steps }) => steps.length === 1, within("the step", ctx));
+		});
+		await k.reload();
+		// Nobody is at it: its session is ended.
+		const end = Date.now() + 5000;
+		while (backend.editor.sessions.size > 0 && Date.now() < end) await new Promise((done) => setTimeout(done, 20));
+		assert.equal(backend.editor.sessions.size, 0);
+		const { held } = await k.holders([await personAt("Ben", "editor"), await personAt("Cem", "admin")], k.pi, table);
+		for (const { ref, ctx } of held) {
+			await until(ref.editor!, ({ steps, busy }) => steps.length === 1 && busy === "", within("the steps", ctx));
+			assert.deepEqual([ref.editor!.value.phase, ref.editor!.value.steps], ["paused", [step]]);
+		}
+	});
+
+	it("sends no picture through the table's state", async () => {
+		await atTable(async (table, ctx) => {
+			await opened(table, ctx);
+			await table.editorOrder!({ order: { kind: "open", sure: true } }, ctx);
+			await until(table.editor!, ({ picture }) => picture !== "", within("the picture", ctx));
+			assert.ok(JSON.stringify(table.editor!.value).length < 1000);
+		});
+	});
 });

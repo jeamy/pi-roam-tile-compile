@@ -166,7 +166,7 @@ const FirstLayout = obj({
 	runs: FirstPlace,
 	statistics: FirstPlace,
 });
-const { protocol: _later, ...FIRST_START } = START_LAYOUT;
+const { protocol: _later, editor: _latest, tools: _tools, ai: _ai, ...FIRST_START } = START_LAYOUT;
 const DeskKind = tileCompilePlugin.thing("table", {
 	version: 2,
 	state: { layout: FirstLayout },
@@ -280,9 +280,11 @@ async function opensAsItWas(draftVersion: 1 | 2): Promise<void> {
 				const now = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
 				assert.deepEqual(now.draft!.value, { rev: 7, edits, situations: draft.situations });
 				assert.deepEqual(now.lights!.value, lights);
-				const { protocol, ...others } = now.layout!.value;
+				const { protocol, editor, tools, ai, ...others } = now.layout!.value;
 				assert.deepEqual(others, layout);
-				assert.equal(protocol.folded, false);
+				assert.deepEqual([protocol.folded, editor.folded, tools.folded, ai.folded], [false, false, true, true]);
+				assert.equal(now.editor!.value.phase, "closed");
+				assert.deepEqual(now.tools!.value.jobs, []);
 				await until(now.config!, ({ foreign }) => foreign !== null, within("the change since", ctx));
 				assert.deepEqual(now.draft!.value, { rev: 7, edits, situations: draft.situations });
 				await now.editParams!({ changes: [{ path: "bge.method", typed: null }], from: "hand" }, ctx);
@@ -309,23 +311,25 @@ it("makes a layout of anything stored", () => {
 });
 
 describe("a layout of version 2", () => {
-	const { protocol: _protocol, ...before } = START_LAYOUT;
-	/** Whether the protocol covers a tile, taking each for as high as it may well be. */
+	const { protocol: _protocol, editor: _editor, tools: _tools, ai: _ai, ...before } = START_LAYOUT;
+	/** The tiles that a later one covers, taking each for as high as it may well be. */
 	const covers = (layout: Layout) =>
-		TILE_NAMES.filter((name) => name !== "protocol").filter((name) => {
-			const [a, b] = [layout.protocol, layout[name]];
-			return (
-				a.x < b.x + TILE_WIDTH[name] &&
-				b.x < a.x + TILE_WIDTH.protocol &&
-				Math.abs(a.y - b.y) < (b.folded ? 80 : 450)
-			);
-		});
+		(["protocol", "editor", "tools", "ai"] as const).flatMap((later) =>
+			TILE_NAMES.filter((name) => name !== later).filter((name) => {
+				const [a, b] = [layout[later], layout[name]];
+				return (
+					a.x < b.x + TILE_WIDTH[name] &&
+					b.x < a.x + TILE_WIDTH[later] &&
+					Math.abs(a.y - b.y) < (b.folded ? 80 : 450)
+				);
+			}),
+		);
 
 	it("nobody arranged becomes the start", () => {
 		assert.deepEqual(layoutOf(before, 2), START_LAYOUT);
 	});
 
-	it("keeps each tile where it is, the protocol in a free place", () => {
+	it("keeps each tile where it is, the later ones in free places", () => {
 		const far = { x: 20_000, y: 20_000, folded: false };
 		const arranged: Partial<Layout>[] = [
 			{ runs: { x: 1500, y: 640, folded: false } },
@@ -336,11 +340,21 @@ describe("a layout of version 2", () => {
 		];
 		for (const moved of arranged) {
 			const old = { ...before, ...moved };
-			const { protocol, ...others } = layoutOf(old, 2);
+			const { protocol, editor, tools, ai, ...others } = layoutOf(old, 2);
 			assert.deepEqual(others, old);
-			assert.deepEqual(covers({ protocol, ...others }), [], JSON.stringify([protocol, moved]));
-			assert.ok(Math.abs(protocol.x) <= 20_000 && Math.abs(protocol.y) <= 20_000);
+			assert.deepEqual(covers({ protocol, editor, tools, ai, ...others }), [], JSON.stringify([protocol, moved]));
+			for (const { x, y } of [protocol, editor, tools, ai])
+				assert.ok(Math.abs(x) <= 20_000 && Math.abs(y) <= 20_000);
 		}
+	});
+
+	it("of version 3 keeps its protocol too, and only the tools get a free place", () => {
+		const { tools: _new, ...third } = START_LAYOUT;
+		assert.deepEqual(layoutOf(third, 3), START_LAYOUT);
+		const old = { ...third, protocol: { x: 2050, y: 700, folded: false }, runs: { x: -300, y: 40, folded: true } };
+		const { tools, ...others } = layoutOf(old, 3);
+		assert.deepEqual(others, old);
+		assert.deepEqual(covers({ tools, ...others }), []);
 	});
 
 	it("opens with the table it is stored in, its tiles where they were", async () => {
@@ -394,9 +408,93 @@ describe("a layout of version 2", () => {
 				async (ctx) => {
 					const ref = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
 					await until(ref.protocol!, (protocol) => protocol !== null, within("the protocol", ctx));
-					const { protocol, ...others } = ref.layout!.value;
+					const { protocol, editor, tools, ai, ...others } = ref.layout!.value;
 					assert.deepEqual(others, old);
-					assert.deepEqual(covers({ protocol, ...others }), []);
+					assert.deepEqual(covers({ protocol, editor, tools, ai, ...others }), []);
+				},
+				context,
+				{ principal: ann },
+			);
+		} finally {
+			await k.close();
+			await backend.down();
+			delete process.env.TILE_COMPILE_ADDRESS;
+		}
+	});
+});
+
+describe("a layout of version 3", () => {
+	const { editor: _editor, tools: _tools, ai: _ai, ...before } = START_LAYOUT;
+
+	it("nobody arranged becomes the start", () => {
+		assert.deepEqual(layoutOf(before, 3), START_LAYOUT);
+	});
+
+	it("keeps every tile, the protocol too, and gives the live editor a free place", () => {
+		const taken = {
+			...before,
+			protocol: { x: 2050, y: 100, folded: false },
+			lights: { x: -500, y: 0, folded: true },
+		};
+		const { editor, tools, ai, ...others } = layoutOf(taken, 3);
+		assert.deepEqual(others, taken);
+		assert.notDeepEqual([editor.x, editor.y], [2050, 0]);
+		for (const one of [editor, tools, ai])
+			for (const { x, y } of Object.values(taken)) assert.ok(Math.abs(x - one.x) > 380 || Math.abs(y - one.y) > 80);
+		assert.ok(Math.abs(tools.x - editor.x) >= 430 || Math.abs(tools.y - editor.y) >= 460);
+	});
+
+	it("opens with the table it is stored in", async () => {
+		const ThirdLayout = obj({
+			...{ lights: Place, calibration: Place, parameters: Place, monitor: Place },
+			...{ protocol: Place, runs: Place, statistics: Place },
+		});
+		const ThirdKind = tileCompilePlugin.thing("table", {
+			version: 3,
+			state: { layout: ThirdLayout },
+			methods: { put: method(obj({ layout: ThirdLayout })) },
+			ticks: { read: { label: messages.message("tickRead"), gives: ["layout", "put"], atLeast: viewer } },
+		});
+		const ThirdValue = tileCompilePlugin.thingValue(ThirdKind, "layout", {
+			version: 3,
+			schema: ThirdLayout,
+			empty: before,
+			migrate: () => before,
+		});
+		const thirdServer = defineFacet((host) => {
+			thingServer(host, ThirdKind, {
+				values: [ThirdValue],
+				implement: ({ thing, self }) => {
+					const layout = ThirdValue.at(self, thing);
+					return {
+						layout: () => layout.value,
+						put: async (stored, ctx) => {
+							await layout.update(() => stored.layout, ctx);
+							return null;
+						},
+					};
+				},
+			});
+		});
+		const backend = await FakeBackend.start(finishedRun("night-1"));
+		process.env.TILE_COMPILE_ADDRESS = backend.address;
+		const k = await kindServer({ name: tileCompilePlugin.name, root: ROOT, server: thirdServer }, ThirdKind, context);
+		try {
+			const ann = await k.person("Ann");
+			const table = await k.thingIn(k.pi, "Arranged");
+			const old = { ...before, protocol: { x: 30, y: 900, folded: true } };
+			await k.holding(ann, k.pi, table, async (ref, ctx) => {
+				await ref.put!({ layout: old }, ctx);
+			});
+			await k.world.reload(tileCompilePlugin.name, context, tableServer);
+			await k.host.root(
+				async (ctx) => {
+					const ref = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
+					const { editor, tools, ai, ...others } = ref.layout!.value;
+					assert.deepEqual(others, old);
+					assert.deepEqual([editor.folded, tools.folded, ai.folded], [false, true, true]);
+					assert.equal(ref.editor!.value.phase, "closed");
+					assert.deepEqual(ref.tools!.value.jobs, []);
 				},
 				context,
 				{ principal: ann },

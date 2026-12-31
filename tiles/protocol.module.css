@@ -187,7 +187,7 @@
 }
 
 .entry[data-case] {
-	grid-template-columns: 5rem minmax(0, 1fr) auto;
+	grid-template-columns: 5rem minmax(0, 1fr) auto auto;
 }
 
 .entry code,
@@ -252,9 +252,12 @@
 }
 
 @container (inline-size < 40rem) {
-	.entry,
-	.entry[data-case] {
+	.entry {
 		grid-template-columns: minmax(0, 1fr) auto;
+	}
+
+	.entry[data-case] {
+		grid-template-columns: minmax(0, 1fr) auto auto;
 	}
 
 	.entry > div {

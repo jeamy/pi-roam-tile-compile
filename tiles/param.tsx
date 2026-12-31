@@ -1,14 +1,20 @@
 // One parameter: its field by its type, its help, and the values suggested for it with where they come from.
 import { Button } from "@earendil-works/elanor-react";
 import { Fragment, type ReactNode } from "react";
+import { useAiWords } from "../ai/state.tsx";
+import { AskAi } from "../ai/tile.tsx";
+import { visible } from "../backend/plain.ts";
 import type { Param } from "../config/catalog.ts";
 import { SITUATION_IDS, situationValues } from "../config/draft.ts";
 import { rangeOf, readValue, typedOf } from "../config/values.ts";
 import type { Origin } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
+import { previewOf } from "../preview/params.ts";
+import { usePreviewWords } from "../preview/words.ts";
 import { useWords, type Words } from "../words.ts";
 import styles from "./desk.module.css";
 import { PathField, Switch, TextField } from "./fields.tsx";
+import { useControl } from "./run-control.tsx";
 
 /** What a path is of, by how the parameter is called: tile_compile's schema doesn't say it. */
 const pathKind = ({ type, path }: Param): "folder" | "file" | undefined => {
@@ -26,7 +32,7 @@ export function shownValue(t: Words, json: string | null | undefined): string {
 	if (json === null || json === undefined) return "–";
 	const value: unknown = JSON.parse(json);
 	if (typeof value === "boolean") return t(value ? "on" : "off");
-	return value === "" ? t("emptyText") : typedOf(json);
+	return value === "" ? t("emptyText") : visible(typedOf(json));
 }
 
 export function ParamField({ param, id }: { readonly param: Param; readonly id?: string }) {
@@ -186,6 +192,7 @@ export function ParamHelp({ param, detailed }: { readonly param: Param; readonly
 			)}
 			{detailed && <h4>{t("suggestions")}</h4>}
 			<Suggestions param={param} />
+			<PreviewLink path={path} />
 			{detailed ? (
 				<>
 					{text !== undefined && text.detail !== "" && text.detail !== short && (
@@ -208,11 +215,39 @@ export function ParamHelp({ param, detailed }: { readonly param: Param; readonly
 					{t("helpMore")}
 				</Button>
 			)}
+			<AskParam param={param} />
 		</div>
 	);
 }
 
-function allowedWords(t: Words, param: Param): string {
+/** From a parameter to the preview that shows what it does. */
+function PreviewLink({ path }: { readonly path: string }) {
+	const v = usePreviewWords();
+	const { openPreview } = useControl();
+	const kind = previewOf(path);
+	if (kind === undefined || openPreview === undefined) return null;
+	return (
+		<Button data-open-preview={kind} density="compact" hierarchy="secondary" onClick={() => openPreview(kind)}>
+			{v("open")}
+		</Button>
+	);
+}
+
+/** What is open in the table's draft goes along as a draft, said in the question as well. */
+function AskParam({ param: { path } }: { readonly param: Param }) {
+	const { draft, savedOf } = useDesk();
+	const a = useAiWords();
+	const t = useWords();
+	const label = useLabel()(path);
+	const edit = draft.edits[path];
+	const text =
+		edit === undefined
+			? ""
+			: a("textDraft", `${path}: ${shownValue(t, savedOf(path))} → ${shownValue(t, edit.json)}`);
+	return <AskAi subject={{ kind: "param", path }} text={text} title={label} />;
+}
+
+export function allowedWords(t: Words, param: Param): string {
 	if (param.choices.length > 0) return param.choices.map(typedOf).join(", ");
 	if (param.type === "boolean") return `${t("on")}, ${t("off")}`;
 	return rangeOf(param) || param.pattern || t("anyValue");

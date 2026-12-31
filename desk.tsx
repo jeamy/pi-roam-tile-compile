@@ -32,7 +32,11 @@ export type Doing = {
 	readonly clear: () => Promise<Outcome<null>>;
 	readonly situation: (id: string, on: boolean) => Promise<Outcome<null>>;
 	/** Loads a preset, or with null the shown run's config. */
-	readonly load: (preset: string | null) => Promise<Outcome<{ changed: number; unknown: string[] }>>;
+	readonly load: (
+		preset: string | null,
+	) => Promise<Outcome<{ changed: number; unknown: string[]; programs: string[] }>>;
+	/** An owner's word that a program value may be sent. */
+	readonly confirmProgram: (path: string, value: string) => Promise<Outcome<null>>;
 	readonly rebase: (theirs: string[]) => Promise<Outcome<null>>;
 	readonly lights: (fields: Partial<Omit<Lights, "filters">>) => Promise<Outcome<null>>;
 	readonly addFilter: () => Promise<Outcome<null>>;
@@ -179,6 +183,7 @@ function useDoing(arrange: Arranger | undefined): Doing | undefined {
 			clear: () => run((ctx) => arrange.clearDraft(ctx)),
 			situation: (situation, on) => run((ctx) => arrange.setSituation({ situation, on }, ctx)),
 			load: (preset) => run((ctx) => arrange.loadValues({ preset }, ctx)),
+			confirmProgram: (path, value) => run((ctx) => arrange.confirmProgram({ path, value }, ctx)),
 			rebase: (theirs) => run((ctx) => arrange.rebase({ theirs }, ctx)),
 			lights: (fields) => run((ctx) => arrange.setLights(fields, ctx)),
 			addFilter: () => run((ctx) => arrange.addFilter(ctx)),

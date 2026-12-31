@@ -1,0 +1,78 @@
+.order {
+	display: grid;
+	gap: 6px;
+	justify-items: start;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.plan {
+	min-inline-size: 0;
+	max-block-size: 50vh;
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+
+.plan p {
+	margin: 6px 0;
+}
+
+.plan code {
+	font: var(--semantic-typography-code-secondary);
+}
+
+.job {
+	display: grid;
+	gap: 4px;
+	justify-items: start;
+	min-inline-size: 0;
+	margin-block-start: 10px;
+	overflow-wrap: anywhere;
+}
+
+.job progress {
+	inline-size: 100%;
+	accent-color: var(--semantic-color-text-primary);
+}
+
+.catalogs {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.catalogs li {
+	display: flex;
+	justify-content: space-between;
+	gap: 12px;
+	align-items: center;
+	min-block-size: 36px;
+	padding: 4px 0;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.catalogs small {
+	color: var(--semantic-color-text-secondary);
+}
+
+.values summary {
+	cursor: pointer;
+}
+
+.help {
+	padding: 4px 0 10px;
+	color: var(--semantic-color-text-secondary);
+	overflow-wrap: anywhere;
+}
+
+.matrix {
+	white-space: pre;
+	font: var(--semantic-typography-code-secondary);
+}
+
+.tile {
+	display: grid;
+	gap: 10px;
+	justify-items: start;
+	overflow-wrap: anywhere;
+}

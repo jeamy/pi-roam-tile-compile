@@ -5,6 +5,7 @@ import { defaultAddress } from "./backend/address.ts";
 import { Feed, NOTHING } from "./feed.ts";
 import { messages } from "./messages.ts";
 import { AddressValue, ChoiceValue, TableFeed } from "./own.server.ts";
+import { whileThere } from "./released.ts";
 
 const LINGER_MS = 10_000;
 
@@ -25,16 +26,21 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 			const feed = self.open(
 				async () => {
 					// `stop` comes before the attempt ends: nothing is set after it.
-					const opened = new Feed((part) => {
-						if (part.connection !== undefined) connection.set(part.connection);
-						if (part.runs !== undefined) runs.set(part.runs);
-						if (part.monitor !== undefined) monitor.set(part.monitor);
-						if (part.measures !== undefined) measures.set(part.measures);
-						if (part.comparison !== undefined) comparison.set(part.comparison);
-						if (part.protocol !== undefined) protocol.set(part.protocol);
-						if (part.endings !== undefined) endings.set(part.endings);
-						if (part.against !== undefined) against.set(part.against);
-					});
+					const opened: Feed = new Feed(
+						whileThere(
+							(part) => {
+								if (part.connection !== undefined) connection.set(part.connection);
+								if (part.runs !== undefined) runs.set(part.runs);
+								if (part.monitor !== undefined) monitor.set(part.monitor);
+								if (part.measures !== undefined) measures.set(part.measures);
+								if (part.comparison !== undefined) comparison.set(part.comparison);
+								if (part.protocol !== undefined) protocol.set(part.protocol);
+								if (part.endings !== undefined) endings.set(part.endings);
+								if (part.against !== undefined) against.set(part.against);
+							},
+							() => opened.stop(),
+						),
+					);
 					opened.setChoice(choice.value.value);
 					opened.setAddress(address.value.value || defaultAddress());
 					return opened;

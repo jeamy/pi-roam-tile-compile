@@ -10,8 +10,11 @@ import { countsLine } from "./tiles/protocol.tsx";
 import { clock, dayTime, type Words } from "./words.ts";
 
 type Known = Pick<Told, "measures" | "monitor" | "comparison" | "connection" | "protocol">;
+/** A wire without its title. */
+export type OwnLink = Omit<Link, "title">;
 
-export function linksOf(t: Words, p: ProtocolWords, told: Known, desk: Desk): Link[] {
+/** `more`: the wires of tiles that word their own. */
+export function linksOf(t: Words, p: ProtocolWords, told: Known, desk: Desk, more: readonly OwnLink[] = []): Link[] {
 	const { measures, monitor, comparison, connection, protocol } = told;
 	const { found, draft, deviations } = desk;
 	const away = connection.state !== "online";
@@ -110,5 +113,6 @@ export function linksOf(t: Words, p: ProtocolWords, told: Known, desk: Desk): Li
 			stamp: compared.join(),
 			idle: away || compared.length === 0,
 		},
+		...more.map((link) => ({ ...link, ...between(link.from, link.to) })),
 	];
 }

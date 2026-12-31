@@ -21,17 +21,22 @@ const EVENTS_KEPT = 5000;
 export type Asked = {
 	readonly seq: number;
 	readonly at: string;
-	readonly kind: "start" | "queue" | "resume" | "stop" | "cancel";
+	readonly kind: "start" | "queue" | "resume" | "stop" | "cancel" | "delete";
 	readonly run: string;
 	/** `""` where the event names none. */
 	readonly dir: string;
 	readonly runsDir: string;
 	readonly fromPhase: string;
 	readonly job: string;
+	/** The kind of job a `cancel` ended. */
+	readonly jobType: string;
 	/** The jobs a stop ended. */
 	readonly stopped: readonly string[];
 	readonly raw: string;
 };
+
+/** The kinds of job that compute a run, a queue's among them. */
+const RUN_JOB = /^(run|resume$)/;
 
 const KINDS: Readonly<Record<string, Asked["kind"]>> = {
 	"run.start": "start",
@@ -40,6 +45,7 @@ const KINDS: Readonly<Record<string, Asked["kind"]>> = {
 	"run.stop": "stop",
 	"run.stop.orphan": "stop",
 	"job.cancel": "cancel",
+	"run.delete": "delete",
 };
 
 export type Job = {
@@ -85,6 +91,7 @@ export function askedOf(item: unknown): Asked | undefined {
 		runsDir: textOf(payload.runs_dir, 4096),
 		fromPhase: plain(textOf(payload.from_phase, 80)).toUpperCase(),
 		job: textOf(event.job_id, 200),
+		jobType: textOf(payload.job_type, 80),
 		stopped: listOf(payload.cancelled_jobs).map((job) => textOf(job, 200)),
 		raw: JSON.stringify(event),
 	};
@@ -116,7 +123,8 @@ export function traceOf(
 	const queues = new Set(began.filter(({ kind }) => kind === "queue").map(({ job }) => job));
 	const names = ({ run: id, dir }: Asked) => id === run.id && dir === run.dir;
 	const stops = asked.filter((one) => {
-		if (one.kind === "cancel") return jobs.has(one.job);
+		// A queue's run has a job of its own that no event names: what ends it names the run's id and no folder.
+		if (one.kind === "cancel") return jobs.has(one.job) || (alone && one.run === run.id && RUN_JOB.test(one.jobType));
 		return one.kind === "stop" && (one.stopped.some((job) => jobs.has(job)) || names(one));
 	});
 	const ofQueue = stops.filter((one) => {
@@ -166,10 +174,10 @@ export function jobOf(answer: Fields): Job {
 	};
 }
 
-const isRunJob = (answer: Fields) => /^(run|resume$)/.test(textOf(answer.type, 80));
+export const isRunJob = (answer: Fields) => RUN_JOB.test(textOf(answer.type, 80));
 
 /** Whether a job's answer is of `run`: its id and its folder. `undefined`: it names no folder. */
-function isOf(answer: Fields, run: RunRef): boolean | undefined {
+export function isOf(answer: Fields, run: RunRef): boolean | undefined {
 	const data = fieldsAt(answer.data);
 	if (!isRunJob(answer) || (textOf(data.run_id, 1024) || textOf(answer.run_id, 1024)) !== run.id) return false;
 	const dir = textOf(data.run_dir, 4096);
@@ -179,7 +187,7 @@ function isOf(answer: Fields, run: RunRef): boolean | undefined {
 }
 
 /** The job a queue ran `run` in, `""` when it isn't in the queue. */
-function queuedJob(answer: Fields, run: RunRef): string {
+export function queuedJob(answer: Fields, run: RunRef): string {
 	const data = fieldsAt(answer.data);
 	if (textOf(answer.type, 80) !== "run_queue") return "";
 	if (joinedDir(textOf(data.runs_dir, 4096), run.id) !== run.dir) return "";

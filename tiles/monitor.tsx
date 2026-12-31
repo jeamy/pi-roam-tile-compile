@@ -1,21 +1,30 @@
 // The run monitor: the run's phases with what each took, how far it is, its log and its result picture.
+import { useState } from "react";
 import type { Measures, Monitor, Phase } from "../contract.ts";
 import type { Ending, Protocol } from "../protocol.ts";
+import { keyOf } from "../run-key.ts";
 import type { Reading } from "../table-view.tsx";
 import { candidateName, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
 import { EndingNote, statusWith } from "./ending.tsx";
+import { DeleteRun, LaunchNote, NewRun, useLaunching, useLaunchWords } from "./launching.tsx";
 import { AskAgainButton, Facts, NotYet, Panel } from "./parts.tsx";
 import { ResultPicture } from "./picture.tsx";
 import { ProtocolLink } from "./protocol.tsx";
+import { PhaseName, PhaseNote, RunActions } from "./run-control.tsx";
 import styles from "./tiles.module.css";
 
 export function MonitorTile({ monitor, ending }: { readonly monitor: Monitor; readonly ending: Ending | null }) {
 	return (
 		<>
-			<p className={styles.runName}>{monitor.run.name}</p>
+			<div className={styles.runLine}>
+				<p className={styles.runName}>{monitor.run.name}</p>
+				<NewRun />
+			</div>
+			<LaunchNote monitor={monitor} short />
 			<RunNote monitor={monitor} />
 			<Phases phases={phasesWith(monitor.phases, ending)} />
 			<Failure ending={ending} />
+			<RunActions ending={ending} monitor={monitor} />
 			<Overall monitor={monitor} />
 		</>
 	);
@@ -32,16 +41,23 @@ export function MonitorLarge(props: {
 }) {
 	const { monitor, measures, online, read, protocol, onProtocol } = props;
 	const t = useWords();
+	const l = useLaunchWords();
+	const { owning } = useLaunching();
 	return (
 		<>
+			<div className={styles.runLine}>
+				<NewRun />
+			</div>
 			<RunNote monitor={monitor} />
 			<div className={styles.monitorColumns}>
 				<Panel title={t("phases")}>
-					<Phases phases={phasesWith(monitor.phases, protocol?.ending)} />
+					<Phases hint phases={phasesWith(monitor.phases, protocol?.ending)} />
 					<p className={styles.after}>
 						{runWord(t, { ...monitor, status: statusWith(monitor.status, protocol?.ending) })}
 					</p>
 					<Failure ending={protocol?.ending ?? null} />
+					<RunActions ending={protocol?.ending ?? null} monitor={monitor} />
+					<LaunchNote monitor={monitor} />
 				</Panel>
 				<div className={styles.stack}>
 					<Panel title={t("result")}>
@@ -53,6 +69,11 @@ export function MonitorLarge(props: {
 					<Panel title={t("protocol")}>
 						<ProtocolLink onOpen={onProtocol} protocol={protocol} />
 					</Panel>
+					{owning !== undefined && (
+						<Panel title={l("deletePanel")}>
+							<DeleteRun key={keyOf(monitor.run)} monitor={monitor} />
+						</Panel>
+					)}
 				</div>
 			</div>
 		</>
@@ -115,41 +136,52 @@ const phasesWith = (phases: readonly Phase[], ending: Ending | null | undefined)
 		? phases
 		: phases.map((phase) => (phase.status === "aborted" ? { ...phase, status: "unknown" } : phase));
 
-function Phases({ phases }: { readonly phases: readonly Phase[] }) {
+function Phases({ phases, hint = false }: { readonly phases: readonly Phase[]; readonly hint?: boolean }) {
 	const t = useWords();
+	const [why, setWhy] = useState("");
+	const broken = phases.findIndex(({ status }) => toneOf(status) !== "good" && status !== "skipped");
+	/** The last phase with all before it done. */
+	const done = broken === -1 ? phases.length : broken;
 	return (
-		<ol className={styles.phases} data-phases="">
-			{phases.map(({ name, status, progress, seconds }) => {
-				const running = status === "running";
-				const share = t("percent", progress);
-				return (
-					<li data-phase={name} data-tone={toneOf(status)} key={name}>
-						<i aria-hidden="true" />
-						<code>{name}</code>
-						<span className={styles.hidden}>{statusWord(t, status)}</span>
-						<span className={styles.time}>
-							{running
-								? share
-								: seconds !== null
-									? t("duration", seconds)
-									: ended(status) && statusWord(t, status)}
-						</span>
-						{running && (
-							<span
-								aria-label={name}
-								aria-valuemax={100}
-								aria-valuemin={0}
-								aria-valuenow={Math.round(progress * 100)}
-								className={styles.bar}
-								role="progressbar"
-							>
-								<b style={{ inlineSize: `${progress * 100}%` }} />
+		<>
+			<ol className={styles.phases} data-phases="">
+				{phases.map(({ name, status, progress, seconds }, at) => {
+					const running = status === "running";
+					const share = t("percent", progress);
+					return (
+						<li data-phase={name} data-tone={toneOf(status)} key={name}>
+							<i aria-hidden="true" />
+							<PhaseName
+								reached={at <= done}
+								name={name}
+								onWhy={(phase) => setWhy(why === phase ? "" : phase)}
+							/>
+							<span className={styles.hidden}>{statusWord(t, status)}</span>
+							<span className={styles.time}>
+								{running
+									? share
+									: seconds !== null
+										? t("duration", seconds)
+										: ended(status) && statusWord(t, status)}
 							</span>
-						)}
-					</li>
-				);
-			})}
-		</ol>
+							{running && (
+								<span
+									aria-label={name}
+									aria-valuemax={100}
+									aria-valuemin={0}
+									aria-valuenow={Math.round(progress * 100)}
+									className={styles.bar}
+									role="progressbar"
+								>
+									<b style={{ inlineSize: `${progress * 100}%` }} />
+								</span>
+							)}
+						</li>
+					);
+				})}
+			</ol>
+			{phases.length > 0 && <PhaseNote hint={hint} why={why} />}
+		</>
 	);
 }
 

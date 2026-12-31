@@ -53,6 +53,11 @@ export function endingLine(p: ProtocolWords, t: Words, ending: Ending): string {
  * one that was stopped and one that runs where it doesn't look.
  */
 export function statusWith(status: string, ending: Ending | null | undefined): string {
+	// The backend goes on calling a run completed whose resume came to nothing.
+	if (ending?.resumed && status === "completed") {
+		if (ending.kind === "stopped") return "cancelled";
+		return ending.kind === "failed" || ending.kind === "vanished" ? "failed" : "unknown";
+	}
 	if (ending?.kind === "stopped" && status === "aborted") return "cancelled";
 	return ending?.kind === "unseen" || (ending?.kind === "unknown" && !ending.resumed) ? "unknown" : status;
 }

@@ -79,6 +79,7 @@ async function open({ viewport = DESKTOP, colorScheme = "light", role = "editor"
 	await browser.call("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: "en-GB" });
 	await opened.open(path);
 	await shows("[data-tile-compile]");
+	await browser.evaluate('document.querySelector("[data-show-all]")?.click()');
 	return {
 		browser,
 		path,
@@ -138,7 +139,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-tile=statistics]", "2.75 px");
 		await says("[data-tile=statistics]", "270 of 300");
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-run]').length"), 2);
-		assert.equal(await browser.evaluate("document.querySelectorAll('[data-wire]').length"), 7);
+		assert.equal(await browser.evaluate("document.querySelectorAll('[data-wire]').length"), 14);
 		await shot("desktop");
 		await browser.click("[data-wire=measures] text");
 		await says("[data-told]", "Last passed on: night-2");
@@ -871,7 +872,7 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		backend.folders["/made-up/lights"] = [];
 		await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
 		if ((await count("[data-folder-picker] [role=alert]")) > 0) {
-			await says("[data-folder-picker]", "Allow it in tile_compile's own page");
+			await says("[data-folder-picker]", "An owner of this Pi can allow it below");
 			await browser.click("[data-folder-picker] [data-button], [data-folder-picker] button:not([data-take-folder])");
 			await browser.click("[data-folder-picker] li button");
 			await browser.click("[data-folder-picker] li:nth-child(1) button");

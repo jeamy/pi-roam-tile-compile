@@ -18,11 +18,16 @@
 	--carries: var(--semantic-color-text-information);
 }
 
+.frame [data-carries="image"] {
+	--carries: var(--semantic-color-background-fill-data-viz-700);
+}
+
 .stage {
 	position: relative;
 	flex: 1;
 	min-inline-size: 0;
-	overflow: hidden;
+	/* Not `hidden`: the browser would scroll it to what is focused, beside the view's own place. */
+	overflow: clip;
 	touch-action: none;
 	cursor: grab;
 	background-color: var(--semantic-color-background-surface);

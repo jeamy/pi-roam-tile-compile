@@ -7,8 +7,7 @@ import { isOver, type RunStatus, readStatus } from "./backend/socket.ts";
 import type { Run, RunRef } from "./contract.ts";
 import type { Ending } from "./protocol.ts";
 import { timeOf } from "./reason.ts";
-
-export const keyOf = ({ id, dir }: RunRef): string => JSON.stringify([id, dir]);
+import { keyOf } from "./run-key.ts";
 
 type Heard = {
 	readonly told: (endings: Ending[]) => void;

@@ -1,4 +1,5 @@
 // The run's phases with what each took and told as it ended, and the frames the registration left out.
+import { AskAi } from "../ai/tile.tsx";
 import { failedPhases } from "../checks.ts";
 import type { Fact, FrameStats, Measures, Phase } from "../contract.ts";
 import { candidateName, statusWord, useWords, type Words } from "../words.ts";
@@ -11,7 +12,7 @@ export function Pipeline({ measures, phases }: { readonly measures: Measures; re
 	const t = useWords();
 	const longest = Math.max(1, ...phases.map(({ seconds }) => seconds ?? 0));
 	const failed = new Set(failedPhases(phases));
-	const { frameStats: frames, outcomes } = measures;
+	const { run, frameStats: frames, outcomes } = measures;
 	return (
 		<>
 			<section className={shared.panel}>
@@ -50,6 +51,10 @@ export function Pipeline({ measures, phases }: { readonly measures: Measures; re
 												{t(outcome === undefined ? "noOutcome" : "noFacts")}
 											</span>
 										)}
+										<AskAi
+											subject={{ kind: "phase", run: { id: run.id, dir: run.dir }, phase: name }}
+											title={name}
+										/>
 									</span>
 								</li>
 							);

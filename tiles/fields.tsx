@@ -76,13 +76,14 @@ export function TextField(props: {
 export function PathField(props: {
 	readonly value: string;
 	readonly files: boolean;
+	readonly accept?: RegExp;
 	readonly onTake: (typed: string) => Promise<Outcome<unknown>> | string;
 	readonly label?: string;
 	readonly id?: string;
 	readonly disabled?: boolean;
 	readonly field?: string;
 }) {
-	const { value, files, onTake, disabled } = props;
+	const { value, files, accept, onTake, disabled } = props;
 	const t = useWords();
 	const { machine, doing } = useDesk();
 	const [open, setOpen] = useState(false);
@@ -98,6 +99,7 @@ export function PathField(props: {
 			</span>
 			{open && (
 				<FolderPicker
+					{...(accept === undefined ? {} : { accept })}
 					files={files}
 					from={value}
 					onClose={() => setOpen(false)}

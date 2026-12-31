@@ -10,6 +10,7 @@ import { useDesk } from "../desk.tsx";
 import { useWords } from "../words.ts";
 import styles from "./desk.module.css";
 import { ParamHelp, ParamRow, shownValue, useLabel } from "./param.tsx";
+import { ApplyToRun } from "./run-control.tsx";
 import { ForeignChanges, SavePanel } from "./save-panel.tsx";
 
 export function ParametersTile({ onSearch }: { readonly onSearch: () => void }) {
@@ -43,6 +44,7 @@ export function ParametersTile({ onSearch }: { readonly onSearch: () => void }) 
 				<Button data-to-save="" hierarchy="secondary" onClick={() => open("")}>
 					{t("review")}
 				</Button>
+				{Object.keys(desk.draft.edits).length > 0 && <ApplyToRun />}
 			</div>
 		</>
 	);
@@ -327,8 +329,9 @@ function Presets() {
 	const load = async (name: string | null) => {
 		const outcome = await doing.load(name);
 		if (!outcome.ok) return setSaid({ ok: false, words: outcome.error });
-		const { changed, unknown } = outcome.value;
-		const left = unknown.length === 0 ? "" : ` ${t("loadedUnknown", unknown.join(", "))}`;
+		const { changed, unknown, programs } = outcome.value;
+		const not = programs.length === 0 ? "" : ` ${t("loadedPrograms", programs.join(", "))}`;
+		const left = `${unknown.length === 0 ? "" : ` ${t("loadedUnknown", unknown.join(", "))}`}${not}`;
 		setSaid({ ok: true, words: `${t("loaded", changed)}${left}` });
 	};
 	return (

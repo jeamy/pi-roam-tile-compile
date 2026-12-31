@@ -12,6 +12,8 @@ export type Recorded = {
 	readonly ending: Ending | null;
 	/** The backend knows no process of the run, but its log grows: it runs where the backend doesn't look. */
 	readonly goesOn: boolean;
+	/** The resume the run was begun with last, null when it was started last. */
+	readonly resume: Resumed | null;
 	/** The number of the last thing asked of the run, 0 when nothing was. */
 	readonly seq: number;
 	/** The backend was away for a part of it, which is worth another read. */
@@ -19,6 +21,7 @@ export type Recorded = {
 	/** The run was stopped and its process hasn't ended yet: its exit code is still to come. */
 	readonly pending: boolean;
 };
+export type Resumed = { readonly at: string; readonly from: string };
 /** What was asked of the backend, undefined when it refuses to tell. */
 export type AskedNow = readonly Asked[] | undefined;
 
@@ -102,6 +105,7 @@ export class Records {
 			protocol: protocolOf({ run, log: log?.log ?? NO_LOG, trace, over: over && !goesOn, ending }),
 			ending,
 			goesOn,
+			resume: resumedOf(all),
 			seq: all === undefined ? 0 : newest(all),
 			away,
 			pending: typeof job !== "string" && job.state === "cancelled" && job.exitCode === null,
@@ -134,6 +138,11 @@ export class Records {
 		);
 		return text.length <= RAW_CHARS ? text : `${text.slice(0, RAW_CHARS)}\n…`;
 	}
+}
+
+function resumedOf(trace: RunTrace | undefined): Resumed | null {
+	const last = trace?.began.at(-1);
+	return last?.kind === "resume" ? { at: last.at, from: last.fromPhase } : null;
 }
 
 // What JSON leaves as it is though nobody sees it, or though it turns the text around it.

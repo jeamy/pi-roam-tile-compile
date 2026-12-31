@@ -1,6 +1,8 @@
 // The table: a free canvas of tiles over one tile_compile backend. What people change is the table's own: where tiles
-// are, which runs it shows, the lights' form and a draft of the config. Two things leave it, each on a press alone: a
-// scan of the lights, and the draft saved as the backend's config.
+// are, which runs it shows, the lights' form and a draft of the config. What leaves it does so on a press alone: a
+// scan of the lights, the draft saved as the backend's config, and the live editor's steps, exports and presets.
+// are, which runs it shows, the lights' form and a draft of the config. What leaves it does so on a press alone: a scan
+// of the lights, the draft saved as the backend's config, a run's resume and stop, and what the tools do.
 import {
 	arr,
 	bool,
@@ -20,9 +22,38 @@ import {
 	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { Param } from "./config/catalog.ts";
+import { Done, Order as EditOrder, Editor, PreviewArgs, Previewed, SuggestArgs, Suggested } from "./editor/model.ts";
+import {
+	ConfigChoice,
+	Deleted,
+	DeleteLook,
+	Granted,
+	GrantLook,
+	Launches,
+	QueueStopped,
+	Reported,
+	StartPlan,
+} from "./launch.ts";
 import { messages } from "./messages.ts";
 import { tileCompilePlugin } from "./plugin.ts";
+import { Previews, RenderArgs, Rendered } from "./preview/model.ts";
+import { ProgramChange } from "./programs.ts";
 import { Ending, Protocol } from "./protocol.ts";
+import { EntryName, Plan, Released, RunControl, Started, StopLook, Stopped, Unclear } from "./run-control.ts";
+import {
+	Agreed,
+	Look,
+	Order,
+	OrderKind,
+	StackParams,
+	ToolCancelled,
+	ToolFormPart,
+	ToolPlan,
+	ToolStarted,
+	Tools,
+	ValueChanges,
+	ValuesOf,
+} from "./tools/model.ts";
 
 /** The table's one view. */
 export const TableView = tileCompilePlugin.view("table");
@@ -38,7 +69,10 @@ export type RunRef = Static<typeof RunRef>;
 export const Run = obj({ id: str(), dir: str(), name: str(), status: str(), modified: str() });
 export type Run = Static<typeof Run>;
 
-export const TileName = oneOf("lights", "calibration", "parameters", "monitor", "protocol", "runs", "statistics");
+export const TileName = oneOf(
+	...(["lights", "calibration", "parameters", "monitor", "protocol", "runs", "statistics", "editor"] as const),
+	...(["tools", "ai"] as const),
+);
 export type TileName = Static<typeof TileName>;
 
 const Position = int({ min: -20_000, max: 20_000 });
@@ -53,6 +87,9 @@ export const Layout = obj({
 	protocol: Place,
 	runs: Place,
 	statistics: Place,
+	editor: Place,
+	tools: Place,
+	ai: Place,
 });
 export type Layout = Static<typeof Layout>;
 
@@ -235,7 +272,7 @@ export type Against = Static<typeof Against>;
 export const Address = str({ max: 300 });
 
 /** Where a value of the draft came from. */
-export const Origin = oneOf("hand", "default", "run", "situation", "preset", "match");
+export const Origin = oneOf("hand", "default", "run", "situation", "preset", "match", "ai");
 export type Origin = Static<typeof Origin>;
 
 /** A changed value of the draft: as JSON, and as it is written in the file (`1e-2`). */
@@ -321,7 +358,10 @@ export type Scan = Static<typeof Scan>;
 
 /** What a look at the draft before saving it says. */
 export const Review = obj({
-	kind: oneOf("ready", "nothing", "invalid", "foreign", "unwritable", "failed"),
+	/** `unconfirmed`: the text would run another program than the saved one, which no owner let through. */
+	kind: oneOf("ready", "nothing", "invalid", "foreign", "unwritable", "unconfirmed", "failed"),
+	/** The programs the text to be saved names otherwise than the saved config (`programs.ts`). */
+	programs: arr(ProgramChange),
 	problem: Problem,
 	rev: int(),
 	changes: arr(ConfigChange),
@@ -335,7 +375,7 @@ export type Review = Static<typeof Review>;
 
 /** How a save went. `unclear`: the backend can't say now; the config is read again as soon as it answers. */
 export const Saved = obj({
-	kind: oneOf("saved", "nothing", "invalid", "foreign", "moved", "unwritable", "notSaved", "unclear"),
+	kind: oneOf("saved", "nothing", "invalid", "foreign", "moved", "unwritable", "unconfirmed", "notSaved", "unclear"),
 	problem: Problem,
 	errors: arr(str()),
 });
@@ -353,10 +393,20 @@ export const Listing = obj({
 });
 export type Listing = Static<typeof Listing>;
 
+const WANTED = {
+	run: RunRef,
+	paths: union([arr(str({ max: 300 }), { max: 5000 }), nul()]),
+	from: union([EntryName, nul()]),
+};
+
+/** A filter of the lights to compute alone, `""` for all of them. */
+const FilterChoice = str({ max: 40 });
+
 export const TableKind = tileCompilePlugin.thing("table", {
 	// Version 2 added the lights, the draft and the tiles for them, version 3 the protocol in the place of the monitor's
-	// log and more of a run's measures. What tables stored is migrated in `own.server.ts`.
-	version: 3,
+	// log and more of a run's measures, version 4 the live editor, the tools, the AI, whose talk is held apart (`ai/own.ts`), and what is done to runs: started, resumed,
+	// stopped, deleted. What tables stored is migrated in `own.server.ts`.
+	version: 4,
 	make: { atLeast: editor },
 	state: {
 		/** The address asked, `""` when the default one is unusable. */
@@ -377,6 +427,16 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		draft: Draft,
 		lights: Lights,
 		scan: Scan,
+		/** The last resume and the last stop asked for at this table. */
+		control: RunControl,
+		/** The live editor: its steps are the table's, its pictures the backend's. */
+		editor: Editor,
+		/** What the background extraction and the stretch looked like last with values someone tried. */
+		previews: Previews,
+		/** What is set for the tools, and how the last of each went. */
+		tools: Tools,
+		/** The last start, report and deletion asked for at this table. */
+		launches: Launches,
 	},
 	methods: {
 		/** The backend's parameters as its schema has them now. */
@@ -399,8 +459,11 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		/** Takes in a preset's or the shown run's values as changes; answers how many, and the keys it left out. */
 		loadValues: method(
 			obj({ preset: union([str({ max: 300 }), nul()]) }),
-			obj({ changed: int(), unknown: arr(str()) }),
+			/** `programs`: the keys that name a program, left out for who isn't an owner of the Pi. */
+			obj({ changed: int(), unknown: arr(str()), programs: arr(str()) }),
 		),
+		/** An owner's word that `value` of the program key `path` may be sent. */
+		confirmProgram: method(obj({ path: str({ max: 300 }), value: str({ max: 4096 }) })),
 		/** Begins again from the config as it is saved now, own changes kept but for those at `theirs`. */
 		rebase: method(obj({ theirs: arr(str({ max: 300 }), { max: 5000 }) })),
 		setLights: method(
@@ -417,7 +480,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			obj({ id: FilterId, name: opt(str({ max: 40 })), folder: opt(FolderPath), pattern: opt(str({ max: 200 })) }),
 		),
 		removeFilter: method(obj({ id: FilterId })),
-		// The four below reach the machine itself. The server lets an Admin of the Pi through, nobody else.
+		// The nine below reach the machine itself. The server lets an Admin of the Pi through, nobody else.
 		/** The folders the backend may read, `path` null for the topmost ones. */
 		browse: method(obj({ path: union([FolderPath, nul()]), files: bool() }), Listing),
 		/**
@@ -429,6 +492,89 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		review: method(undefined, Review),
 		/** Saves the draft as `review` saw it (`rev`) as the backend's config. */
 		saveConfig: method(obj({ rev: int() }), Saved),
+		/**
+		 * What resuming the shown run would do: `paths` are the draft's changes to take over, null for all that count;
+		 * `from` is the phase to begin at, null for the latest that does. It starts nothing.
+		 */
+		planResume: method(obj(WANTED), Plan),
+		/**
+		 * Resumes the run as the plan with `token` says, or not at all: it writes into the run's folder and starts a
+		 * computation. `besideRun`: although other runs are computed.
+		 */
+		startResume: method(obj({ ...WANTED, token: str({ min: 1, max: 100 }), besideRun: bool() }), Started),
+		/** What a stop of the run would end. */
+		lookStop: method(obj({ run: RunRef }), StopLook),
+		/** Stops the run's `job`, as `lookStop` named it. */
+		stopRun: method(obj({ run: RunRef, job: str({ min: 1, max: 200 }) }), Stopped),
+		/** What a new run over the lights would be, with the saved config or with the draft's changes. It starts nothing. */
+		planStart: method(obj({ config: ConfigChoice, filter: FilterChoice }), StartPlan),
+		/** Starts it as the plan with `token` says, or not at all. `besideRun`: although other runs are computed. */
+		startRun: method(
+			obj({ config: ConfigChoice, filter: FilterChoice, token: str({ min: 1, max: 100 }), besideRun: bool() }),
+			Started,
+		),
+		/** Ends the queue this table started: the run that is computed, and all that wait. */
+		stopQueue: method(obj({ job: str({ min: 1, max: 200 }) }), QueueStopped),
+		/** Has the backend write the shown run's HTML report into its folder. */
+		makeReport: method(obj({ run: RunRef }), Reported),
+		// The three below are an owner's of the Pi: what they do can't be taken back.
+		lookDelete: method(obj({ run: RunRef }), DeleteLook),
+		/**
+		 * Deletes the run's folder for good. `typed`: the run's id as the person wrote it. `token`: stands for what
+		 * `lookDelete` showed; when any of it is another by now, nothing is deleted. `incomplete`: `""`, or the token
+		 * of what the backend couldn't archive, to delete all the same.
+		 */
+		deleteRun: method(
+			obj({ run: RunRef, typed: str({ max: 1024 }), token: str({ max: 100 }), incomplete: str({ max: 100 }) }),
+			Deleted,
+		),
+		/** Allows the backend to read a folder and all below it, for good. */
+		lookGrant: method(obj({ path: FolderPath }), GrantLook),
+		/** `target`: the folder `lookGrant` showed; it is that one or none. */
+		grantFolder: method(obj({ path: FolderPath, target: FolderPath }), Granted),
+		/** What is known of a resume of the run, or a new run, that no answer came for. */
+		lookUnclear: method(obj({ run: RunRef }), Unclear),
+		/** Frees what `lookUnclear` showed, so that it can be sent anew. */
+		releaseUnclear: method(obj({ run: RunRef, token: str({ max: 100 }), gone: bool() }), Released),
+		// The three below reach the backend: an Admin of the Pi. Every step writes the run's working copy.
+		/** Edits a run's result, or saves what came of it. */
+		editorOrder: method(obj({ order: EditOrder }), Done),
+		/** What a step would make of the picture; it writes nothing. */
+		editorPreview: method(PreviewArgs, Previewed),
+		editorSuggest: method(SuggestArgs, Suggested),
+		/** An address of one of the editor's pictures for the caller's page. */
+		editorPicture: method(obj({ key: str({ min: 1, max: 100 }) }), str()),
+		/** Has the backend compute a preview with values nobody took over yet. It changes neither run nor config. */
+		renderPreview: method(RenderArgs, Rendered),
+		/** An address of one of the previews' pictures for the caller's page. */
+		previewUrl: method(obj({ key: str({ min: 1, max: 64 }) }), str()),
+		setToolForm: method(ToolFormPart),
+		/** Sets values for a tool beside the config's, which stays as it is. */
+		setToolValues: method(obj({ of: ValuesOf, changes: ValueChanges })),
+		/** The raw stack's parameters by group, as the backend has them now. */
+		stackParams: method(undefined, StackParams),
+		/** An address of the last raw stack's report, `""` without one. */
+		stackReportUrl: method(undefined, str()),
+		/** ASTAP's program and folder: the backend runs what is there, so the server lets an owner of the Pi alone set them. */
+		setAstap: method(obj({ program: opt(FolderPath), dataDir: opt(FolderPath) })),
+		// Those below reach the machine too; installing a program is an owner's.
+		/** Has the backend look for what is there; `problem` `""` when it answered. It writes nothing. */
+		lookTool: method(obj({ what: Look }), obj({ problem: str() })),
+		/** What `order` would write, load or compute. It starts nothing. */
+		planTool: method(obj({ order: Order }), ToolPlan),
+		/** Does what the plan with `token` says, or nothing: sent once. */
+		startTool: method(obj({ order: Order, token: str({ min: 1, max: 100 }), agreed: Agreed }), ToolStarted),
+		cancelTool: method(obj({ kind: OrderKind, job: str({ min: 1, max: 200 }) }), ToolCancelled),
+		/**
+		 * What is known of a tool's order no answer came for; `stem`: what its files begin with; `address`: where it was
+		 * sent, `""` for the table's backend. Only an address something is held at is asked.
+		 */
+		lookUnclearTool: method(obj({ kind: OrderKind, stem: FolderPath, address: Address }), Unclear),
+		/** Frees what `lookUnclearTool` showed, so that it can be sent anew. */
+		releaseTool: method(
+			obj({ kind: OrderKind, stem: FolderPath, address: Address, token: str({ max: 100 }), gone: bool() }),
+			Released,
+		),
 		/** An address of the result picture for the caller's page. */
 		pictureUrl: method(obj({ key: str({ min: 1, max: 64 }) }), str()),
 		/** An event of the shown run's protocol as it was written, as JSON; `""` when it isn't there. */
@@ -441,7 +587,8 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		askAgain: method(),
 		move: method(obj({ tile: TileName, x: Position, y: Position })),
 		fold: method(obj({ tile: TileName, folded: bool() })),
-		tidy: method(),
+		/** Puts the tiles in order. `heights`: how high they are on the page, by name. */
+		tidy: method(obj({ heights: map(int({ min: 0, max: 5000 })) })),
 		/** Shows a run of the list, or always the newest (null). It changes nothing in the backend. */
 		watchRun: method(obj({ run: union([RunRef, nul()]) })),
 		/** Takes a run into the comparison or out of it; a third one replaces the one taken first. */
@@ -456,8 +603,10 @@ export const TableKind = tileCompilePlugin.thing("table", {
 				...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
 				...(["protocol", "endings", "rawEvent"] as const),
 				...(["against", "frames", "reportUrl"] as const),
-				...(["config", "draft", "lights", "scan", "catalog", "help"] as const),
-				...(["pictureUrl", "askAgain"] as const),
+				...(["config", "draft", "lights", "scan", "control", "launches", "catalog", "help"] as const),
+				...(["tools", "stackParams", "stackReportUrl"] as const),
+				...(["previews", "previewUrl"] as const),
+				...(["pictureUrl", "askAgain", "editor", "editorPicture"] as const),
 			],
 			atLeast: viewer,
 		},
@@ -466,13 +615,20 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			gives: [
 				...(["read", "move", "fold", "tidy", "watchRun", "compare"] as const),
 				...(["editParams", "clearDraft", "setSituation", "loadValues", "rebase"] as const),
+				"confirmProgram",
 				...(["setLights", "addFilter", "setFilter", "removeFilter"] as const),
 				...(["browse", "scanLights", "review", "saveConfig"] as const),
+				...(["planResume", "startResume", "lookStop", "stopRun", "lookUnclear", "releaseUnclear"] as const),
+				...(["renderPreview", "editorOrder", "editorPreview", "editorSuggest"] as const),
+				...(["setToolForm", "setToolValues", "lookTool", "planTool", "startTool", "cancelTool"] as const),
+				...(["lookUnclearTool", "releaseTool"] as const),
+				...(["planStart", "startRun", "stopQueue", "makeReport"] as const),
+				...(["lookDelete", "deleteRun", "lookGrant", "grantFolder"] as const),
 			],
 			atLeast: editor,
 		},
 		// No `atLeast`: an Admin's. The server asks for more in `setAddress`: only an owner of the Pi may choose what it calls.
-		manage: { label: messages.message("tickManage"), for: "people", gives: ["read", "setAddress"] },
+		manage: { label: messages.message("tickManage"), for: "people", gives: ["read", "setAddress", "setAstap"] },
 	},
 });
 

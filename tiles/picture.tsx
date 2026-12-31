@@ -2,6 +2,7 @@
 import { Button } from "@earendil-works/elanor-react";
 import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { useContext, useEffect, useEffectEvent, useState } from "react";
+import { AskAi } from "../ai/tile.tsx";
 import type { Monitor } from "../contract.ts";
 import type { Reading } from "../table-view.tsx";
 import { useWords } from "../words.ts";
@@ -18,7 +19,15 @@ export function ResultPicture({ monitor: { picture, run }, ...shown }: Shown & {
 	const t = useWords();
 	const over = useContext(RunIsOver);
 	if (picture === null) return <p className={styles.quiet}>{t(over ? "noPictureLeft" : "noPicture")}</p>;
-	return <Picture {...shown} alt={t("picture", run.name)} key={picture.key} pictureKey={picture.key} />;
+	return (
+		<div className={styles.pictured}>
+			<Picture {...shown} alt={t("picture", run.name)} key={picture.key} pictureKey={picture.key} />
+			<AskAi
+				subject={{ kind: "file", run: { id: run.id, dir: run.dir }, path: picture.file }}
+				title={picture.file}
+			/>
+		</div>
+	);
 }
 
 type PictureState = { readonly kind: "reading" | "failed" } | { readonly kind: "ready"; readonly url: string };

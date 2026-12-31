@@ -15,9 +15,23 @@ import {
 } from "react";
 import type { Layout, TileName } from "../contract.ts";
 import { useWords } from "../words.ts";
-import { type Box, type Camera, fit, STEP, snap, TILE_NAMES, TILE_ROOM, TILE_WIDTH, zoomed } from "./geometry.ts";
+import {
+	type Box,
+	type Camera,
+	fit,
+	opening,
+	STEP,
+	snap,
+	TILE_NAMES,
+	TILE_ROOM,
+	TILE_WIDTH,
+	zoomed,
+} from "./geometry.ts";
 import styles from "./stage.module.css";
 import { type Link, Wires } from "./wires.tsx";
+
+/** Where the view is: at a camera, or fitted to all tiles, also as they grow. */
+export type View = Camera | "all";
 
 export type Tile = {
 	readonly title: string;
@@ -34,11 +48,12 @@ export type Tile = {
 export type Arranging = {
 	readonly move: (tile: TileName, x: number, y: number) => Promise<unknown>;
 	readonly fold: (tile: TileName, folded: boolean) => void;
-	readonly tidy: () => Promise<unknown>;
+	/** Puts the tiles in order, which are as high as `heights` says. */
+	readonly tidy: (heights: Record<string, number>) => Promise<unknown>;
 	readonly error: string;
 };
 
-const KINDS = { frames: "kindFrames", config: "kindConfig", run: "kindRun" } as const;
+const KINDS = { frames: "kindFrames", config: "kindConfig", run: "kindRun", image: "kindImage" } as const;
 
 type Spot = { readonly x: number; readonly y: number };
 type Sizes = Readonly<Partial<Record<TileName, { readonly width: number; readonly height: number }>>>;
@@ -51,15 +66,21 @@ const ARROWS: Readonly<Record<string, Spot>> = {
 	ArrowDown: { x: 0, y: 1 },
 };
 
+/** How far what lies from `low` to `high` has to move to be well inside `from` to `to`. */
+function reach(low: number, high: number, from: number, to: number): number {
+	if (low < from) return from + 40 - low;
+	return high > to ? Math.max(to - 40 - high, from + 40 - low) : 0;
+}
+
 export function Stage(props: {
 	readonly tiles: Readonly<Record<TileName, Tile>>;
 	readonly links: readonly Link[];
 	readonly layout: Layout;
 	readonly arranging: Arranging | undefined;
 	readonly onOpen: (tile: TileName) => void;
-	/** Where the view was left, undefined to show all. The page keeps it while a tile is open large. */
-	readonly camera: Camera | undefined;
-	readonly onCamera: (camera: Camera | undefined) => void;
+	/** Where the view was left, undefined as it opens. The page keeps it while a tile is open large. */
+	readonly camera: View | undefined;
+	readonly onCamera: (camera: View) => void;
 }) {
 	const { tiles, links, layout, arranging, onOpen, camera: kept, onCamera } = props;
 	const t = useWords();
@@ -82,10 +103,12 @@ export function Stage(props: {
 	}, [layout, moved, sizes]);
 	const measured = TILE_NAMES.every((name) => sizes[name] !== undefined) && size.width > 0;
 	// Fitted to the tiles as they will be: one that fills up later would move the others under the pointer.
-	const roomy = TILE_NAMES.map((name) =>
-		layout[name].folded ? boxes[name] : { ...boxes[name], height: Math.max(boxes[name].height, TILE_ROOM[name]) },
-	);
-	const camera = kept ?? fit(roomy, size);
+	const roomOf = (name: TileName): Box =>
+		layout[name].folded ? boxes[name] : { ...boxes[name], height: Math.max(boxes[name].height, TILE_ROOM[name]) };
+	// Cast: `TILE_NAMES` has the name of every tile.
+	const roomy = Object.fromEntries(TILE_NAMES.map((name) => [name, roomOf(name)])) as Record<TileName, Box>;
+	const camera =
+		typeof kept === "object" ? kept : kept === "all" ? fit(Object.values(roomy), size) : opening(roomy, size);
 
 	useLayoutEffect(() => {
 		const element = stage.current!;
@@ -170,7 +193,7 @@ export function Stage(props: {
 		if (arrow !== undefined) onCamera({ ...camera, x: camera.x - arrow.x * 60, y: camera.y - arrow.y * 60 });
 		else if (event.key === "+") zoomBy(1.25);
 		else if (event.key === "-") zoomBy(0.8);
-		else if (event.key === "0") onCamera(undefined);
+		else if (event.key === "0") onCamera("all");
 		else return;
 		event.preventDefault();
 	};
@@ -186,9 +209,19 @@ export function Stage(props: {
 				onPointerCancel={onPointerEnd}
 				onPointerDown={onPointerDown}
 				// Who works in the view keeps it: it fits itself to the tiles only until then.
-				onPointerDownCapture={() => kept === undefined && onCamera(camera)}
+				onPointerDownCapture={() => typeof kept !== "object" && onCamera(camera)}
 				onPointerMove={onPointerMove}
 				onPointerUp={onPointerEnd}
+				onFocusCapture={({ currentTarget, target }) => {
+					// By keys any tile is reached: the view goes to it. A pointer only reaches what is in sight.
+					if (target === currentTarget || !target.matches(":focus-visible")) return;
+					const [frame, box] = [currentTarget.getBoundingClientRect(), target.getBoundingClientRect()];
+					const by = {
+						x: reach(box.left, box.right, frame.left, frame.right),
+						y: reach(box.top, box.bottom, frame.top, frame.bottom),
+					};
+					if (by.x !== 0 || by.y !== 0) onCamera({ ...camera, x: camera.x + by.x, y: camera.y + by.y });
+				}}
 				ref={stage}
 				style={{
 					backgroundPosition: `${camera.x}px ${camera.y}px`,
@@ -223,7 +256,7 @@ export function Stage(props: {
 				<IconButton aria-label={t("zoomOut")} onClick={() => zoomBy(0.8)}>
 					<span aria-hidden="true" className={styles.minus} />
 				</IconButton>
-				<Button density="compact" hierarchy="tertiary" onClick={() => onCamera(undefined)}>
+				<Button data-show-all="" density="compact" hierarchy="tertiary" onClick={() => onCamera("all")}>
 					{t("showAll")}
 				</Button>
 				<IconButton aria-label={t("zoomIn")} onClick={() => zoomBy(1.25)}>
@@ -233,14 +266,18 @@ export function Stage(props: {
 					<Button
 						density="compact"
 						hierarchy="tertiary"
-						onClick={() => void arranging.tidy().then(() => onCamera(undefined))}
+						onClick={() => {
+							const heights = TILE_NAMES.map((name) => [name, Math.round(boxes[name].height)] as const);
+							const known = Object.fromEntries(heights.filter(([, height]) => height > 0 && height <= 5000));
+							void arranging.tidy(known).then(() => onCamera("all"));
+						}}
 					>
 						{t("tidy")}
 					</Button>
 				)}
 			</div>
 			<ul aria-label={t("legend")} className={styles.legend}>
-				{(["frames", "config", "run"] as const).map((kind) => (
+				{(["frames", "config", "run", "image"] as const).map((kind) => (
 					<li data-carries={kind} key={kind}>
 						<i aria-hidden="true" />
 						{t(KINDS[kind])}

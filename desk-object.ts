@@ -1,6 +1,8 @@
 // The desk as an object of the server: the config and its draft, the scan of the lights, and the ways to the backend for
 // them. Who may ask for what is `server.ts`'s to say.
+
 import { type Context, type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { defaultAddress } from "./backend/address.ts";
 import { type Preset, readCurrent, readHelp } from "./backend/config.ts";
 import { BackendFailure, isAway } from "./backend/failure.ts";
@@ -16,12 +18,14 @@ import {
 	rebased,
 	refused,
 	type StoredDraft,
+	savedValue,
 	sending,
 	settled,
 	withSituation,
 	withValues,
 } from "./config/draft.ts";
 import { scanned } from "./config/lights.ts";
+import { readValue } from "./config/values.ts";
 import { configValues } from "./config/yaml.ts";
 import { ConfigWatch, type Known, NOTHING_KNOWN } from "./config-watch.ts";
 import { type Config, type HelpText, type Monitor, type RunRef, sameRun } from "./contract.ts";
@@ -31,11 +35,16 @@ import {
 	DraftValue,
 	type KeptDraft,
 	LightsValue,
+	ProgramsValue,
 	ScanValue,
 	TableDesk,
 	TableFeed,
 } from "./own.server.ts";
+import { programRefused } from "./program-refusal.ts";
+import { isProgramKey, PROGRAM_KEYS } from "./programs.ts";
+import { whileThere } from "./released.ts";
 import { reviewDraft, saveDraft } from "./save.ts";
+import { seerOf } from "./see-through.ts";
 import { sleep } from "./sleep.ts";
 
 const LINGER_MS = 10_000;
@@ -52,15 +61,22 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 		({ table }, self) => {
 			const address = AddressValue.at(self, table);
 			const draft = DraftValue.at(self, table);
+			const confirmed = ProgramsValue.at(self, table);
 			const lights = LightsValue.at(self, table);
 			const scan = ScanValue.at(self, table);
 			const feed = self.get(TableFeed, { table });
 			const known = self.writable<Known>(NOTHING_KNOWN);
 			const runConfig = self.writable<RunConfig>(null);
+			const seeThrough = seerOf(self.registry(ServerRuntime), (root) => root.get(TableDesk, { table }));
 			const addressNow = () => address.value.value || defaultAddress();
 			const watch = self.open(
 				async () => {
-					const opened = new ConfigWatch((now) => known.set(now));
+					const opened: ConfigWatch = new ConfigWatch(
+						whileThere(
+							(now) => known.set(now),
+							() => opened.stop(),
+						),
+					);
 					opened.setAddress(addressNow());
 					return opened;
 				},
@@ -135,15 +151,23 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 				};
 				// Said before it is asked: should the Pi stop now, nobody takes the last scan for this one.
 				await scan.update(() => ({ job: "", scan: { ...begun, state: "unclear" } }), ctx);
+				const own = live;
+				if (own === undefined) throw notRead();
+				/** Not with the caller's context, whose page may be closed; and not in the place of another scan or backend's. */
+				const note = (job: string, more: { state: "running" | "failed"; message?: string }) =>
+					scan.update(
+						(now) => (now.scan.startedAt === begun.startedAt ? { job, scan: { ...begun, ...more } } : now),
+						own,
+					);
 				try {
 					const job = await startScan(at, what, AbortSignal.timeout(30_000));
-					await scan.update(() => ({ job, scan: { ...begun, state: "running" } }), ctx);
+					await note(job, { state: "running" });
 				} catch (error) {
 					const refused = error instanceof BackendFailure ? error.answer : undefined;
 					// Without an answer it may have begun: it isn't sent again.
 					if (refused === undefined) return;
 					const message = refused.words || refused.code || String(refused.status);
-					await scan.update(() => ({ job: "", scan: { ...begun, state: "failed", message } }), ctx);
+					await note("", { state: "failed", message });
 				}
 			}
 
@@ -202,6 +226,8 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				return null;
 			};
+			const confirm = (path: string, value: string, ctx: Parameters<typeof confirmed.update>[1]) =>
+				isProgramKey(path) ? confirmed.update((now) => ({ ...now, [path]: value }), ctx) : Promise.resolve();
 			const help = new Map<string, { readonly at: number; readonly texts: Promise<Record<string, HelpText>> }>();
 			// One save at a time: a second press waits, and finds the draft saved.
 			let saving: Promise<unknown> = Promise.resolve();
@@ -239,9 +265,30 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 					help.set(key, { at: Date.now(), texts });
 					return texts;
 				},
-				editParams: ({ changes, from }, ctx) => {
+				editParams: async ({ changes, from, owner }, ctx) => {
 					const on = ground();
-					return change((now) => edited(now, on, changes, from), ctx);
+					// What a change would make each program key say; a value taken back says what is saved.
+					const named = changes.flatMap(({ path, typed }) => {
+						const param = on.params.get(path);
+						const read = typed !== null && param && isProgramKey(path) ? readValue(param, typed) : undefined;
+						return read?.ok ? [{ path, param: param!, json: read.value.json }] : [];
+					});
+					await change((now) => {
+						const basis = basisOf(now, on.current);
+						if (!owner && named.some(({ param, json }) => json !== savedValue(basis, param))) {
+							throw programRefused();
+						}
+						return edited(now, on, changes, from);
+					}, ctx);
+					// Typed by an owner, it is let through at once; a value taken from elsewhere waits for their word.
+					if (owner && from === "hand") {
+						for (const { path, json } of named) await confirm(path, String(JSON.parse(json)), ctx);
+					}
+					return null;
+				},
+				confirmProgram: async ({ path, value }, ctx) => {
+					await confirm(path, value, ctx);
+					return null;
 				},
 				clearDraft: (ctx) => {
 					const { current } = ground();
@@ -251,7 +298,7 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 					const on = ground();
 					return change((now) => withSituation(now, on, situation, chosen), ctx);
 				},
-				loadValues: async ({ preset }, ctx) => {
+				loadValues: async ({ preset, owner }, ctx) => {
 					const on = ground();
 					const yaml = await valuesToLoad(
 						preset,
@@ -261,12 +308,23 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 						within(ctx),
 					);
 					let loaded: ReturnType<typeof withValues>;
+					let programs: readonly string[] = [];
 					await change((now) => {
 						loaded = withValues(now, on, yaml, preset === null ? "run" : "preset");
-						return loaded?.draft ?? now;
+						if (loaded === undefined || owner) return loaded?.draft ?? now;
+						// Who isn't an owner takes the values but those that name a program: they stay as they were.
+						programs = PROGRAM_KEYS.filter((key) => loaded!.draft.edits[key]?.json !== now.edits[key]?.json);
+						const edits = { ...loaded.draft.edits };
+						for (const key of programs) {
+							const before = now.edits[key];
+							if (before === undefined) delete edits[key];
+							else edits[key] = before;
+						}
+						return { ...loaded.draft, edits };
 					}, ctx);
 					if (loaded === undefined) throw notRead();
-					return { changed: loaded.changed, unknown: loaded.unknown };
+					const changed = loaded.changed - programs.length;
+					return { changed, unknown: loaded.unknown, programs: [...programs] };
 				},
 				rebase: ({ theirs }, ctx) => {
 					const on = ground();
@@ -308,13 +366,13 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 					}
 					starting = true;
 					try {
-						await beginScan(at, { folders, object, framesMin }, ctx);
+						await seeThrough(() => beginScan(at, { folders, object, framesMin }, ctx));
 					} finally {
 						starting = false;
 					}
 					return null;
 				},
-				review: (ctx) => reviewDraft(reachable(), watch.value, draftNow, within(ctx)),
+				review: (ctx) => reviewDraft(reachable(), watch.value, draftNow, confirmed.value.value, within(ctx)),
 				saveConfig: ({ rev }) => {
 					const at = reachable();
 					const own = live;
@@ -323,9 +381,11 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 					const save = saving.then(() =>
 						saveDraft({
 							address: at,
+							isThere: () => addressNow() === at,
 							watch: watch.value,
 							draft: draftNow,
 							rev,
+							confirmed: confirmed.value.value,
 							sending: (sha, edits) => draft.update((now) => stored(sending(now, sha, edits)), own),
 							refused: (sha) => draft.update((now) => stored(refused(now, sha)), own),
 							saved: (basis) => draft.update((now) => stored(settled(now, basis)), own),
@@ -333,7 +393,7 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 						}),
 					);
 					saving = save.catch(() => {});
-					return save;
+					return seeThrough(() => save);
 				},
 			};
 		},

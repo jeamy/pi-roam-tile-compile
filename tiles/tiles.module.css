@@ -15,6 +15,22 @@
 	white-space: nowrap;
 }
 
+.runLine {
+	display: flex;
+	align-items: start;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.runLine:empty {
+	display: none;
+}
+
+/* In the large view it stands alone. */
+.runLine:has(> :only-child) {
+	margin-block-end: 12px;
+}
+
 .runName {
 	margin: 0 0 8px;
 	color: var(--semantic-color-text-secondary);
@@ -190,6 +206,10 @@
 	.result {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 	}
+}
+
+.pictured {
+	min-inline-size: 0;
 }
 
 .picture {

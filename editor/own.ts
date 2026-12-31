@@ -1,0 +1,27 @@
+// The editor on the server: what the table stores of it, and its object.
+import { bytes, method, nul, obj, str, union } from "@earendil-works/pi-roam/v1";
+import { TableId, TableKind } from "../contract.ts";
+import { tileCompilePlugin } from "../plugin.ts";
+import { Done, Editor, KeptEditor, NO_EDITOR, Order, PreviewArgs, SuggestArgs, Suggested } from "./model.ts";
+
+/** The steps and what they were made on: they outlive the backend's session. */
+export const EditorValue = tileCompilePlugin.thingValue(TableKind, "editor", {
+	version: 1,
+	schema: KeptEditor,
+	empty: NO_EDITOR,
+});
+
+/** The editor of table `table`: one per table, for everyone at it. */
+export const TableEditor = tileCompilePlugin.local("live-editor", {
+	version: 1,
+	params: { table: TableId },
+	members: {
+		editor: Editor,
+		/** `caller`, here and below: the name its right is asked for again by (`admin.ts`). */
+		order: method(obj({ order: Order, caller: str() }), Done),
+		look: method(obj({ args: PreviewArgs, caller: str() }), obj({ key: str(), words: str() })),
+		suggest: method(obj({ args: SuggestArgs, caller: str() }), Suggested),
+		/** The bytes of the picture with `key`, null when it isn't kept any more. */
+		picture: method(obj({ key: str() }), union([bytes(), nul()])),
+	},
+});

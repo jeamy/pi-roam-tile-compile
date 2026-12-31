@@ -3,6 +3,8 @@
 import { Button, Tabs } from "@earendil-works/elanor-react";
 import { SearchField, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SELECTION_CHARS } from "../ai/model.ts";
+import { AskAi } from "../ai/tile.tsx";
 import type { Monitor, RunRef } from "../contract.ts";
 import type { Case, Group, Protocol, Step } from "../protocol.ts";
 import type { Reading } from "../table-view.tsx";
@@ -219,7 +221,7 @@ function Groups(props: Looking & { readonly groups: readonly Group[]; readonly l
 			<ul className={styles.entries}>
 				{found.map(({ group, cases }) => {
 					const { key, title, count } = group;
-					if (count === 1) return <CaseRow one={cases[0]!} key={key} read={read} run={run} />;
+					if (count === 1) return <CaseRow key={key} live={live} one={cases[0]!} read={read} run={run} />;
 					return (
 						<li data-group={count} key={key}>
 							<details open={looked !== "" ? true : undefined}>
@@ -235,7 +237,7 @@ function Groups(props: Looking & { readonly groups: readonly Group[]; readonly l
 								)}
 								<ul className={styles.entries}>
 									{cases.map((one, at) => (
-										<CaseRow key={`${one.raw} ${at}`} one={one} read={read} run={run} />
+										<CaseRow key={`${one.raw} ${at}`} live={live} one={one} read={read} run={run} />
 									))}
 								</ul>
 							</details>
@@ -247,7 +249,8 @@ function Groups(props: Looking & { readonly groups: readonly Group[]; readonly l
 	);
 }
 
-function CaseRow({ one, run, read }: { readonly one: Case } & Omit<Looking, "looked">) {
+function CaseRow(props: { readonly one: Case; readonly live: boolean } & Omit<Looking, "looked">) {
+	const { one, live, run, read } = props;
 	const { at, phase, text, raw } = one;
 	return (
 		<li className={styles.entry} data-case="">
@@ -256,8 +259,25 @@ function CaseRow({ one, run, read }: { readonly one: Case } & Omit<Looking, "loo
 				{phase !== "" && !text.startsWith(phase) && <code>{phase}</code>}{" "}
 				<span className={styles.text}>{text}</span>
 			</div>
+			<AskEntry live={live} one={one} run={run} />
 			<RawEvent event={raw} read={read} run={run} />
 		</li>
+	);
+}
+
+/** Of a run in progress the log grows, and a reference to it is stale at once: then the entry goes along as text. */
+function AskEntry(props: { readonly one: Case; readonly run: RunRef; readonly live: boolean }) {
+	const { one, run, live } = props;
+	const { at, phase, text } = one;
+	const { id, dir } = run;
+	const line = [clock(at), phase, text].filter(Boolean).join(" ");
+	return live ? (
+		<AskAi subject={{ kind: "run", run: { id, dir } }} text={line} title={line.slice(0, 120)} />
+	) : (
+		<AskAi
+			subject={{ kind: "log", run: { id, dir }, text: text.slice(0, SELECTION_CHARS) }}
+			title={line.slice(0, 120)}
+		/>
 	);
 }
 

@@ -7,11 +7,13 @@ import { beyondLimit, checksOf, LIMIT_PARAMS } from "../checks.ts";
 import type { Against, Comparison, Measures, Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import { partOf, secondsOf } from "../durations.ts";
+import { keyOf } from "../run-key.ts";
 import type { Reading } from "../table-view.tsx";
 import { dayTime, statusWord, useWords } from "../words.ts";
 import { CheckList } from "./check-list.tsx";
 import { Candidates, ComparisonTables } from "./comparison.tsx";
 import { FrameMetrics } from "./frame-metrics.tsx";
+import { MakeReport } from "./launching.tsx";
 import { AskAgainButton, Facts, FramesUsed, Measure, NotYet, Panel, RunIsOver, StarWidth } from "./parts.tsx";
 import { ResultPicture } from "./picture.tsx";
 import { Pipeline } from "./pipeline.tsx";
@@ -175,6 +177,7 @@ function Summary(
 					{monitor.report !== null && (
 						<Report key={monitor.report.key} read={read} reportKey={monitor.report.key} />
 					)}
+					<MakeReport key={keyOf(monitor.run)} monitor={monitor} />
 				</section>
 				<ResultPicture monitor={monitor} online={online} read={read} />
 			</div>

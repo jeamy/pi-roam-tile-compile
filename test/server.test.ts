@@ -6,7 +6,6 @@ import { BACKGROUND_CONTEXT as context, memberNames, until } from "@earendil-wor
 import { ids, type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { defaultAddress, readAddress } from "../backend/address.ts";
 import { type TableId, TableKind } from "../contract.ts";
-import { START_LAYOUT } from "../grid/geometry.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import tableServer from "../server.ts";
 import { FakeBackend, finishedRun, runningRun } from "./fake-backend.ts";
@@ -59,16 +58,24 @@ it("lets an Editor arrange and choose, but not set the address", async () => {
 		]);
 		await until(ref.layout!, ({ runs }) => runs.x === 700 && runs.folded, within("the layout", ctx));
 		assert.deepEqual(ref.layout!.value.monitor, { x: 50, y: 60, folded: false });
-		await ref.tidy!(ctx);
-		await until(ref.layout!, ({ monitor }) => monitor.x === START_LAYOUT.monitor.x, within("the first layout", ctx));
+		await ref.tidy!({ heights: { monitor: 700 } }, ctx);
+		await until(ref.layout!, ({ monitor }) => monitor.y === 0, within("the tidied layout", ctx));
+		const { monitor, runs, lights, editor } = ref.layout!.value;
+		assert.ok(lights.x < monitor.x && monitor.x < editor.x, "along the work");
+		assert.deepEqual([runs.x, runs.folded, runs.y > 700], [monitor.x, true, true]);
 	});
 });
 
-it("offers no way to start, stop, resume or delete", () => {
+it("names every way to change a run, so that another one doesn't come by the way", () => {
 	const { state, methods, events } = memberNames(TableKind.contract);
 	const members = [...state, ...methods, ...events];
 	assert.ok(members.includes("watchRun"));
-	assert.ok(members.every((name) => !/start|stop|resume|delete/i.test(name)));
+	const runs = members.filter((name) => /start|stop|resume|delete/i.test(name)).sort();
+	// `startTool` starts a raw stack, never the pipeline: its kinds are `tools/model.ts`'s.
+	assert.deepEqual(runs, [
+		...["deleteRun", "lookDelete", "lookStop", "planResume", "planStart"],
+		...["startResume", "startRun", "startTool", "stopQueue", "stopRun"],
+	]);
 });
 
 it("shows a chosen run after a restart too, and takes at most two into the comparison", async () => {
