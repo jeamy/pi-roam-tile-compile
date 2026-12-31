@@ -54,8 +54,15 @@ export function useOrders(arrange: Arranger | undefined): Orders | undefined {
 				const result = await run((ctx) => arrange.editorOrder({ order }, ctx));
 				if (result.kind !== "done") return undefined;
 				if (result.value.kind === "moved") setMoved(true);
-				if (result.value.kind === "ask" && "sure" in order && order.kind !== "export")
+				if (
+					result.value.kind === "ask" &&
+					result.value.choice === null &&
+					"sure" in order &&
+					order.kind !== "export"
+				)
 					setAsked({ order: { ...order, sure: true }, done: result.value });
+				if (result.value.kind === "ask" && result.value.choice !== null)
+					setAsked({ order: order as Asked["order"], done: result.value });
 				return result.value;
 			},
 		};

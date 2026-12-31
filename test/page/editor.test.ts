@@ -348,6 +348,8 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 	});
 
 	it("asks before it takes memory beside a run, and says what stays held when steps of others can't be written over", async () => {
+		// Only a backend from before 6377fa2c would write over them.
+		backend.editor.binds = false;
 		backend.runs.push({ ...runningRun("night-0"), modified: "2020-01-01T00:00:00Z" });
 		const browser = await open();
 		await shows("[data-run=night-0]");
@@ -368,6 +370,67 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.click("[data-editor-close]");
 		await says("[data-note=left]", "for an earlier session of night-2");
 		await shot("left");
+		await clean();
+	});
+
+	it("names the file edited, and says why editing can't end or a result isn't opened", async () => {
+		const browser = await open({ viewport: PHONE, language: "de-DE" });
+		await browser.click("[data-card=editor]");
+		await browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
+		backend.editor.undecided = {
+			code: "RESULT_AMBIGUOUS",
+			candidates: ["outputs/stacked_rgb_bge.fits", "outputs/stacked_rgb_hms.fits"],
+		};
+		await browser.click("[data-editor-open]");
+		await says("[data-note=trouble]", "Nichts geöffnet: Mehr als eine Datei kommt als Ergebnis infrage");
+		await says("[data-note=trouble]", "outputs/stacked_rgb_bge.fits, outputs/stacked_rgb_hms.fits");
+		await shot("ambiguous");
+		backend.editor.undecided = undefined;
+		await browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
+		await browser.click("[data-editor-open]");
+		await drawn();
+		await says("[data-edited-file]", "Bearbeitete Datei: outputs/stacked_rgb_hms.fits");
+		await browser.click("[data-command=invert]");
+		await shows("[data-apply]");
+		// Below the picture, which stays in sight as the page scrolls.
+		await browser.evaluate(`${find("[data-apply]")}.scrollIntoView({ block: "center" })`);
+		await browser.click("[data-apply]");
+		await shows("[data-steps='1']");
+		backend.editor.full = "Kein Platz mehr auf dem Laufwerk";
+		await browser.evaluate(`${find("[data-editor-close]")}.scrollIntoView({ block: "center" })`);
+		await browser.click("[data-editor-close]");
+		await says("[data-note=trouble]", "Das Backend konnte die letzten Schritte nicht speichern. Kein Platz mehr");
+		assert.equal(await count("[data-note=left]"), 0);
+		assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+		await shot("unwritten");
+		assert.ok(browser.errors.every((error) => !error.includes(backend.address)));
+		await clean();
+	});
+
+	it("asks how to go on with an earlier picture that isn't of the result", async () => {
+		const run = backend.runs.find(({ id }) => id === "night-2")!;
+		run.files["outputs/live_edit.fits"] = "fits";
+		backend.editor.saved.set("night-2", { steps: [{ type: "invert", params: {} }], redo: [] });
+		const browser = await open({ viewport: PHONE, language: "de-DE" });
+		await browser.click("[data-card=editor]");
+		await browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
+		await browser.click("[data-editor-open]");
+		await says("[data-note=choice]", "ein Bild aus einer früheren Bearbeitung, ohne Angabe zum Ergebnis.");
+		await says("[data-note=choice]", "Die Liste hat 1 Schritt.");
+		assert.equal(await count("[data-choose]"), 3);
+		const edge = (selector: string) =>
+			browser.evaluate<number>(
+				`Math.max(...[...document.querySelectorAll(${JSON.stringify(selector)})].map((one) => one.getBoundingClientRect().right))`,
+			);
+		assert.ok((await edge("[data-choose]")) < (await edge("[data-note=choice]")), "the buttons fit");
+		assert.equal(backend.editor.sessions.size, 0);
+		assert.ok(await browser.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+		await browser.evaluate(`${find("[data-note=choice]")}.scrollIntoView({ block: "center" })`);
+		await shot("choice");
+		await browser.click("[data-choose=rebuild]");
+		await drawn();
+		await shows("[data-steps='1']");
+		assert.deepEqual([await count("[data-note=choice]"), backend.editor.chosen], [0, ["rebuild"]]);
 		await clean();
 	});
 

@@ -189,10 +189,11 @@ export type Released = Static<typeof Released>;
 /** What a stop would end. */
 export const StopLook = obj({
 	/**
-	 * `none`: the backend has no job of this run that goes on. `shared`: a job of its id goes on that can't be told to be
+	 * `none`: the backend has no job of this run that goes on, and names no process of it. `shared`: a job of its id goes on that can't be told to be
 	 * this run's. `several`: more than one job of this run goes on.
 	 */
 	kind: oneOf("ready", "none", "shared", "several", "failed"),
+	/** Its job, or the process of a run that has none (`type` is `process` then). */
 	job: str(),
 	type: str(),
 	/** The runs of its queue that wouldn't begin any more. */

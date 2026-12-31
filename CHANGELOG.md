@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0] - 2026-12-31
+
+- The live editor shows which file it edits, and no longer asks about it where the backend names it. It says so when the
+  run monitor shows another file.
+- When the backend can't tell which file is a run's result, or that file is missing, the editor says that and names the files.
+- When the backend can't save the last steps, the editor says why and stays open; the steps are kept at the table. Until now
+  other people's steps were given as the reason.
+- A run that is computed without a job of the backend, as after the backend was started anew, can be stopped where the
+  backend names its process. What works in the run's folder is ended, and nothing else.
+- A run isn't deleted while a drive or folder is mounted in its folder, and the table names where. A folder the backend
+  doesn't allow as a whole is said to be that, with where it leads.
+- When the backend can't tell that an earlier picture is of the run's result, as after the run was computed again, the editor
+  asks: repeat the steps on the current result, open the earlier picture, or start over. It never chooses by itself. Steps
+  that aren't in the picture opened are set aside at the table.
+- The editor says when the run's result file was replaced while it is open.
+- A star catalog whose download or unpacking broke off is told as that also with the present tile_compile.
+- An editor that ends as everyone has left the table is no longer shown as open to who comes back in that moment.
+
 ## [0.5.0] - 2026-12-31
 
 - Cards of the AI that start, resume or stop a run open the table's own look for it, filled in. Nothing is sent before it is

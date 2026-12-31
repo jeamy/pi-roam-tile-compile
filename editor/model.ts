@@ -1,5 +1,5 @@
 // The shapes of the live editor: what everyone at the table sees of it, and what may be asked of it.
-import { arr, bool, int, nul, num, obj, oneOf, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, nul, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
 
 /** An applied command. `params`: its values as JSON, in one order. */
 export const Step = obj({ type: str({ min: 1, max: 40 }), params: str({ max: 8000 }) });
@@ -24,13 +24,22 @@ export type EditedRun = Static<typeof EditedRun>;
 export const Aside = obj({ id: str({ max: 64 }), run: str(), steps: Steps, foreign: bool() });
 export type Aside = Static<typeof Aside>;
 
+const LeftWhy = oneOf("others", "unwritten", "unanswered");
 /**
- * A session that couldn't be ended: ending it would write `steps` over others the backend has saved since. `at`: when it
+ * A session that couldn't be ended: its end writes `steps` as the run's. `at`: when it
  * was used last; the backend drops it once it begins another one more than half an hour after that.
  */
 export const Left = obj({
 	...{ address: str(), session: str(), run: str(), name: str() },
 	...{ steps: Steps, bytes: num(), at: str() },
+	/** The steps the backend had saved for this table, when the session holds others. */
+	saved: Steps,
+	/**
+	 * `others`: someone else's steps would be written over. `unwritten`: the backend could not write the session's, `words`
+	 * says why. `unanswered`: it didn't say.
+	 */
+	why: LeftWhy,
+	words: str(),
 });
 export type Left = Static<typeof Left>;
 
@@ -44,6 +53,8 @@ export const KeptEditor = obj({
 	steps: Steps,
 	/** Steps taken back, the next one to redo last. */
 	redo: Steps,
+	/** The steps the backend saved last for this table, null while they are `steps`: it could not write the later ones. */
+	saved: union([Steps, nul()]),
 	asides: arr(Aside),
 	/** Nobody knows whether the steps, or a copy without any, are of the result `source`: this table didn't make them. */
 	unknown: bool(),
@@ -53,7 +64,7 @@ export const KeptEditor = obj({
 });
 export type KeptEditor = Static<typeof KeptEditor>;
 export const NO_EDITOR: KeptEditor = {
-	...{ run: null, source: "", session: "", steps: [], redo: [], asides: [] },
+	...{ run: null, source: "", session: "", steps: [], redo: [], saved: null, asides: [] },
 	...{ unknown: false, pixels: 0, left: [] },
 };
 
@@ -62,6 +73,17 @@ export const Trouble = oneOf(
 	...(["none", "away", "unclear", "refused", "gone", "noResult", "otherFolder", "notSaved"] as const),
 	/** The run is computed: its results are being replaced. */
 	"computing",
+	/** The backend can't tell which of the run's files is the result, or the one the run names isn't there: `words` has them. */
+	"ambiguous",
+	"missing",
+	/** The session could not be ended, as the backend can't write its steps. */
+	"unwritten",
+	/** The run's result was written again since: the picture is of the earlier one. */
+	"resultChanged",
+	/** What the backend has saved of the run isn't known to be of its result: it asks as the picture is opened. */
+	"choose",
+	/** The backend made the working copy anew from the steps: `words` is why. */
+	"rebuilt",
 	/** The backend can't read the result, or the working copy beside it. */
 	"unreadable",
 	/** More steps than the backend may hold: `words` says how many it may. */
@@ -100,7 +122,10 @@ export const Editor = obj({
 	/** The most steps of this picture. */
 	most: int(),
 	/** Sessions the backend still holds and that can't be ended. */
-	left: arr(obj({ name: str(), bytes: num(), at: str() })),
+	left: arr(obj({ name: str(), bytes: num(), at: str(), why: LeftWhy, words: str() })),
+	/** The run's file the backend edits, `""` when it doesn't say. `byName`: nothing in the run names it. */
+	file: str(),
+	byName: bool(),
 	/** The steps the backend has saved, while they are others. */
 	theirs: union([Steps, nul()]),
 	/** What is under way, `""` when nothing is. */
@@ -132,10 +157,32 @@ export const CLOSED: Editor = {
 		pixels: 0,
 		most: 1,
 		left: [],
+		file: "",
+		byName: false,
 	},
 	...{ busy: "", trouble: "none", words: "", width: 0, height: 0 },
 	...{ picture: "", before: "", original: "", unknownCopy: false, presets: [] },
 };
+
+export const REASONS = ["source_changed", "unknown_origin", "copy_and_steps_differ", "other_folder"] as const;
+/** What the backend asks about an earlier picture it saved of a run. */
+export const Choice = obj({
+	reason: oneOf(...REASONS),
+	/** How many steps are saved of it, and whether none is missing. */
+	steps: int(),
+	whole: bool(),
+	canRebuild: bool(),
+	canKeep: bool(),
+	/** The step the result doesn't take, 0 without one, and why. */
+	failedStep: int(),
+	failedWords: str(),
+	/** Stands for all that is told here. */
+	token: str(),
+});
+export type Choice = Static<typeof Choice>;
+/** `rebuild`: the steps go onto the result of now. `keep`: the older picture is gone on with. `fresh`: without either. */
+export const Chosen = obj({ way: oneOf("rebuild", "keep", "fresh"), token: str({ min: 1, max: 200 }) });
+export type Chosen = Static<typeof Chosen>;
 
 /** The picture the caller saw: a command meant for another one isn't carried out. */
 const seen = str({ max: 64 });
@@ -158,10 +205,10 @@ const Seeing = union([
 export type Seeing = Static<typeof Seeing>;
 export const Order = union([
 	/** Edits the shown run's result. */
-	obj({ kind: oneOf("open"), sure }),
+	obj({ kind: oneOf("open"), sure, chosen: opt(Chosen) }),
 	Seeing,
 	/** After a conflict: goes on from the backend's steps `shown` to its giver, or puts the table's in their place. */
-	obj({ kind: oneOf("takeTheirs", "takeMine"), shown: Steps, sure }),
+	obj({ kind: oneOf("takeTheirs", "takeMine"), shown: Steps, sure, chosen: opt(Chosen) }),
 	obj({ kind: oneOf("dropAside"), id: str({ max: 64 }) }),
 	obj({ kind: oneOf("close", "readPresets") }),
 ]);
@@ -170,11 +217,12 @@ export type Order = Static<typeof Order>;
 /**
  * How it went. `moved`: the picture was another one by then. `taken`: the name is taken, or no longer free. `ask`:
  * nothing was done; `file` would be written, or a session of `bytes` begun, `beside` a run that is computed, on one of
- * `files` when it isn't sure to be the result shown. `trouble`: the editor's state says what.
+ * `files` when it isn't sure to be the result shown; or the backend has to be told how to go on (`choice`). `trouble`: the editor's state says what.
  */
 export const Done = obj({
 	kind: oneOf("done", "moved", "taken", "ask", "trouble"),
 	...{ file: str(), exists: bool(), bytes: num(), beside: bool(), files: arr(str()) },
+	choice: union([Choice, nul()]),
 });
 export type Done = Static<typeof Done>;
 

@@ -4,7 +4,17 @@ import type { FakeRun } from "./fake-backend.ts";
 import { type Colour, FIELD, jpegOf, type Squares } from "./fake-picture.ts";
 
 type Operation = { type: string; params: Record<string, unknown>; source?: string };
-type Session = { run: FakeRun; original: Squares; base: Squares; steps: Operation[]; redo: Operation[] };
+type Session = {
+	/** The result it was made on, by the backend's own knowledge, and the version of the copy it saved last. */
+	of: Squares | undefined;
+	rev: number;
+	kept: boolean;
+	run: FakeRun;
+	original: Squares;
+	base: Squares;
+	steps: Operation[];
+	redo: Operation[];
+};
 type Saved = { steps: Operation[]; redo: Operation[] };
 type Answer = { value: object; code?: number };
 
@@ -50,6 +60,20 @@ export class FakeEditor {
 	/** The unedited picture of a run, by its id. */
 	readonly results = new Map<string, Squares>();
 	closed = 0;
+	/** Whether it names the file it edits and tells what it could not write, as it does since tile_compile 790d0b05. */
+	isNew = true;
+	/** Whether it knows of what its copy is and who saved last, as since tile_compile 6377fa2c. */
+	binds = process.env.FAKE_EDITOR !== "older";
+	/** Of the copy saved of a run: the result it was made on, undefined when nobody knows, and its version. */
+	readonly copies = new Map<string, { of: Squares | undefined; rev: number }>();
+	/** What the next session of a run was told to go on with. */
+	readonly chosen: string[] = [];
+	/** Why it can't open the result, with the files in question. */
+	undecided: { code: "RESULT_AMBIGUOUS" | "RESULT_MISSING"; candidates: string[] } | undefined;
+	/** Why nothing can be written into the run's folder, `""` while it can. A new one alone says so. */
+	full = "";
+	/** The working copy is damaged: made anew by the next session. */
+	damaged = false;
 	/** The most sessions there were at once. */
 	most = 0;
 	#made = 0;
@@ -62,6 +86,16 @@ export class FakeEditor {
 	/** What someone else does to the run in v3: another session writes its steps over the saved ones. */
 	elsewhere(run: string, ...steps: Operation[]): void {
 		this.saved.set(run, { steps, redo: [] });
+		this.#wrote(run, this.results.get(run) ?? FIELD);
+	}
+	/** Notes that the copy of `run` is of `of` now; who has an earlier one can save no more. */
+	#wrote(run: string, of: Squares | undefined): number {
+		const rev = (this.copies.get(run)?.rev ?? 0) + 1;
+		this.copies.set(run, { of, rev });
+		return rev;
+	}
+	#isOutdated(session: Session): boolean {
+		return this.binds && (this.copies.get(session.run.id)?.rev ?? 0) !== session.rev;
 	}
 
 	#drawn(session: Session): Squares {
@@ -82,6 +116,7 @@ export class FakeEditor {
 		const { run, steps, redo } = session;
 		this.saved.set(run.id, { steps: [...steps], redo: [...redo] });
 		run.files["outputs/live_edit.fits"] = "fits";
+		session.rev = this.#wrote(run.id, session.of);
 	}
 
 	/** The answer to a call below `/api/pi/live-image-chat`, undefined for one there isn't. */
@@ -103,14 +138,31 @@ export class FakeEditor {
 		const session = this.sessions.get(String(body.session_id ?? query.get("session_id")));
 		if (session === undefined) return GONE;
 		const changed = (more: object = {}): Answer => {
+			const shown = { ...this.#shown(session), ...more };
+			// Neither the copy nor the list: they belong together.
+			if (this.full !== "") return { value: { ...shown, persisted: false, warnings: [this.#unwritten] } };
 			this.#save(session);
-			return { value: { ...this.#shown(session), ...more, persisted: true } };
+			const isOld = this.binds && session.of !== (this.results.get(session.run.id) ?? FIELD);
+			const warnings = isOld ? [{ code: "LIVE_EDIT_SOURCE_CHANGED", message: "made up" }] : [];
+			return { value: { ...shown, persisted: true, warnings } };
 		};
+		const writes = ["", "/reapply", "/undo", "/redo", "/reset", "/presets/apply"].includes(path);
+		if (writes && this.#isOutdated(session))
+			return error("LIVE_SESSION_OUTDATED", 409, "made up: someone else was first");
 		switch (path) {
 			case "/state": {
 				const { image_base64, ...rest } = this.#shown(session);
 				const image = query.get("image") === "1" ? { image_base64 } : {};
-				return { value: { ...rest, ...image, operations: session.steps, operation_count: session.steps.length } };
+				return {
+					value: {
+						...rest,
+						...image,
+						operations: session.steps,
+						operation_count: session.steps.length,
+						...this.#named(false),
+						...this.#keeps(session),
+					},
+				};
 			}
 			case "": {
 				// Only values are proposed here: anything else would be applied.
@@ -141,8 +193,16 @@ export class FakeEditor {
 				return changed();
 			}
 			case "/reset": {
-				session.base = session.original;
+				session.of = this.results.get(session.run.id) ?? FIELD;
+				session.base = this.binds ? session.of : session.original;
+				session.kept = false;
 				[session.steps, session.redo] = [[], []];
+				if (this.full !== "") {
+					const { image_base64 } = this.#shown(session);
+					return {
+						value: { image_base64, image_mime: "image/jpeg", persisted: false, warnings: [this.#unwritten] },
+					};
+				}
 				this.#save(session);
 				this.saved.delete(session.run.id);
 				const { image_base64 } = this.#shown(session);
@@ -181,7 +241,14 @@ export class FakeEditor {
 				return { value: { ok: true, path: `${session.run.dir}/${file}`, format: body.format } };
 			}
 			case "/close": {
-				this.#save(session);
+				if (this.#isOutdated(session)) {
+					this.sessions.delete(String(body.session_id));
+					this.closed += 1;
+					return { value: { ok: true, outdated: true } };
+				}
+				if (this.full !== "") return error(this.#unwritten.code, 500, this.full);
+				// Without a step nothing is written by a backend that knows what its copy is of.
+				if (!this.binds || session.steps.length > 0 || session.redo.length > 0) this.#save(session);
 				this.sessions.delete(String(body.session_id));
 				this.closed += 1;
 				return { value: { ok: true } };
@@ -190,19 +257,78 @@ export class FakeEditor {
 		return undefined;
 	}
 
+	get #unwritten() {
+		return { code: "LIVE_EDIT_WRITE_FAILED", message: this.full };
+	}
+	#keeps({ kept }: Session): object {
+		return this.binds ? { kept_copy: kept } : {};
+	}
+	#named(how: boolean): object {
+		if (!this.isNew) return {};
+		return { result_file: "outputs/stacked_rgb_hms.fits", ...(how ? { result_source: "events" } : {}) };
+	}
+
+	/** Why the saved picture can't be told to have the saved steps in it, until people chose. */
+	doubt: "copy_and_steps_differ" | "other_folder" | undefined;
+
 	/** Whether the command `sharpen` is refused. */
 	refuses = false;
 
 	#create(body: Record<string, unknown>, runs: readonly FakeRun[]): Answer {
 		const run = runs.find(({ id, dir }) => id === body.run_id && dir === body.run_dir);
 		if (run === undefined) return error("NOT_FOUND", 404);
+		if (this.undecided !== undefined) {
+			const { code, candidates } = this.undecided;
+			const value = { error: true, code, message: "made-up doubt", details: { candidates } };
+			return { value, code: code === "RESULT_MISSING" ? 404 : 409 };
+		}
+		const warnings = this.damaged ? [{ code: "LIVE_EDIT_REBUILT", message: "made up" }] : [];
+		this.damaged = false;
 		const original = this.results.get(run.id) ?? FIELD;
-		const { steps, redo } = this.saved.get(run.id) ?? { steps: [], redo: [] };
+		let { steps, redo } = this.saved.get(run.id) ?? { steps: [], redo: [] };
+		const copy = this.copies.get(run.id);
+		const hasCopy = run.files["outputs/live_edit.fits"] !== undefined;
+		let base = original;
+		let kept = false;
+		if (this.binds && hasCopy && (copy?.of !== original || this.doubt !== undefined)) {
+			const token = `choice-${copy?.rev ?? 0}-${steps.length}`;
+			if (body.choice === undefined || body.choice_token !== token) {
+				const reason = this.doubt ?? (copy?.of === undefined ? "unknown_origin" : "source_changed");
+				const details = {
+					...{
+						reason,
+						operations: steps,
+						steps_complete: true,
+						can_rebuild: steps.length > 0 && reason !== "other_folder",
+						can_keep: true,
+					},
+					...{ failed_step: null, choice_token: token },
+				};
+				const value = { error: true, code: "LIVE_EDIT_CHOICE_REQUIRED", message: "made-up question", details };
+				return { value, code: 409 };
+			}
+			this.chosen.push(String(body.choice));
+			this.doubt = undefined;
+			kept = body.choice === "keep";
+			if (kept) base = steps.reduce(applied, copy?.of ?? original);
+			if (body.choice !== "rebuild") steps = [];
+			redo = [];
+			this.saved.set(run.id, { steps: [...steps], redo: [] });
+			this.#wrote(run.id, original);
+		}
 		this.#made += 1;
 		const id = `${String(this.#made).padStart(8, "a")}-made-up`;
-		const session = { run, original, base: original, steps: [...steps], redo: [...redo] };
+		const rev = this.copies.get(run.id)?.rev ?? 0;
+		const session = { run, original, of: original, kept, rev, base, steps: [...steps], redo: [...redo] };
 		this.sessions.set(id, session);
 		this.most = Math.max(this.most, this.sessions.size);
-		return { value: { session_id: id, run_id: run.id, resumed: steps.length > 0, ...this.#shown(session) } };
+		return {
+			value: {
+				...{ session_id: id, run_id: run.id, resumed: steps.length > 0, warnings },
+				...this.#shown(session),
+				...this.#named(true),
+				...this.#keeps(session),
+			},
+		};
 	}
 }

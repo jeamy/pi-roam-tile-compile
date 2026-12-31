@@ -11,8 +11,16 @@ const sources = readdirSync(ROOT, { recursive: true, encoding: "utf8" }).filter(
 );
 
 // Without a job of the run that route ends whatever process has its id or folder as a part of its command line.
-it("never asks the backend to stop a run by its id", () => {
-	assert.ok(sources.includes(join("backend", "resume.ts")));
-	const calls = sources.filter((path) => /\/stop\b/.test(readFileSync(join(ROOT, path), "utf8")));
-	assert.deepEqual(calls, []);
+it("asks the backend to stop a run at one place alone, with its folder and after it named the process", () => {
+	const text = (path: string) => readFileSync(join(ROOT, path), "utf8");
+	const resume = join("backend", "resume.ts");
+	assert.deepEqual(
+		sources.filter((path) => /\/stop\b/.test(text(path))),
+		[resume],
+	);
+	assert.match(text(resume), /\/stop`;\n.*signal, \{ run_dir: run\.dir \}\);/);
+	assert.deepEqual(
+		sources.filter((path) => path !== resume && /\bstopProcess\(/.test(text(path))),
+		["run-control-object.ts"],
+	);
 });

@@ -337,7 +337,7 @@ function GoOn({ job: { kind, mark } }: { readonly job: ToolJob }) {
 	const catalog = kind === "catalog" ? { catalog: mark.value as Order["catalog"] } : {};
 	return (
 		<div className={shared.actions}>
-			{/* The backend takes the archive of a catalog for the catalog, and doesn't go on with it. */}
+			{/* Before tile_compile 6e553d17 the backend takes the archive of a catalog for the catalog, and doesn't go on with it. */}
 			{kind !== "catalog" && <OrderButton label={w("goOn")} order={orderOf(kind, { again: true })} />}
 			<OrderButton label={w("anew")} order={orderOf(kind, { ...catalog, restart: true })} />
 		</div>

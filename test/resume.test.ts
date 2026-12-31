@@ -816,6 +816,40 @@ describe("a stop", () => {
 		assert.equal(backend.stops.length, 1);
 	});
 
+	it("ends the process of a run without a job, in its folder alone, where the backend names it", async () => {
+		run.status = "running";
+		run.phases.at(-1)!.status = "running";
+		await atTable(async (table, ctx) => {
+			assert.equal((await table.lookStop!({ run: refOf(run) }, ctx)).kind, "none", "a backend that names none");
+			backend.orphan = { dir: run.dir, pid: 4711 };
+			const look = await table.lookStop!({ run: refOf(run) }, ctx);
+			assert.deepEqual(look, { kind: "ready", job: "process 4711", type: "process", waiting: 0 });
+			// Another process there by now isn't the one confirmed.
+			backend.orphan.pid = 4712;
+			assert.equal((await table.stopRun!({ run: refOf(run), job: look.job }, ctx)).kind, "moved");
+			assert.deepEqual(backend.stops, []);
+			const job = "process 4712";
+			assert.equal((await table.stopRun!({ run: refOf(run), job }, ctx)).kind, "requested");
+			assert.equal((await table.stopRun!({ run: refOf(run), job }, ctx)).kind, "none");
+		});
+		const id = `b64_${Buffer.from(run.id).toString("base64url")}`;
+		assert.deepEqual(
+			backend.stops.map(({ path, body }) => [path.replace(id, run.id), body]),
+			[[`/api/runs/${run.id}/stop`, { run_dir: run.dir }]],
+		);
+		assert.deepEqual(backend.resumes, []);
+	});
+
+	it("never asks a backend that doesn't know a dry run whether there is a process", async () => {
+		run.status = "running";
+		backend.entries = ["STACKING"];
+		backend.orphan = { dir: run.dir, pid: 4711 };
+		await atTable(async (table, ctx) => {
+			assert.equal((await table.lookStop!({ run: refOf(run) }, ctx)).kind, "none");
+		});
+		assert.deepEqual(backend.posts, []);
+	});
+
 	it("names the runs of a queue that won't begin", async () => {
 		const queued = { ...run, id: "queue/item-1", dir: "/made-up/queue/item-1", status: "running" };
 		backend.runs = [queued];

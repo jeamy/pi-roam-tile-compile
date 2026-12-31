@@ -81,7 +81,7 @@ export const Astap = obj({
 	program: str(),
 	dataDir: str(),
 	catalogs: arr(CatalogId),
-	/** Those only their archive is there of: the backend takes them for installed. */
+	/** Those whose archive is still there: they aren't unpacked, or not wholly. */
 	leftovers: arr(CatalogId),
 });
 export type Astap = Static<typeof Astap>;

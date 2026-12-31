@@ -281,6 +281,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Not deleted: the run is computed, a report is being created, or it was just written to.";
 					case "rawInside":
 						return "Not deleted: with the folder, raw data would be lost too (lights, darks, flats or bias). It needs another place before.";
+					case "mounted":
+						return `Not deleted: a drive or folder is mounted in the run's folder, and would be emptied too: ${words}. Unmount it first.`;
 					case "incomplete":
 						return "Not deleted: the archive would be incomplete.";
 					case "identity":
@@ -349,6 +351,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Not allowed: the path must not contain . or .. as a part.";
 					case "system":
 						return "Not allowed: a folder of the operating system or of all users. Choose a folder with your own data.";
+					case "tooWide":
+						return `Not allowed: the backend doesn't allow this folder as a whole: ${path}. Choose the folder with your data below it.`;
 					case "already":
 						return `Already allowed: ${path}`;
 					case "relative":
@@ -637,6 +641,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Nicht gelöscht: Der Lauf rechnet, ein Bericht wird erstellt, oder er wurde gerade beschrieben.";
 					case "rawInside":
 						return "Nicht gelöscht: Mit dem Ordner gingen auch Rohdaten verloren (Lights, Darks, Flats oder Bias). Sie brauchen vorher einen anderen Platz.";
+					case "mounted":
+						return `Nicht gelöscht: Im Ordner des Laufs ist ein Laufwerk oder Ordner eingehängt, der mit geleert würde: ${words}. Zuerst aushängen.`;
 					case "incomplete":
 						return "Nicht gelöscht: Das Archiv wäre unvollständig.";
 					case "identity":
@@ -705,6 +711,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Nicht freigegeben: Der Pfad darf . oder .. nicht als Teil enthalten.";
 					case "system":
 						return "Nicht freigegeben: Ordner des Betriebssystems oder aller Benutzer. Einen Ordner mit eigenen Daten wählen.";
+					case "tooWide":
+						return `Nicht freigegeben: Diesen Ordner gibt das Backend nicht als Ganzes frei: ${path}. Einen Ordner darunter mit den eigenen Daten wählen.`;
 					case "already":
 						return `Schon freigegeben: ${path}`;
 					case "relative":

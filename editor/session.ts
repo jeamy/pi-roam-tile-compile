@@ -7,11 +7,14 @@
 import { createHash } from "node:crypto";
 import { BackendFailure, isAway } from "../backend/failure.ts";
 import { type RunFile, readFiles } from "../backend/http.ts";
+import { listOf, textOf } from "../backend/parse.ts";
 import { editorPicks, resultAmong } from "../backend/picture.ts";
 import type { Run } from "../contract.ts";
-import { Calls, type Changed, exportFile, isGone, type Stand } from "./calls.ts";
+import { backendOf } from "../send-once.ts";
+import { Calls, type Changed, choiceOf, exportFile, isGone, isOutdated, type Stand, UNWRITTEN } from "./calls.ts";
 import {
 	type Aside,
+	type Chosen,
 	CLOSED,
 	type Done,
 	type EditedRun,
@@ -55,8 +58,13 @@ const LEAVE_MS = 60_000;
 
 const done = (kind: Done["kind"] = "done", file = "", exists = false): Done => ({
 	...{ kind, file, exists },
-	...{ bytes: 0, beside: false, files: [] },
+	...{ bytes: 0, beside: false, files: [], choice: null },
 });
+
+type Begun = Stand & { readonly steps: Step[] };
+
+/** Whether a backend names the file it edits, by its address: as its last answer had it. */
+const namesFiles = new Map<string, boolean>();
 
 /** Holds the work on one run of one backend together, over all tables of this Pi. */
 const lines = new Map<string, Promise<unknown>>();
@@ -92,6 +100,9 @@ export type Guard = {
 const TAKEN = { computing: "computing", sent: "maybeComputing", tool: "toolWrites" } as const;
 const UNGUARDED: Guard = { claim: async () => "", note: () => {} };
 
+/** Why a session stays with the backend. */
+type Stays = Pick<Left, "why" | "words">;
+
 /** Thrown inside a command whose giver may no longer give it. */
 class Denied extends Error {}
 
@@ -125,6 +136,8 @@ export class EditorSession {
 	readonly #looks = new Map<string, Uint8Array>();
 	/** The run whose folder the command under way has taken. */
 	#claimed: EditedRun | undefined;
+	/** Nobody is at the table any more, and the object ends. */
+	#leaving = false;
 	#line: Promise<unknown> = Promise.resolve();
 	/** Asks for the right of who gave the order under way. */
 	#allowed: () => Promise<void> = async () => {};
@@ -152,7 +165,7 @@ export class EditorSession {
 		this.#kept = kept;
 		this.#pictures.clear();
 		this.#looks.clear();
-		this.#saved = undefined;
+		this.#saved = kept.saved === null ? undefined : [...kept.saved];
 		const { run, source, steps, redo, asides } = kept;
 		const phase = run === null ? "closed" : "paused";
 		this.#set({ ...CLOSED, phase, run, source, steps, redo, asides, ...sizes(kept), unknownCopy: kept.unknown });
@@ -176,11 +189,16 @@ export class EditorSession {
 
 	/** Nobody is at the table any more: the session is ended, the steps stay with the table. */
 	async leave(): Promise<void> {
+		this.#leaving = true;
 		await this.#line;
 		const { session, run } = this.#kept;
+		// Said before it is so: whoever comes as the session ends must not take it for an open one.
+		if (session !== "") this.#set({ phase: this.#editor.phase === "open" ? "paused" : this.#editor.phase });
 		const signal = AbortSignal.timeout(LEAVE_MS);
 		if (session !== "" && run !== null) {
-			await inLine(`${this.#address} ${run.id}`, () => this.#end(session, run.id, signal)).catch(() => {});
+			await inLine(`${this.#address} ${run.id}`, () => this.#end(session, run.id, this.#known, signal)).catch(
+				() => {},
+			);
 		}
 		// Also where no answer came and there is no session to end: nobody could take the note back after this.
 		this.#guard.note(null, undefined);
@@ -197,6 +215,8 @@ export class EditorSession {
 	 * comes, and again before what is saved is written over.
 	 */
 	order(order: Order, result: Result | undefined, allowed = async () => {}): Promise<Done> {
+		// The object ends: the next one takes up the steps, and a session begun here would be nobody's.
+		if (this.#leaving) return Promise.resolve(done("moved"));
 		const run = order.kind === "open" ? result?.run.id : undefined;
 		return this.#next(order.kind, () => this.#as(allowed, () => this.#carry(order, result)), run);
 	}
@@ -219,6 +239,7 @@ export class EditorSession {
 
 	/** What `step` would make of the picture `seen`: the key of a picture, or why there is none. */
 	look(seen: string, step: Step, allowed = async () => {}): Promise<{ readonly key: string; readonly words: string }> {
+		if (this.#leaving) return Promise.resolve({ key: "", words: "" });
 		return this.#next(undefined, async () => {
 			await allowed();
 			const nothing = { key: "", words: "" };
@@ -241,6 +262,7 @@ export class EditorSession {
 	/** The backend's values for the command `id`, made from the picture `seen`. */
 	suggest(seen: string, id: string, allowed = async () => {}): Promise<Step | null> {
 		const command = COMMANDS.find((one) => one.id === id);
+		if (this.#leaving) return Promise.resolve(null);
 		return this.#next("suggest", async () => {
 			await allowed();
 			const mode = command?.suggest;
@@ -313,7 +335,9 @@ export class EditorSession {
 	/** Takes in the steps, kept with the table before anyone is told. */
 	async #hold(part: Partial<KeptEditor>, more: Partial<Editor> = {}): Promise<void> {
 		this.#signal.throwIfAborted();
-		this.#kept = { ...this.#kept, ...part };
+		const next = { ...this.#kept, ...part };
+		const saved = this.#saved === undefined || sameSteps(this.#saved, next.steps) ? null : this.#saved;
+		this.#kept = { ...next, saved: next.run === null ? null : saved };
 		await this.#keep(this.#kept);
 		if (this.#fresh?.session === this.#kept.session) this.#fresh = undefined;
 		const { run, source, steps, redo, asides } = this.#kept;
@@ -355,18 +379,32 @@ export class EditorSession {
 		else if (isAway(error)) trouble = unclear ? "unclear" : "away";
 		else if (error instanceof BackendFailure) {
 			words = wordsOf(error);
-			if (error.answer?.status === 409) trouble = "otherFolder";
-			else if (error.answer?.code === "RENDER_FAILED") trouble = "unreadable";
+			const { code = "" } = error.answer ?? {};
+			if (code === "RUN_ID_ALIAS_CONFLICT") trouble = "otherFolder";
+			else if (code === "RESULT_AMBIGUOUS" || code === "RESULT_MISSING") {
+				trouble = code === "RESULT_MISSING" ? "missing" : "ambiguous";
+				words = listOf(error.answer?.details?.candidates)
+					.map((one) => textOf(one, 1000))
+					.filter(Boolean)
+					.join(", ");
+			} else if (code === "LIVE_EDIT_CHOICE_REQUIRED") trouble = "choose";
+			else if (code === "RENDER_FAILED" || code === "LIVE_EDIT_UNREADABLE") trouble = "unreadable";
+			else if (UNWRITTEN.has(code)) trouble = "unwritten";
 			else if (error.answer === undefined && unclear) trouble = "unclear";
 		} else throw error;
-		const lost = trouble !== "refused" && trouble !== "otherFolder";
+		const lost = !["refused", "otherFolder", "unwritten"].includes(trouble);
 		this.#set({ trouble, words, ...(lost && this.#editor.phase === "open" ? { phase: "paused" } : {}) });
 		return done("trouble");
 	}
 
+	/** What the backend has saved as far as this table knows. */
+	get #known(): readonly Step[] {
+		return this.#saved ?? this.#kept.steps;
+	}
+
 	/** Refuses to go on when the backend's saved steps aren't those this table knows of. */
 	#unchanged(): Promise<void> {
-		return this.#stillSaved(this.#kept.run!, this.#saved ?? this.#kept.steps);
+		return this.#stillSaved(this.#kept.run!, this.#known);
 	}
 
 	/** Refuses to go on when the backend saved other steps than `known`: asked right before they are written over. */
@@ -384,7 +422,12 @@ export class EditorSession {
 		try {
 			return await call(this.#kept.session);
 		} catch (error) {
-			if (!isGone(error)) throw error;
+			if (isOutdated(error)) {
+				// It holds memory and can save nothing more; what it was asked for it did not do.
+				await this.#calls!.close(this.#kept.session, this.#signal).catch(() => {});
+				const { steps } = await this.#calls!.saved(this.#kept.run!.id, this.#signal);
+				if (!sameSteps(steps, this.#known)) throw new Foreign(steps);
+			} else if (!isGone(error)) throw error;
 		}
 		// A new session would take back steps down to the result as it is now, and go on from the copy made of the old one.
 		const { source, runs, computing, sent } = await this.#standing(this.#kept.run!, this.#signal);
@@ -413,14 +456,15 @@ export class EditorSession {
 	 * A new session for the kept run, and what it holds: the backend takes up the steps it saved. The one before is ended
 	 * by then.
 	 */
-	async #begin(run = this.#kept.run!): Promise<Stand & { readonly steps: Step[] }> {
+	async #begin(run = this.#kept.run!, chosen?: Chosen): Promise<Begun> {
 		// The result may be half written.
 		const { computing, sent } = await this.#standing(run, this.#signal);
 		if (sent) throw new Unfit("maybeComputing");
 		if (computing) throw new Unfit("computing");
 		const began = Date.now();
-		const stand = await this.#calls!.create(run, this.#signal);
+		const stand = await this.#calls!.create(run, this.#signal, chosen);
 		this.#fresh = { session: stand.session, run };
+		namesFiles.set(backendOf(this.#address), stand.file !== "");
 		const { steps } = await this.#calls!.state(stand.session, false, this.#signal);
 		// The backend looks for forgotten sessions as it begins one.
 		const left = this.#kept.left.filter(
@@ -431,27 +475,34 @@ export class EditorSession {
 	}
 
 	/**
-	 * Whether the backend is rid of `session` of `run`. Its end writes its steps as the run's: it isn't asked for while the
-	 * backend has others.
+	 * Ends `session` of `run`: undefined once the backend is rid of it, else why it isn't. Its end writes its steps as the
+	 * run's: it isn't asked for while the backend has others than those, or than `known`, which this table saved last.
 	 */
-	async #end(session: string, run: string, signal = this.#signal): Promise<boolean> {
+	async #end(session: string, run: string, known: readonly Step[], signal = this.#signal): Promise<Stays | undefined> {
 		const calls = this.#calls!;
 		try {
-			const { steps } = await calls.state(session, false, signal);
-			if (!sameSteps((await calls.saved(run, signal)).steps, steps)) return false;
+			const { steps, bound } = await calls.state(session, false, signal);
+			// One that knows who saved last writes nothing over it.
+			const saved = bound ? { steps } : await calls.saved(run, signal);
+			if (!sameSteps(saved.steps, steps) && !sameSteps(saved.steps, known)) return { why: "others", words: "" };
 			await calls.close(session, signal);
-			return true;
+			return undefined;
 		} catch (error) {
-			if (isGone(error)) return true;
-			if (error instanceof BackendFailure) return false;
-			throw error;
+			if (isGone(error)) return undefined;
+			if (!(error instanceof BackendFailure)) throw error;
+			return UNWRITTEN.has(error.answer?.code ?? "")
+				? { why: "unwritten", words: wordsOf(error) }
+				: { why: "unanswered", words: wordsOf(error) };
 		}
 	}
 
-	#leftOf(session: string, { id, name }: EditedRun, steps: readonly Step[], redo = 0): Left {
+	#leftOf(stays: Stays, session: string, { id, name }: EditedRun, steps: readonly Step[], redo = 0): Left {
 		const bytes = memoryFor(this.#kept.pixels, steps.length + redo);
 		const at = new Date().toISOString();
-		return { address: this.#address, session, run: id, name, steps: [...steps], bytes, at };
+		return {
+			...{ address: this.#address, session, run: id, name, steps: [...steps], bytes, at },
+			...{ saved: [...(steps === this.#kept.steps ? this.#known : steps)], ...stays },
+		};
 	}
 
 	/** Ends the kept session, and the ones left that can be by now: the backend has one of this table at most. */
@@ -464,11 +515,14 @@ export class EditorSession {
 				one.address === this.#address
 					? await this.#calls!.saved(one.run, this.#signal).catch(() => undefined)
 					: undefined;
-			const isFree = saved !== undefined && sameSteps(saved.steps, one.steps);
-			if (!isFree || !(await this.#end(one.session, one.run))) left.push(one);
+			const mayEnd = saved !== undefined && [one.steps, one.saved].some((known) => sameSteps(saved.steps, known));
+			const stays = mayEnd ? await this.#end(one.session, one.run, one.saved) : { why: one.why, words: one.words };
+			if (stays !== undefined) left.push({ ...one, ...stays });
 		}
-		if (session !== "" && run !== null && !(await this.#end(session, run.id)))
-			left.push(this.#leftOf(session, run, steps, redo.length));
+		if (session !== "" && run !== null) {
+			const stays = await this.#end(session, run.id, this.#known);
+			if (stays !== undefined) left.push(this.#leftOf(stays, session, run, steps, redo.length));
+		}
 		if (session === "" && left.length === this.#kept.left.length) return;
 		await this.#hold({ session: "", left }, this.#editor.phase === "open" ? { phase: "paused" } : {});
 	}
@@ -479,9 +533,9 @@ export class EditorSession {
 		if (fresh === undefined) return;
 		this.#fresh = undefined;
 		const signal = AbortSignal.timeout(LEAVE_MS);
-		if (await this.#end(fresh.session, fresh.run.id, signal).catch(() => false)) return;
-		if (this.#signal.aborted) return;
-		await this.#hold({ left: [...this.#kept.left, this.#leftOf(fresh.session, fresh.run, [])] });
+		const stays = await this.#end(fresh.session, fresh.run.id, [], signal).catch(() => undefined);
+		if (stays === undefined || this.#signal.aborted) return;
+		await this.#hold({ left: [...this.#kept.left, this.#leftOf(stays, fresh.session, fresh.run, [])] });
 	}
 
 	/**
@@ -499,9 +553,22 @@ export class EditorSession {
 		const left = this.#kept.left.reduce((sum, { bytes }) => sum + bytes, 0);
 		const bytes = memoryFor(pixelsOf(files), steps);
 		const picks = editorPicks(files);
-		const isSure = picks.length === 1 && picks[0] === resultAmong(files)?.path;
+		// A backend that names the file it takes, and refuses where that isn't sure, isn't asked about.
+		const names = namesFiles.get(backendOf(this.#address));
+		const isSure = names === true || (picks.length === 1 && picks[0] === resultAmong(files)?.path);
+		// Whether it does shows as a session is begun. That writes nothing while there are no steps: then it is tried, and
+		// ended again if the file has to be asked for after all (`#unnamed`).
+		if (!isSure && names === undefined && steps === 0 && !hasCopy(files) && !runs && bytes + left <= MEMORY_MOST)
+			return undefined;
 		if (!runs && bytes + left <= MEMORY_MOST && isSure) return undefined;
 		return { ...done("ask"), bytes, beside: runs, files: isSure ? [] : picks };
+	}
+
+	/** The question that is left when a backend began a session without saying of which file. */
+	#unnamed({ file }: Stand, files: readonly RunFile[]): Done | undefined {
+		const picks = editorPicks(files);
+		if (file !== "" || (picks.length === 1 && picks[0] === resultAmong(files)?.path)) return undefined;
+		return { ...done("ask"), bytes: memoryFor(pixelsOf(files), 0), files: picks };
 	}
 
 	#draw(steps: readonly Step[], jpeg: Uint8Array, kept = this.#kept): void {
@@ -515,7 +582,7 @@ export class EditorSession {
 			const held = await this.#calls!.state(this.#kept.session, true, this.#signal);
 			if (!sameSteps(held.steps, this.#kept.steps)) return false;
 			this.#draw(held.steps, held.jpeg!);
-			await this.#hold({}, { phase: "open", width: held.width, height: held.height });
+			await this.#hold({}, { phase: "open", width: held.width, height: held.height, file: held.file });
 			await this.#readPresets();
 			return true;
 		} catch (error) {
@@ -531,7 +598,7 @@ export class EditorSession {
 
 	async #carry(order: Order, result: Result | undefined): Promise<Done> {
 		if (this.#calls === undefined) return this.#fail("away");
-		if (order.kind === "open") return this.#open(result, order.sure);
+		if (order.kind === "open") return this.#open(result, order.sure, undefined, order.chosen);
 		if (order.kind === "dropAside") {
 			await this.#hold({ asides: this.#kept.asides.filter(({ id }) => id !== order.id) });
 			return done();
@@ -549,7 +616,7 @@ export class EditorSession {
 		// Chosen over a list that isn't the one shown by now.
 		if (!("shown" in order) || phase !== "conflict" || theirs === null || !sameSteps(theirs, order.shown))
 			return done("moved");
-		if (order.kind === "takeTheirs") return this.#open(this.#own(), order.sure, order.shown);
+		if (order.kind === "takeTheirs") return this.#open(this.#own(), order.sure, order.shown, order.chosen);
 		const { source } = await this.#standing(this.#kept.run, this.#signal);
 		return this.#anew(source ?? this.#kept.source, order.sure, order.shown);
 	}
@@ -578,7 +645,7 @@ export class EditorSession {
 				if (result === undefined || result.run.id !== run.id || result.run.dir !== run.dir) {
 					return this.#fail("noResult");
 				}
-				return this.#anew(result.source, order.sure, this.#saved ?? this.#kept.steps);
+				return this.#anew(result.source, order.sure, this.#known);
 			case "applyPreset":
 				return this.#preset(order.id);
 			case "savePreset":
@@ -602,7 +669,7 @@ export class EditorSession {
 	 * Edits `result`. Steps of before are kept aside unless the backend has just those for it. `shown`: the backend's
 	 * steps as people saw them when they chose them.
 	 */
-	async #open(result: Result | undefined, sure: boolean, shown?: readonly Step[]): Promise<Done> {
+	async #open(result: Result | undefined, sure: boolean, shown?: readonly Step[], chosen?: Chosen): Promise<Done> {
 		if (result === undefined) return this.#fail("noResult");
 		const { id, dir, name } = result.run;
 		const run = { id, dir, name };
@@ -620,26 +687,63 @@ export class EditorSession {
 			if (shown !== undefined) await this.#stillSaved(run, shown);
 			await this.#claim(run, files);
 			await this.#release();
-			const stand = await this.#begin(run);
-			if (shown !== undefined && !sameSteps(stand.steps, shown)) throw new Foreign(stand.steps);
+			let stand: Begun;
+			/** The steps the backend had for the picture it asked about, and whether they are all in that picture. */
+			let asked: readonly Step[] = [];
+			let areIn = false;
+			try {
+				if (chosen !== undefined) {
+					// Asked once more for what they are: people chose for just this.
+					const now = await this.#begin(run).then(
+						() => undefined,
+						(error: unknown) => choiceOf(error) ?? Promise.reject(error),
+					);
+					if (now === undefined) return done("moved");
+					if (now.choice.token !== chosen.token) return { ...done("ask"), choice: now.choice };
+					asked = now.steps;
+					// Else they lead to another picture than the one saved, or are of another run.
+					areIn = now.choice.reason === "source_changed" || now.choice.reason === "unknown_origin";
+				}
+				stand = await this.#begin(run, chosen);
+			} catch (error) {
+				const now = choiceOf(error);
+				if (now === undefined) throw error;
+				return { ...done("ask"), choice: now.choice };
+			}
+			const unnamed = sure ? undefined : this.#unnamed(stand, files);
+			// Kept nowhere: it is ended as this command is.
+			if (unnamed !== undefined) return unnamed;
+			if (
+				shown !== undefined &&
+				(chosen === undefined || chosen.way === "rebuild") &&
+				!sameSteps(stand.steps, shown)
+			)
+				throw new Foreign(stand.steps);
 			const saved = await this.#calls!.saved(id, this.#signal);
 			this.#saved = saved.steps;
 			const same = before.run?.id === id && before.run.dir === dir;
-			const asides =
-				same && sameSteps(before.steps, stand.steps)
-					? before.asides
-					: setAside(before.asides, before.run, before.steps);
+			// Steps that are part of a picture gone on with aren't offered to be applied to it again.
+			const isIn = (steps: readonly Step[]) =>
+				sameSteps(steps, stand.steps) || (chosen?.way === "keep" && areIn && sameSteps(steps, asked));
+			const ours = same && isIn(before.steps) ? before.asides : setAside(before.asides, before.run, before.steps);
+			// The backend's, where the picture has them not. Those of the table are kept as its own.
+			const areKept = isIn(asked) || (same && sameSteps(before.steps, asked));
+			const asides = areKept ? ours : setAside(ours, run, asked, true);
 			// Whose steps they are, and of which result, only this table knows of its own.
 			const own = same && before.source === result.source && sameSteps(before.steps, stand.steps);
-			const unknown = own ? before.unknown : stand.steps.length > 0 || hasCopy(files);
+			const guess = own ? before.unknown : stand.steps.length > 0 || hasCopy(files);
+			const unknown = stand.bound ? stand.kept : guess;
 			// Steps the backend had for the same run were made on the result of then.
-			const source = same && stand.steps.length > 0 && before.source !== "" ? before.source : result.source;
+			const isOlder = !stand.bound && same && stand.steps.length > 0 && before.source !== "";
+			const source = isOlder ? before.source : result.source;
 			const pixels = Math.max(pixelsOf(files), stand.width * stand.height);
 			const redo = saved.redo;
 			const kept = { run, source, session: stand.session, steps: stand.steps, redo, asides, pixels, unknown };
 			this.#draw(stand.steps, stand.jpeg, { ...this.#kept, ...kept });
 			await this.#hold(kept, {
 				...{ phase: "open", theirs: null, width: stand.width, height: stand.height },
+				...{ file: stand.file, byName: stand.byName },
+				...(stand.rebuilt === "" ? {} : { trouble: "rebuilt" as const, words: stand.rebuilt }),
 			});
 			await this.#readPresets();
 			return done();
@@ -649,7 +753,7 @@ export class EditorSession {
 	}
 
 	/** Takes in a change the backend made: its session says what it holds now. */
-	async #changed({ jpeg, saved }: Changed, part: Partial<KeptEditor> = {}): Promise<Done> {
+	async #changed({ jpeg, saved, words, outdated }: Changed, part: Partial<KeptEditor> = {}): Promise<Done> {
 		const { session } = this.#kept;
 		const held = await this.#calls!.state(session, false, this.#signal);
 		const pixels = Math.max(this.#kept.pixels, held.width * held.height);
@@ -659,7 +763,8 @@ export class EditorSession {
 		this.#draw(held.steps, jpeg, next);
 		await this.#hold(next, {
 			...{ phase: "open", theirs: null, width: held.width, height: held.height },
-			...(saved ? {} : { trouble: "notSaved" as const }),
+			...(outdated ? { trouble: "resultChanged" as const } : {}),
+			...(saved ? {} : { trouble: "notSaved" as const, words }),
 		});
 		return done();
 	}
@@ -685,7 +790,7 @@ export class EditorSession {
 				const held = await this.#calls!.state(this.#kept.session, true, this.#signal);
 				// It never arrived: the picture is as it was.
 				if (sameSteps(held.steps, this.#kept.steps)) return this.#fail("away");
-				changed = { jpeg: held.jpeg!, saved: true };
+				changed = { jpeg: held.jpeg!, saved: true, words: "", outdated: false };
 			} catch {
 				// Steps it may have made are found when the editor is opened again; the table's own stay.
 				return this.#troubled(error, true);
@@ -739,16 +844,28 @@ export class EditorSession {
 			// The table's own too until they are applied: whatever happens on the way, they are there.
 			await this.#hold({ asides: setAside(asides, run, steps) });
 			const saved = await this.#endOver(shown);
-			const stand = await this.#begin();
+			let stand: Begun;
+			try {
+				stand = await this.#begin();
+			} catch (error) {
+				const now = choiceOf(error);
+				if (now === undefined) throw error;
+				// That the steps go onto the result of now is what was asked for; the backend keeps its older picture.
+				await this.#stillSaved(run!, saved);
+				stand = await this.#begin(run!, { way: "fresh", token: now.choice.token });
+				this.#saved = [];
+			}
+			const unnamed = sure ? undefined : this.#unnamed(stand, files);
+			if (unnamed !== undefined) return unnamed;
 			// Once more, as beginning takes its time: the reset below drops what is saved.
-			await this.#stillSaved(run!, saved);
+			await this.#stillSaved(run!, this.#saved ?? saved);
 			const clean = await this.#calls!.reset(stand.session, this.#signal);
 			this.#saved = [];
 			const pixels = Math.max(pixelsOf(files), stand.width * stand.height);
 			this.#draw([], clean.jpeg, { ...this.#kept, source });
 			await this.#hold(
 				{ source, session: stand.session, steps: [], redo: [], pixels, unknown: false },
-				{ phase: "open", theirs: null },
+				{ phase: "open", theirs: null, file: stand.file, byName: stand.byName },
 			);
 			if (steps.length === 0) return await this.#changed(clean);
 			return await this.#changed(await this.#calls!.apply(stand.session, steps, this.#signal), { asides });
@@ -766,10 +883,13 @@ export class EditorSession {
 		if (session === "") return shown;
 		let saved = shown;
 		try {
-			const { steps } = await this.#calls!.state(session, false, this.#signal);
+			const { steps, bound } = await this.#calls!.state(session, false, this.#signal);
 			await this.#stillSaved(this.#kept.run!, shown);
 			await this.#calls!.close(session, this.#signal);
-			saved = steps;
+			// One that knows who saved last leaves those: its end wrote these steps only where nobody else had.
+			const now = bound ? (await this.#calls!.saved(this.#kept.run!.id, this.#signal)).steps : steps;
+			if (!sameSteps(now, steps) && !sameSteps(now, shown)) throw new Foreign(now);
+			saved = now;
 		} catch (error) {
 			if (!isGone(error)) throw error;
 		}
@@ -831,13 +951,19 @@ export class EditorSession {
 
 	/** Frees the backend's memory. The table keeps the steps, and so does the backend for the run. */
 	async #close(): Promise<Done> {
+		const { session, run } = this.#kept;
+		if (session !== "" && run !== null) {
+			const stays = await this.#end(session, run.id, this.#known);
+			// It stays open: the last steps are in the backend's memory alone, and can be saved once it can write.
+			if (stays?.why === "unwritten") return this.#fail("unwritten", stays.words);
+		}
 		await this.#release();
 		this.#pictures.clear();
 		this.#looks.clear();
 		const steps = this.#kept.steps.length > 0;
 		const { asides, left } = this.#kept;
 		await this.#hold(steps ? {} : { ...NO_EDITOR, asides, left }, {
-			...{ phase: steps ? "paused" : "closed", theirs: null, width: 0, height: 0 },
+			...{ phase: steps ? "paused" : "closed", theirs: null, width: 0, height: 0, file: "" },
 		});
 		return done();
 	}
@@ -847,7 +973,7 @@ export class EditorSession {
 const sizes = ({ pixels, left }: KeptEditor): Pick<Editor, "pixels" | "most" | "left"> => ({
 	pixels,
 	most: stepsMost(pixels),
-	left: left.map(({ name, bytes, at }) => ({ name, bytes, at })),
+	left: left.map(({ name, bytes, at, why, words }) => ({ name, bytes, at, why, words })),
 });
 
 /** The size of the result among `files`: three colours of 4 bytes a pixel. */

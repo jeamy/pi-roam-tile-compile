@@ -111,9 +111,40 @@ export async function resumeRun(
 }
 
 /**
- * Ends the job `id` and no other (`jobs_routes.cpp`). The route that stops a run by its id is never asked: without a job
- * of it, the backend ends whatever process has the id or the folder as a part of its command line.
+ * The process that computes `run` without a job of the backend's, as after the backend was started anew; undefined
+ * without one. A dry run asks for it: only a backend that tells processes apart by their folder answers so, and only
+ * such a one may be asked for `stopProcess` (tile_compile 2586eb6a brought both).
  */
+export async function findProcess(address: string, run: RunRef, signal: AbortSignal): Promise<number | undefined> {
+	const [from] = await readEntries(address, signal);
+	if (from === undefined) return undefined;
+	try {
+		await checkResume(address, run, from, null, signal);
+	} catch (error) {
+		if (!(error instanceof BackendFailure) || error.answer === undefined) throw error;
+		const { code, reason, details } = error.answer;
+		const isIts = code === "RUN_ACTIVE" && reason === "process_running" && textOf(details?.run_dir, 4096) === run.dir;
+		return isIts ? (numberOf(details?.pid) ?? undefined) : undefined;
+	}
+	return undefined;
+}
+
+/**
+ * Ends what works in exactly the run's folder. Only after `findProcess` found it: a backend from before ends whatever
+ * process has the id or the folder as a part of its command line.
+ */
+export async function stopProcess(address: string, run: RunRef, signal: AbortSignal): Promise<void> {
+	const path = `/api/runs/${idSegment(run.id)}/stop`;
+	const answer = await json(address, path, SMALL, signal, { run_dir: run.dir });
+	if (isFields(answer) && answer.ok === true) return;
+	// Its answer to a run that isn't active is a no with the status of a yes.
+	const code = isFields(answer) ? textOf(answer.reason, 80) : "";
+	if (code === "") throw bad("the stop");
+	const words = textOf(fieldsAt(answer).message, 600) || code;
+	throw new BackendFailure("refused", "nothing was stopped", { status: 409, code, words });
+}
+
+/** Ends the job `id` and no other (`jobs_routes.cpp`). */
 export async function cancelJob(address: string, id: string, signal: AbortSignal): Promise<void> {
 	const answer = await json(address, `/api/jobs/${encodeURIComponent(id)}/cancel`, SMALL, signal, {});
 	if (!isFields(answer) || answer.ok !== true) throw bad("the end of a job");

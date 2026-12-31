@@ -20,18 +20,26 @@ it("stops the watch of the config whose object ended while it read", async () =>
 	process.on("unhandledRejection", note);
 	try {
 		let ended = false;
+		let stopped = () => {};
+		const isStopped = new Promise<void>((done) => {
+			stopped = done;
+		});
 		const watch: ConfigWatch = new ConfigWatch(
 			whileThere(
 				() => {
 					if (ended) throw new ChordError({ code: "released", reason: "ended", message: "made up: ended" });
 				},
-				() => watch.stop(),
+				() => {
+					watch.stop();
+					stopped();
+				},
 			),
 			{ readMs: 5, retryMs: 5 },
 		);
 		watch.setAddress(backend.address);
 		ended = true;
-		await pause(300);
+		// It is told of the end as it tells what it read: until then its first reads go on, however long they take.
+		await isStopped;
 		const asked = backend.asked.length;
 		await pause(100);
 		assert.deepEqual([refusals, backend.asked.length], [[], asked], "it asks no more");

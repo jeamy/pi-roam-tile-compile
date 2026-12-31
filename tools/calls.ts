@@ -48,12 +48,13 @@ export async function detectAstap(
 	const { catalogs } = answer;
 	const dataDir = textOf(answer.data_dir, 4096);
 	// Cast: the keys of a record of them.
-	const told = (Object.keys(CATALOGS) as CatalogId[]).filter((id) => fieldsAt(catalogs)[id] === true);
+	const ids = Object.keys(CATALOGS) as CatalogId[];
+	const told = ids.filter((id) => fieldsAt(catalogs)[id] === true);
 	const folder = await lookInto(address, dataDir, signal).catch(() => undefined);
 	const names = folder?.kind === "listed" ? [...folder.entries.keys()] : [];
-	// The backend takes any file that begins like the catalog for it. It deletes the archive once all is unpacked: as
-	// long as that one is there, what lies beside it may be a part.
-	const leftovers = told.filter((id) => names.includes(CATALOGS[id].file));
+	// The backend deletes the archive once all is unpacked: as long as that one is there, what lies beside it may be a
+	// part. Before tile_compile 6e553d17 it took any file that begins like the catalog for it, the archive too.
+	const leftovers = ids.filter((id) => names.includes(CATALOGS[id].file));
 	return {
 		at: new Date().toISOString(),
 		program: answer.installed ? textOf(answer.binary, 4096) : "",

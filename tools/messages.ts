@@ -106,7 +106,7 @@ const EN = {
 	},
 	note: {
 		noChecksum: () =>
-			"No checksum is verified. The backend follows redirects of the server, also to addresses without encryption. The archive is stored in the target folder and deleted after unpacking.",
+			"No checksum is verified. The backend follows redirects of the server; before tile_compile 6e553d17 also to addresses without encryption. The archive is stored in the target folder and deleted after unpacking.",
 		notRun: () =>
 			"The program is not started after the installation, only when you look for ASTAP or solve a picture.",
 		archiveThere: (what: string) =>
@@ -232,7 +232,7 @@ const DE: typeof EN = {
 	},
 	note: {
 		noChecksum: () =>
-			"Es wird keine Prüfsumme geprüft. Das Backend folgt Weiterleitungen des Servers, auch auf unverschlüsselte Adressen. Das Archiv wird im Zielordner abgelegt und nach dem Entpacken gelöscht.",
+			"Es wird keine Prüfsumme geprüft. Das Backend folgt Weiterleitungen des Servers, vor tile_compile 6e553d17 auch auf unverschlüsselte Adressen. Das Archiv wird im Zielordner abgelegt und nach dem Entpacken gelöscht.",
 		notRun: () =>
 			"Das Programm wird nach der Installation nicht gestartet, sondern erst, wenn du ASTAP suchst oder ein Bild löst.",
 		archiveThere: (what: string) =>

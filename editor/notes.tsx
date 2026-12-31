@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { Monitor } from "../contract.ts";
 import { useWords, type Words } from "../words.ts";
 import styles from "./editor.module.css";
-import type { Editor, Step } from "./model.ts";
+import type { Chosen, Editor, Step } from "./model.ts";
 import { commandOf, valuesOf } from "./operations.ts";
 import type { Orders } from "./state.tsx";
 import { type EditorWords, useEditorWords } from "./words.ts";
@@ -49,7 +49,37 @@ export function OpenQuestion({ orders, busy }: { readonly orders: Orders; readon
 	const [e, t] = [useEditorWords(), useWords()];
 	const { asked, dismiss, give } = orders;
 	if (asked === undefined) return null;
-	const { bytes, beside, files } = asked.done;
+	const { bytes, beside, files, choice } = asked.done;
+	const { order } = asked;
+	if (choice !== null && (order.kind === "open" || order.kind === "takeTheirs")) {
+		const all: readonly Chosen["way"][] = ["rebuild", "keep", "fresh"];
+		const ways = all.filter((way) => way === "fresh" || (way === "rebuild" ? choice.canRebuild : choice.canKeep));
+		return (
+			<Note kind="choice">
+				<p className={styles.warning} role="alert">
+					{e("choice", choice.reason, choice.steps, choice.whole)}
+				</p>
+				{choice.failedStep > 0 && <p>{e("choiceFailed", choice.failedStep, choice.failedWords)}</p>}
+				<div className={styles.choices}>
+					{ways.map((way) => (
+						<Button
+							data-choose={way}
+							disabled={busy}
+							hierarchy="secondary"
+							key={way}
+							onClick={() => void give({ ...order, chosen: { way, token: choice.token } })}
+						>
+							{e("choose", way)}
+						</Button>
+					))}
+					<Button hierarchy="secondary" onClick={dismiss}>
+						{e("cancel")}
+					</Button>
+				</div>
+				<p>{e("choiceKept")}</p>
+			</Note>
+		);
+	}
 	return (
 		<Note kind="ask">
 			<p className={styles.warning} role="alert">
@@ -71,9 +101,9 @@ export function OpenQuestion({ orders, busy }: { readonly orders: Orders; readon
 /** Says of each session that can't be ended what it holds, and how that is freed. */
 export function LeftNotes({ left }: Pick<Editor, "left">) {
 	const [e, t] = [useEditorWords(), useWords()];
-	return left.map(({ name, bytes, at }) => (
+	return left.map(({ name, bytes, at, why, words }) => (
 		<Note key={at} kind="left">
-			<p>{e("left", name, memoryWords(t, bytes))}</p>
+			<p>{e("left", name, memoryWords(t, bytes), why, words)}</p>
 		</Note>
 	));
 }

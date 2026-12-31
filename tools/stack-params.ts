@@ -221,9 +221,9 @@ export function stackObstacles(config: Fields): readonly { readonly code: string
 		found.push({ code: "noCalibration", what: "calibration.darkflat_master" });
 	}
 	if (on("postprocess.pcc") && !on("postprocess.astrometry")) found.push({ code: "pccNeedsAstrometry", what: "" });
-	// The runner follows a path here, out of the run's folder.
+	// An older runner follows a path here, out of the run's folder; since tile_compile 63a3d1e7 the backend refuses it.
 	const output = text("hypermetric_stretch.output_rgb");
-	if (!/^[^\\/]+\.(fits?|fts)$/i.test(output)) found.push({ code: "noPlainName", what: output });
+	if (!/^[^\\/:]+\.(fits?|fts)$/i.test(output)) found.push({ code: "noPlainName", what: output });
 	else if (OWN_NAMES.has(output.toLowerCase())) found.push({ code: "takenName", what: output });
 	return found;
 }

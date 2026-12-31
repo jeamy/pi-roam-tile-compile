@@ -489,18 +489,21 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 				await checkCaller(caller);
 				if (ctx.abortSignal?.aborted === true || !isAt(at)) return answer("moved", look.path);
 				let code = "";
+				let leads = "";
 				// The folder it leads to, not the link: that may lead elsewhere by the time it arrives.
 				const sent = await sendOnce(async () => {
 					try {
 						return await grantRoot(at, target, AbortSignal.timeout(30_000));
 					} catch (error) {
 						code = codeOf(error);
+						if (error instanceof BackendFailure) leads = textOf(error.answer?.details?.path, 4096);
 						throw error;
 					}
 				});
 				const allowed = (real: string) => answer(real === target ? "granted" : "linked", real);
 				if (sent.kind === "done") return allowed(sent.value);
 				if (code === "PATH_NOT_FOUND") return answer("missing", target);
+				if (code === "ROOT_NOT_GRANTABLE") return answer("tooWide", leads || target);
 				if (code === "NOT_A_DIRECTORY") return answer("noFolder", target);
 				if (sent.kind === "refused") return answer("refused", target, sent.words);
 				const now = await lookInto(at, target, AbortSignal.timeout(30_000)).catch(() => undefined);
@@ -700,7 +703,8 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 			throw error;
 		}
 	}, NOTHING_DELETED);
-	const words = said?.words || said?.code || "";
+	const mounts = listOf(said?.details?.mount_points).map((one) => textOf(one, 1024));
+	const words = mounts.filter(Boolean).join(", ") || said?.words || said?.code || "";
 	const more = { words, issues: [], token: "", isAnswered: sent.kind === "done" || (said?.code ?? "") !== "" };
 	if (sent.kind === "done") return { ...more, kind: "deleted" };
 	if (sent.kind === "unclear") return { ...more, kind: "unclear" };
@@ -713,6 +717,7 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 
 const WHY_NOT: Readonly<Partial<Record<string, Deleted["kind"]>>> = {
 	RUN_ACTIVE: "active",
+	MOUNT_INSIDE_RUN: "mounted",
 	RAW_SOURCE_INSIDE_RUN: "rawInside",
 	LEARNING_SNAPSHOT_INCOMPLETE: "incomplete",
 	LEARNING_SNAPSHOT_FAILED: "snapshot",

@@ -171,7 +171,8 @@ whose pattern leaves some out needs a folder of its own.
   - "Its lights stay" is said only when the backend followed their path to a place outside. Otherwise it warns.
   - The run counts as deleted only with proof: the backend's answer or its note, or its folder missing from among others
     that are still there. A drive that is away isn't a deletion.
-  - **A drive or share mounted inside the run's folder would be emptied too.** The table can't see that it is one.
+  - **A drive or share mounted inside the run's folder would be emptied too.** The table can't see that it is one. A backend
+    since tile_compile 854a632f refuses then, and the table names where it is mounted; an older one doesn't.
   - Links in the folder are deleted, what they lead to stays. Those that lead out of the allowed folders aren't shown, as
     the backend leaves them out. **It can't be undone.**
 - **Allow a folder** (folder dialog): the backend may read it and all below it from then on, for everyone who uses the
@@ -212,9 +213,9 @@ the last log entry, and then allow sending again. Time alone frees nothing. If t
 and freeing asks to confirm that the old one no longer runs.
 
 **Stop run** ends the one job of a run that is computed, by the job confirmed, at the backend it was looked up at. The
-table never asks the backend to stop by the run's id: without a job the backend would end whatever process has the id or
-folder in its command line. So there is no stop without exactly one job of this run, for example for a run started on the
-command line. A stopped resume leaves result files of different states until another one finishes.
+table never asks the backend to stop by the run's id alone: an older one would end whatever process has the id or folder in
+its command line. A run goes on without a job when the backend was started anew, or was started on the command line. It can be
+stopped only where the backend, asked by a dry run, names the process that works in exactly this folder; that one is ended. A stopped resume leaves result files of different states until another one finishes.
 
 A backend from before the drizzle pipeline would take a dry run for a resume. The table asks which phases the backend
 offers and sends nothing to one like that.
@@ -290,6 +291,15 @@ time a session ends, the backend may keep the steps to learn from.
   show, and people choose; a list that changed since it was shown is shown again. Steps of others that are replaced stay aside
   at the table and can be applied again. In the moment between the read and the step tile_compile's own page can still come
   first.
+- **Which file is edited** shows below the picture where the backend names it (since tile_compile 790d0b05). It takes the
+  result the run names, and refuses when that isn't certain or isn't there. An older backend chooses by the files' names:
+  where that may be another file than the one shown, the table asks first.
+- **An earlier picture that isn't known to be of the result** is asked about (since tile_compile 6377fa2c): after the run was
+  computed again, and once for every picture an older backend saved. The steps can be repeated on the current result, the
+  earlier picture can be opened, or the edit started over. Steps that aren't in the picture opened are set aside at the
+  table. The backend keeps the earlier picture as `outputs/live_edit.fits.<time>.old`.
+- **A step that could not be saved**, as on a full disk, is said with the reason. It stays in the picture and at the table, and
+  **End editing** keeps the session open until the backend can write.
 - **A new result** is offered once a computation of the run ended well; the steps under way stay until someone chooses. After a
   resume that broke off the table says that the result is unclear, and offers nothing.
 - **Export** writes `outputs/live_image_export_<session>.png` or `.fits` into the run's folder. The name shows before anything
@@ -304,7 +314,8 @@ time a session ends, the backend may keep the steps to learn from.
 some 175 MB each at 14.5 megapixels. Its machine computes runs with the same memory, so a session is kept to about 4 GB: 20
 steps at that size, more for smaller pictures, 60 at most. A table has one session at a time. It is ended before another is
 begun, by **End editing**, when the address changes, and five minutes after the last one left the table. Ending writes the
-session's steps as the run's; when someone else has saved others since, it isn't ended, and the table says so. The backend
+session's steps as the run's; when someone else has saved others since, a backend since tile_compile 6377fa2c leaves those and
+frees the memory; with an older one the session isn't ended, and the table says so. The backend
 drops such a session only when it begins another one after 30 minutes, or when it is started anew. Beside a run that is
 computed, and for more than 4 GB, the table asks before a session is begun.
 
@@ -391,7 +402,7 @@ tells the lights of the shown run, the sheet says so. Links that lead out of the
   while the switches choose it: the runner would use it regardless. Parameters the runner doesn't use are named, not offered.
 
 A picture is chosen from the shown run or from the backend's folders. A download that broke off can be continued or begun
-anew, one of ASTAP's catalogs only begun anew: the backend takes the archive of a broken download for the catalog, and
+anew, one of ASTAP's catalogs only begun anew: a backend before tile_compile 6e553d17 takes the archive of a broken download for the catalog, and
 as long as that archive is there the catalog counts as incomplete. It can be cancelled while it loads, not while it unpacks; after a cancel the next one waits 35 seconds at every table, as the
 backend may still be writing. The download sizes shown before are those of December 2026.
 

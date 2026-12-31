@@ -37,7 +37,8 @@ const catalog: Drafting = async (ground, order) => {
 	const { dataDir, names } = await inFolder(ground);
 	const id = order.catalog;
 	const { file, bytes } = CATALOGS[id];
-	// The backend takes the archive itself for the catalog, and then does nothing unless told to begin anew. What lies
+	// Before tile_compile 6e553d17 the backend takes the archive itself for the catalog, and does nothing unless told to
+	// begin anew. What lies
 	// beside it may be a part: the archive goes once all is unpacked.
 	const isLeft = names.includes(file);
 	if (isLeft && !order.restart) return blockedBy(obstacle("leftover", file));

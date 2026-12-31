@@ -176,12 +176,14 @@ export const resumeMessages = tileCompilePlugin.messages(
 			stopTitle: (run: string) => `Stop ${run}?`,
 			stopText: "The computation is ended. Results of the phase in progress are lost.",
 			stopResume: "The result files of this run may then be from different states until a resume finishes.",
+			stopProcess:
+				"The backend has no job of this run, as after it was started anew. The process that works in the run's folder is ended.",
 			stopQueue: (n: number) =>
 				n === 1 ? "1 waiting run of the queue won't start." : `${n} waiting runs of the queue won't start.`,
 			stopGo: "Stop now",
 			stopNo: (kind: string, words: string): string => {
 				if (kind === "none")
-					return "The backend has no running job of this run. A run started on the command line can't be stopped here.";
+					return "The backend has no running job of this run. A run without one can be stopped here only when the backend names its process.";
 				if (kind === "shared")
 					return "A job with this run id is running, but not for this folder or without naming one. Nothing was stopped.";
 				if (kind === "several")
@@ -377,6 +379,8 @@ export const resumeMessages = tileCompilePlugin.messages(
 			stopText: "Die Berechnung wird beendet. Ergebnisse der laufenden Phase gehen verloren.",
 			stopResume:
 				"Die Ergebnisdateien dieses Laufs können danach aus verschiedenen Ständen stammen, bis eine Fortsetzung zu Ende läuft.",
+			stopProcess:
+				"Das Backend hat keinen Job zu diesem Lauf, etwa nach einem Neustart. Beendet wird der Prozess, der im Ordner des Laufs arbeitet.",
 			stopQueue: (n: number) =>
 				n === 1
 					? "1 wartender Lauf der Warteschlange startet nicht mehr."
@@ -384,7 +388,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 			stopGo: "Jetzt stoppen",
 			stopNo: (kind: string, words: string): string => {
 				if (kind === "none")
-					return "Das Backend hat keinen laufenden Job zu diesem Lauf. Ein auf der Kommandozeile gestarteter Lauf lässt sich hier nicht stoppen.";
+					return "Das Backend hat keinen laufenden Job zu diesem Lauf. Ohne Job lässt sich ein Lauf hier nur stoppen, wenn das Backend seinen Prozess nennt.";
 				if (kind === "shared")
 					return "Ein Job mit dieser Laufkennung läuft, aber nicht für diesen Ordner oder ohne Ordnerangabe. Es wurde nichts gestoppt.";
 				if (kind === "several")

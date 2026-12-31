@@ -266,6 +266,10 @@ export class FakeBackend {
 	tellsDir = false;
 	/** What the backend says it can do. */
 	features: string[] = [];
+	/** The process of a run the backend has no job of, as after it was started anew. Its folder is guarded by it. */
+	orphan: { dir: string; pid: number } | undefined;
+	/** Folders it allows no one as a whole, by where they lead. */
+	tooWide: string[] = [];
 	/** Why a resume is answered with 409 `RUN_ACTIVE`, its dry run being let pass. */
 	busy: "job_running" | "job_stopping" | "being_deleted" | undefined;
 	readonly jobs = new Map<string, FakeJob>();
@@ -472,6 +476,17 @@ export class FakeBackend {
 		if (told !== undefined) return json(told.value, told.code);
 		if (path.endsWith("/resume")) return this.#resume(body, json, response);
 		if (path === "/api/runs/start") return this.#start(body, json, response);
+		if (/^\/api\/runs\/[^/]+\/stop$/.test(path)) {
+			const { orphan } = this;
+			if (orphan === undefined || orphan.dir !== body.run_dir)
+				return json({ ok: false, reason: "RUN_NOT_ACTIVE", message: "invented: not active" });
+			this.orphan = undefined;
+			const run = this.runs.find(({ dir }) => dir === orphan.dir)!;
+			const payload = { run_dir: orphan.dir, cancelled_jobs: [], killed_pids: [orphan.pid] };
+			this.uiEvents.push({ event: "run.stop", ts: new Date().toISOString(), run_id: run.id, payload });
+			this.end(run, "cancelled");
+			return json({ ok: true, run_id: run.id, cancelled_jobs: [], killed_pids: [orphan.pid] });
+		}
 		if (path.endsWith("/stats")) return this.#stats(path, body, json, response);
 		if (path.endsWith("/delete")) return this.#delete(body, json, response);
 		if (path === "/api/fs/grant-root") {
@@ -479,6 +494,10 @@ export class FakeBackend {
 			if (this.onGrant === "lose") return response.destroy();
 			if (this.missing.has(folder)) return json(flat("PATH_NOT_FOUND", "no such folder"), 400);
 			const real = this.follow(folder);
+			if (this.tooWide.includes(real)) {
+				const details = { path: real, requested: folder };
+				return json(nested("ROOT_NOT_GRANTABLE", "invented: not as a whole", details), 403);
+			}
 			this.roots.push(real);
 			this.folders[real] ??= [];
 			if (this.onGrant === "vanish") return response.destroy();
@@ -714,6 +733,16 @@ export class FakeBackend {
 		const run = this.runs.find(({ dir }) => dir === body.run_dir);
 		if (run === undefined)
 			return json(nested("PATH_NOT_FOUND", "run_dir does not exist", { path: String(body.run_dir) }), 404);
+		if (this.orphan?.dir === run.dir) {
+			const details = {
+				run_id: run.id,
+				run_dir: run.dir,
+				reason: "process_running",
+				pid: this.orphan.pid,
+				job_id: null,
+			};
+			return json(nested("RUN_ACTIVE", "invented busy", details), 409);
+		}
 		if (this.infeasible !== undefined) {
 			const { reason, message, code = "RESUME_PHASE_NOT_FEASIBLE" } = this.infeasible;
 			return json(nested(code, message, { reason }), 409);

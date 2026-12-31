@@ -264,6 +264,8 @@ export const Deleted = obj({
 		"inUse",
 		/** The original lights or calibration files are in the run's folder. */
 		"rawInside",
+		/** A drive or folder is mounted in the run's: `words` names where. */
+		"mounted",
 		/** The backend could not archive all it keeps of a run: `issues`. */
 		"incomplete",
 		"identity",
@@ -282,7 +284,7 @@ export const Deleted = obj({
 });
 export type Deleted = Static<typeof Deleted>;
 
-const NO_GRANT = ["relative", "whole", "dots", "system", "missing", "noFolder", "refused"] as const;
+const NO_GRANT = ["relative", "whole", "dots", "system", "missing", "noFolder", "tooWide", "refused"] as const;
 /** What allowing a folder would be, before it is sent. */
 export const GrantLook = obj({
 	/** `leads`: it leads to `path`, which isn't allowed from here. The others are those of `Granted`. */
@@ -298,7 +300,8 @@ export type GrantLook = Static<typeof GrantLook>;
 
 export const Granted = obj({
 	/**
-	 * `whole`: the root of a drive. `dots`: `.` or `..` in it. `system`: a folder of the operating system. `linked`:
+	 * `whole`: the root of a drive. `dots`: `.` or `..` in it. `system`: a folder of the operating system. `tooWide`: the backend
+	 * doesn't allow `path` as a whole. `linked`:
 	 * allowed, but it led to `path`. `already`: the backend may read it as it is. `moved`: it leads elsewhere than shown.
 	 */
 	kind: oneOf("granted", "linked", "already", "moved", "leads", ...NO_GRANT, "unclear"),

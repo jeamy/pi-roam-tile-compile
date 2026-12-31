@@ -59,6 +59,8 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 	const computes = computesOwn(editor, monitor);
 	const stepWords = useStepWords();
 	const { phase, run, steps, redo, width, height, picture: seen } = editor;
+	const isShown = run !== null && monitor !== null && monitor.run.id === run.id && monitor.run.dir === run.dir;
+	const shownFile = isShown ? monitor.picture?.file : undefined;
 	const busy = editor.busy !== "" || orders?.pending === true;
 	const [shown, show] = useState<Shown>("picture");
 	const [setting, setSetting] = useState<Setting>();
@@ -177,6 +179,17 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 				)}
 			</div>
 			<div className={styles.foot}>
+				{editor.file !== "" && phase === "open" && (
+					<p className={styles.quiet} data-edited-file="">
+						{e("file", editor.file, editor.byName)}
+						{shownFile !== undefined && shownFile !== editor.file && (
+							<>
+								<br />
+								{e("otherFile", shownFile)}
+							</>
+						)}
+					</p>
+				)}
 				{orders === undefined ? (
 					<p className={styles.quiet} data-editor-who="">
 						{e("who")}

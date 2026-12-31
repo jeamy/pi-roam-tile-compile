@@ -19,7 +19,7 @@ export const previewMessages = tileCompilePlugin.messages(
 			own: "This run is being computed and its files change. A preview is possible after its end.",
 			who: "Computing a preview is for an Admin of this Pi. The last one computed is shown to everyone.",
 			none: "No preview computed yet.",
-			older: "The picture is of an earlier result of the run.",
+			older: "The run has a newer result since this preview was computed.",
 			others: "The picture is of other values than those set here.",
 			failed: (kind: string, words: string): string => {
 				if (words !== "") return `Refused by the backend: ${words}`;
@@ -116,7 +116,7 @@ export const previewMessages = tileCompilePlugin.messages(
 			own: "Dieser Lauf wird gerade berechnet, seine Dateien ändern sich. Eine Vorschau ist nach seinem Ende möglich.",
 			who: "Eine Vorschau berechnen darf ein Admin dieses Pi. Die zuletzt berechnete sehen alle.",
 			none: "Noch keine Vorschau berechnet.",
-			older: "Das Bild gehört zu einem früheren Ergebnis des Laufs.",
+			older: "Seit dieser Vorschau hat der Lauf ein neueres Ergebnis.",
 			others: "Das Bild gehört zu anderen Werten als den hier eingestellten.",
 			failed: (kind: string, words: string): string => {
 				if (words !== "") return `Vom Backend abgelehnt: ${words}`;

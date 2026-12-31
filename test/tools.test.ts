@@ -532,6 +532,7 @@ describe("the raw stack", () => {
 				[{ bias_dir: "/made-up/none" }, "missing"],
 				[{ "calibration.use_bias": "false", "postprocess.astrometry": "false" }, "pccNeedsAstrometry"],
 				[{ "postprocess.pcc": "false", "hypermetric_stretch.output_rgb": "/etc/x.fits" }, "noPlainName"],
+				[{ "hypermetric_stretch.output_rgb": "raw:x.fits" }, "noPlainName"],
 				[{ "hypermetric_stretch.output_rgb": "stacked_rgb.fits" }, "takenName"],
 			];
 			for (const [values, code] of wrong) {
@@ -613,6 +614,19 @@ describe("what a program told", () => {
 		}
 		assert.equal(resultIn({ stdout: text, stdout_truncated: true }), undefined);
 		assert.deepEqual(resultIn({ result: { a: 1 }, stdout: text }), { a: 1 });
+	});
+
+	it("is read from its output where an older backend can't", async () => {
+		backend.tools.isOlder = true;
+		backend.tools.disk.add(`${folder()}/m42.wcs`);
+		await atTable(async (table, ctx) => {
+			const form = { pccImage: image(), wcs: `${folder()}/m42.wcs`, output: `${folder()}/m42_out.fits` };
+			await table.setToolForm!(form, ctx);
+			await run1(table, ctx, orderOf("pcc"));
+			backend.tools.end("pcc_run", "ok", { result: backend.tools.calibration });
+			assert.equal("result" in backend.tools.of("pcc_run").at(-1)!.data, false);
+			assert.equal((await stateOf(table, ctx, "pcc", "done")).calibrated?.fitted, 120);
+		});
 	});
 
 	it("shows as it is when no result can be read: that isn't finished", async () => {
@@ -775,20 +789,22 @@ describe("a download", () => {
 		});
 	});
 
-	it("of a catalog that left its archive alone is no catalog: it can only be begun anew", async () => {
-		// The backend calls it installed, and answers a retry with that.
-		backend.tools.disk.add("/made-up/astap/d20_star_database.zip");
-		await atTable(async (table, ctx) => {
-			await table.lookTool!({ what: "astap" }, ctx);
-			const { catalogs, leftovers } = table.tools!.value.astap!;
-			assert.deepEqual([catalogs, leftovers], [["d50"], ["d20"]]);
-			for (const again of [false, true]) {
-				assert.deepEqual(codes(await plan(table, ctx, { ...D20, again })), ["leftover"]);
-			}
-			await run1(table, ctx, { ...D20, restart: true });
-			assert.equal(orders().at(-1)?.body.force_restart, true);
+	for (const isOlder of [false, true])
+		it(`of a catalog that left its archive alone is no catalog: it can only be begun anew (${isOlder ? "older" : "new"})`, async () => {
+			// An older backend calls it installed, and answers a retry with that.
+			backend.tools.isOlder = isOlder;
+			backend.tools.disk.add("/made-up/astap/d20_star_database.zip");
+			await atTable(async (table, ctx) => {
+				await table.lookTool!({ what: "astap" }, ctx);
+				const { catalogs, leftovers } = table.tools!.value.astap!;
+				assert.deepEqual([catalogs, leftovers], [["d50"], ["d20"]]);
+				for (const again of [false, true]) {
+					assert.deepEqual(codes(await plan(table, ctx, { ...D20, again })), ["leftover"]);
+				}
+				await run1(table, ctx, { ...D20, restart: true });
+				assert.equal(orders().at(-1)?.body.force_restart, true);
+			});
 		});
-	});
 
 	it("cancelled at one table holds every table back for a while, and one cancelled elsewhere too", async () => {
 		const second = await k.thingIn(k.pi);

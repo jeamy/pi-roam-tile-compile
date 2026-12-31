@@ -38,6 +38,11 @@ export class FakeTools {
 	};
 	/** The parts of Siril's catalog that aren't there. */
 	sirilMissing: number[] = [];
+	/**
+	 * From before tile_compile fd423e7d, 6e553d17 and 63a3d1e7: a calibration's result stands behind words the backend
+	 * can't read it from, a catalog's archive counts as the catalog, and a raw stack takes a path for its picture's name.
+	 */
+	isOlder = false;
 	/** What a colour calibration tells. */
 	calibration: object = {
 		...{ ok: true, source: "siril", stars_catalog: 812, stars_matched: 120, stars_used: 97, residual_rms: 0.0412 },
@@ -138,14 +143,14 @@ export class FakeTools {
 	}
 	/**
 	 * Ends the one of the type that goes on; what it writes is on the disk then. Its data are what the real one leaves:
-	 * a solving forgets what it was begun with, and a calibration's result stands behind what its program said before.
+	 * a solving forgets what it was begun with, and a calibration's log stands beside its result.
 	 */
 	end(type: string, state: "ok" | "error" | "cancelled", data: object = {}, files: readonly string[] = []): void {
 		const job = this.of(type).findLast((one) => one.state === "running");
 		if (job === undefined) throw new Error(`no ${type} goes on`);
 		const { solve_file: _forgotten, ...begun } = job.data as Record<string, unknown>;
 		job.data = { ...(type === "astrometry_solve" ? begun : job.data), ...data };
-		if (type === "pcc_run" && "result" in data) job.data = saidBy(job.data as Record<string, unknown>);
+		if (type === "pcc_run" && "result" in data) job.data = saidBy(job.data as Record<string, unknown>, this.isOlder);
 		job.state = state;
 		job.ended_at = new Date().toISOString();
 		for (const file of files) this.disk.add(file);
@@ -160,8 +165,10 @@ export class FakeTools {
 			const { program, dataDir } = this.astap;
 			const folder = String(body.astap_data_dir || dataDir);
 			this.searched.push(folder);
-			// Anything that begins so, its own archive too.
-			const has = (id: string) => this.files().some((file) => file.startsWith(`${folder}/${id}_`));
+			// As long as its archive is there it isn't unpacked; an older one takes anything that begins so for the catalog.
+			const has = (id: string) =>
+				this.files().some((file) => file.startsWith(`${folder}/${id}_`)) &&
+				(this.isOlder || !this.files().some((file) => file.startsWith(`${folder}/${id}_star_database.`)));
 			return {
 				value: {
 					...{ installed: program !== "", binary: program, data_dir: folder },
@@ -205,12 +212,15 @@ export class FakeTools {
 	}
 }
 
-/** A calibration's data once it is over: the backend finds no JSON in an output that begins with words. */
-function saidBy({ result, ...data }: Record<string, unknown>): object {
+/** A calibration's data once it is over. An older backend finds no JSON in an output that begins with words. */
+function saidBy({ result, ...data }: Record<string, unknown>, isOlder: boolean): object {
 	const { payload, output_rgb } = data as { payload: Record<string, unknown>; output_rgb: string };
 	const told = { input_rgb: payload.input_rgb, output_rgb, wcs_file: payload.wcs_file, ...(result as object) };
 	const said = "[PCC] Measuring 812 made-up stars\n[PCC] Matrix:\n  [1.12, 0, 0]\n";
-	return { ...data, stdout: `${said}${JSON.stringify(told, null, 2)}\n`, stdout_truncated: false, stderr: "" };
+	const text = `${JSON.stringify(told, null, 2)}\n`;
+	return isOlder
+		? { ...data, stdout: `${said}${text}`, stdout_truncated: false, stderr: "" }
+		: { ...data, result: told, stdout: text, stdout_truncated: false, stderr: said };
 }
 
 type Act = (tools: FakeTools, body: Record<string, unknown>) => ToolAnswer;
@@ -256,6 +266,11 @@ const ORDERS: readonly (readonly [path: string, act: Act])[] = [
 	[
 		"/api/tools/preprocessing/run",
 		(tools, { run_id, runs_dir, config }) => {
+			// Cast: the config as the order has it.
+			const { output_rgb = "" } =
+				(config as { hypermetric_stretch?: { output_rgb?: string } }).hypermetric_stretch ?? {};
+			if (!tools.isOlder && /^\.\.?$|[\\/:]/.test(output_rgb))
+				return no(400, "BAD_REQUEST", "invented: output_rgb must be a file name without a folder");
 			const run_dir = `${runs_dir}/${run_id}`;
 			tools.disk.add(`${run_dir}/artifacts/preprocess/events.jsonl`);
 			return tools.begin("preprocessing_run", { run_id, run_dir, effective_config: config });

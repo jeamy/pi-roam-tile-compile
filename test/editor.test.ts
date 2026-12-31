@@ -230,7 +230,9 @@ class Table {
 	}
 }
 
-const DONE = { kind: "done", exists: true, bytes: 0, beside: false, files: [] };
+/** The backend neither knows of what its copy is nor who saved last (`editor-older.test.ts`). */
+const older = process.env.FAKE_EDITOR === "older";
+const DONE = { kind: "done", exists: true, bytes: 0, beside: false, files: [], choice: null };
 const resultOf = (id: string, source: string): Result => {
 	const run: Run = { id, dir: `/made-up/${id}`, name: id, status: "completed", modified: "" };
 	return { run, source };
@@ -452,11 +454,11 @@ it("says of steps others made that they may be of an earlier result, until it is
 	backend.runs[0]!.files["outputs/live_edit.fits"] = "fits";
 	const table = new Table();
 	await table.open();
-	assert.deepEqual([table.steps, table.editor.unknownCopy], [["sharpen"], true]);
+	assert.deepEqual([table.steps, table.editor.unknownCopy], [["sharpen"], older]);
 	await table.apply(BRIGHT);
 	await table.session.order({ kind: "close" }, undefined);
 	await table.open();
-	assert.equal(table.editor.unknownCopy, true, "nor does it by being opened again");
+	assert.equal(table.editor.unknownCopy, older, "nor does it by being opened again");
 	await table.press("reset");
 	assert.deepEqual([table.editor.unknownCopy, table.aside?.steps], [false, [SHARP, BRIGHT]]);
 	await table.reuse();
@@ -465,7 +467,131 @@ it("says of steps others made that they may be of an earlier result, until it is
 	assert.deepEqual([table.editor.unknownCopy, table.steps], [false, ["sharpen", "brightness"]]);
 });
 
-it("asks before the backend may take another file than the one shown", async () => {
+/** A run without the stretch, whose channels a backend may take for its picture. */
+function channelsOnly(): void {
+	const run = backend.runs[0]!;
+	delete run.files["outputs/stacked_rgb_hms.fits"];
+	for (const channel of ["R", "G", "B"]) run.files[`outputs/pcc_${channel}.fit`] = "fits";
+}
+
+it("doesn't ask which file it is where the backend names the one it takes, and shows that", async () => {
+	channelsOnly();
+	const table = new Table();
+	assert.equal((await table.open("result-1", "night-1", false)).kind, "done");
+	assert.deepEqual([table.editor.file, table.editor.byName], ["outputs/stacked_rgb_hms.fits", false]);
+	table.session.stop();
+	const again = new Table(table.kept);
+	await settled(() => again.editor.phase === "open" && again.editor.busy === "");
+	assert.equal(again.editor.file, "outputs/stacked_rgb_hms.fits", "also when it is gone on with");
+});
+
+it("asks after all where a backend begins without naming it, that session ended again, and from then on before", async () => {
+	backend.editor.isNew = false;
+	channelsOnly();
+	const table = new Table();
+	const asked = await table.open("result-1", "night-1", false);
+	assert.deepEqual([asked.kind, asked.files.length, table.editor.phase], ["ask", 4, "closed"]);
+	assert.deepEqual([backend.editor.sessions.size, calls("/create")], [0, 1]);
+	assert.equal((await table.open("result-1", "night-1", false)).kind, "ask");
+	assert.equal(calls("/create"), 1, "it is known by now");
+	assert.equal((await table.open()).kind, "done");
+	assert.equal(table.editor.file, "");
+});
+
+it("says that the result is in doubt or missing, with the files, not that it is another folder's", async () => {
+	const candidates = ["outputs/stacked_rgb_bge.fits", "outputs/stacked_rgb_hms.fits"];
+	for (const [code, trouble] of [
+		["RESULT_AMBIGUOUS", "ambiguous"],
+		["RESULT_MISSING", "missing"],
+	] as const) {
+		backend.editor.undecided = { code, candidates };
+		const table = new Table();
+		await table.open();
+		assert.deepEqual(
+			[table.editor.phase, table.editor.trouble, table.editor.words],
+			["closed", trouble, candidates.join(", ")],
+		);
+	}
+	backend.editor.undecided = undefined;
+	backend.editor.damaged = true;
+	const table = new Table();
+	await table.open();
+	assert.deepEqual([table.editor.phase, table.editor.trouble], ["open", "rebuilt"]);
+});
+
+describe("a backend that can't write", () => {
+	it("says why, and the last step isn't taken for someone else's, also after a restart of the Pi", async () => {
+		const table = new Table();
+		await table.open();
+		await table.apply(BRIGHT);
+		backend.editor.full = "no space left";
+		await table.apply(CONTRAST);
+		assert.deepEqual(
+			[table.editor.phase, table.editor.trouble, table.editor.words],
+			["open", "notSaved", "no space left"],
+		);
+		table.session.stop();
+		const again = new Table(table.kept);
+		await settled(() => again.editor.phase === "open" && again.editor.busy === "");
+		await again.apply(SHARP);
+		assert.deepEqual([again.editor.phase, again.steps], ["open", ["brightness", "contrast", "sharpen"]]);
+		backend.editor.full = "";
+		await again.press("undo");
+		assert.deepEqual([again.editor.trouble, again.kept.saved], ["none", null]);
+		assert.equal(backend.editor.saved.get("night-1")!.steps.length, 2);
+	});
+
+	it("keeps the session open when editing is to end, for that reason, and ends it once it can", async () => {
+		const table = new Table();
+		await table.open();
+		await table.apply(BRIGHT);
+		backend.editor.full = "no space left";
+		await table.apply(CONTRAST);
+		const close = () => table.session.order({ kind: "close" }, undefined);
+		assert.equal((await close()).kind, "trouble");
+		assert.deepEqual(
+			[table.editor.phase, table.editor.trouble, table.editor.words],
+			["open", "unwritten", "no space left"],
+		);
+		assert.deepEqual([table.editor.left, table.steps], [[], ["brightness", "contrast"]]);
+		// For another run it has to go, and is left with its own reason.
+		await table.open("result-2", "night-2");
+		assert.deepEqual(
+			table.editor.left.map(({ why, words }) => [why, words]),
+			[["unwritten", "no space left"]],
+		);
+		backend.editor.full = "";
+		await table.open();
+		assert.deepEqual([table.editor.left, backend.editor.sessions.size], [[], 1], "ended with the next one");
+		assert.deepEqual(table.steps, ["brightness", "contrast"], "its last step with it");
+	});
+});
+
+it("is no open editor to who comes as it ends, and takes no command that would begin a session for nobody", async () => {
+	const table = new Table();
+	await table.open();
+	await table.apply(BRIGHT);
+	let release = () => {};
+	const arrived = new Promise<void>((there) => {
+		backend.hold = (path) => {
+			if (!path.endsWith("/close")) return undefined;
+			there();
+			return new Promise((done) => {
+				release = done;
+			});
+		};
+	});
+	const left = table.session.leave();
+	await arrived;
+	assert.deepEqual([table.editor.phase, table.steps], ["paused", ["brightness"]]);
+	assert.equal((await table.open()).kind, "moved");
+	release();
+	await left;
+	assert.deepEqual([backend.editor.sessions.size, calls("/create")], [0, 1]);
+});
+
+it("asks before a backend that doesn't name it may take another file than the one shown", async () => {
+	backend.editor.isNew = false;
 	const run = backend.runs[0]!;
 	const table = new Table();
 	assert.equal((await table.open("result-1", "night-1", false)).kind, "done");
@@ -539,6 +665,12 @@ describe("the backend's memory", () => {
 		backend.editor.elsewhere("night-1", operation(SHARP));
 		await table.session.order({ kind: "close" }, undefined);
 		const { left } = table.editor;
+		if (!older) {
+			// It ends the session and leaves what was saved since.
+			assert.deepEqual([left, backend.editor.sessions.size, table.steps], [[], 0, ["brightness"]]);
+			assert.deepEqual(backend.editor.saved.get("night-1")!.steps, [operation(SHARP)]);
+			return;
+		}
 		assert.deepEqual(
 			left.map(({ name, bytes }) => [name, bytes]),
 			[["night-1", 360_000_000]],
@@ -670,7 +802,11 @@ describe("someone else at the same run", () => {
 		});
 		assert.equal((await table.take("takeMine")).kind, "trouble");
 		await table.open();
-		assert.deepEqual([table.editor.phase, table.steps, table.editor.unknownCopy], ["open", ["brightness"], true]);
+		assert.deepEqual(
+			[table.editor.phase, table.steps, table.editor.unknownCopy],
+			["open", ...(older ? [["brightness"], true] : [["sharpen"], false])],
+		);
+		if (!older) assert.deepEqual(table.aside?.steps, [BRIGHT], "its own stay at the table");
 	});
 
 	it("is noticed also when it comes while a session is begun", async () => {
@@ -709,7 +845,10 @@ describe("someone else at the same run", () => {
 		await table.apply(BRIGHT);
 		backend.editor.elsewhere("night-1", operation(SHARP));
 		await table.session.order({ kind: "close" }, undefined);
-		assert.deepEqual([backend.editor.closed, table.editor.phase, table.steps], [0, "paused", ["brightness"]]);
+		assert.deepEqual(
+			[backend.editor.closed, table.editor.phase, table.steps],
+			[older ? 0 : 1, "paused", ["brightness"]],
+		);
 		assert.deepEqual(
 			backend.editor.saved.get("night-1")!.steps.map(({ type }) => type),
 			["sharpen"],
@@ -786,6 +925,16 @@ describe("a result computed anew", () => {
 
 	it("isn't taken for the picture when a copy without steps is there that nobody knows", async () => {
 		backend.runs[0]!.files["outputs/live_edit.fits"] = "fits";
+		if (!older) {
+			const table = new Table();
+			const asked = await table.open();
+			assert.deepEqual(
+				[asked.kind, asked.choice?.reason, asked.choice?.canRebuild],
+				["ask", "unknown_origin", false],
+			);
+			assert.deepEqual([table.editor.phase, backend.editor.sessions.size], ["closed", 0], "nothing is begun");
+			return;
+		}
 		const table = new Table();
 		await table.open();
 		assert.equal(table.editor.unknownCopy, true);
@@ -850,3 +999,123 @@ describe("what is written on a press alone", () => {
 async function settled(is: () => boolean): Promise<void> {
 	while (!is()) await new Promise((resolve) => setTimeout(resolve, 5));
 }
+
+it("goes on with what an earlier version stored", async () => {
+	const { laterEditor } = await import("../editor/own.ts");
+	const table = new Table();
+	await table.open();
+	await table.apply(BRIGHT);
+	table.session.stop();
+	const { saved: _saved, ...old } = table.kept;
+	const one = {
+		address: "http://127.0.0.1:1",
+		session: "s",
+		run: "r",
+		name: "r",
+		steps: [],
+		bytes: 1,
+		at: "2026-01-01",
+	};
+	const kept = laterEditor({ ...old, left: [one] });
+	assert.deepEqual(kept, { ...table.kept, left: [{ ...one, saved: [], why: "others", words: "" }] });
+	const again = new Table(kept);
+	await settled(() => again.editor.phase === "open" && again.editor.busy === "");
+	assert.deepEqual(again.steps, ["brightness"]);
+});
+
+describe("an earlier picture that isn't of the result", { skip: older }, () => {
+	const ANOTHER = { wide: 40, high: 30, at: () => [0.5, 0.5, 0.5] as const };
+	/** A run edited with two steps, then computed again. */
+	async function computedAgain(): Promise<Table> {
+		const table = new Table();
+		await table.open();
+		await table.apply(BRIGHT);
+		await table.apply(CONTRAST);
+		await table.session.order({ kind: "close" }, undefined);
+		backend.editor.results.set("night-1", ANOTHER);
+		return table;
+	}
+	const choose = (table: Table, way: "rebuild" | "keep" | "fresh", token: string) =>
+		table.session.order({ kind: "open", sure: true, chosen: { way, token } }, resultOf("night-1", "result-1b"));
+
+	it("is asked about, and gone on with as people choose", async () => {
+		await computedAgain();
+		// Another table, which doesn't know the steps.
+		const table = new Table();
+		const { kind, choice } = await table.open("result-1b");
+		assert.deepEqual([kind, choice?.reason, choice?.steps, choice?.canKeep], ["ask", "source_changed", 2, true]);
+		assert.deepEqual([table.editor.phase, table.editor.trouble, backend.editor.chosen], ["closed", "none", []]);
+		const old = await choose(table, "rebuild", "made-up");
+		assert.deepEqual([old.kind, old.choice, backend.editor.chosen], ["ask", choice, []], "not for something else");
+		assert.equal((await choose(table, "rebuild", choice!.token)).kind, "done");
+		assert.deepEqual([table.steps, table.editor.unknownCopy], [["brightness", "contrast"], false]);
+		assert.deepEqual(backend.editor.chosen, ["rebuild"]);
+	});
+
+	it("gone on with, has its steps in it: they aren't offered once more", async () => {
+		await computedAgain();
+		const table = new Table();
+		const { choice } = await table.open("result-1b");
+		await choose(table, "keep", choice!.token);
+		assert.deepEqual([table.editor.phase, table.steps, table.aside], ["open", [], null]);
+		assert.equal(table.editor.unknownCopy, true, "that it isn't the result is said");
+		await table.apply(SHARP);
+		await table.press("reset", "result-1b");
+		assert.equal(table.editor.unknownCopy, false);
+	});
+
+	for (const doubt of ["copy_and_steps_differ", "other_folder"] as const) {
+		it(`gone on with, leaves steps at the table that aren't in it: ${doubt}`, async () => {
+			const first = new Table();
+			await first.open();
+			await first.apply(BRIGHT);
+			await first.apply(CONTRAST);
+			await first.session.order({ kind: "close" }, undefined);
+			const keep = async (table: Table) => {
+				backend.editor.doubt = doubt;
+				const { choice } = await table.open("result-1b");
+				assert.equal(choice?.reason, doubt);
+				await choose(table, "keep", choice!.token);
+				assert.deepEqual([table.editor.phase, table.steps], ["open", []]);
+				return table.kept.asides.map(({ steps, foreign }) => [steps, foreign]);
+			};
+			assert.deepEqual(await keep(new Table()), [[[BRIGHT, CONTRAST], true]], "steps the table doesn't know");
+		});
+	}
+
+	it("left behind, leaves its steps at the table", async () => {
+		await computedAgain();
+		const table = new Table();
+		const { choice } = await table.open("result-1b");
+		await choose(table, "fresh", choice!.token);
+		assert.deepEqual([table.steps, table.aside?.steps], [[], [BRIGHT, CONTRAST]]);
+	});
+
+	it("isn't asked about when the table's steps are put onto the new result: that is what was asked for", async () => {
+		const table = await computedAgain();
+		await table.press("restart", "result-1b");
+		assert.deepEqual([table.editor.phase, table.steps, table.aside], ["open", ["brightness", "contrast"], null]);
+		assert.deepEqual(backend.editor.chosen, ["fresh"]);
+	});
+
+	it("is told while it is open", async () => {
+		const table = new Table();
+		await table.open();
+		backend.editor.results.set("night-1", ANOTHER);
+		await table.apply(BRIGHT);
+		assert.deepEqual(
+			[table.editor.phase, table.editor.trouble, table.steps],
+			["open", "resultChanged", ["brightness"]],
+		);
+	});
+});
+
+it("takes a session behind the saved steps for gone, though its list reads the same", { skip: older }, async () => {
+	const table = new Table();
+	await table.open();
+	await table.apply(BRIGHT);
+	// Another editor did something and took it back.
+	backend.editor.elsewhere("night-1", operation(BRIGHT));
+	assert.equal((await table.apply(CONTRAST)).kind, "done");
+	assert.deepEqual([table.steps, backend.editor.sessions.size, calls("/create")], [["brightness", "contrast"], 1, 2]);
+});

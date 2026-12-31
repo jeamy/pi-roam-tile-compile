@@ -10,7 +10,8 @@ import { defaultAddress } from "./backend/address.ts";
 import { BackendFailure, isAway } from "./backend/failure.ts";
 import { readLines } from "./backend/http.ts";
 import { fieldsAt, textOf } from "./backend/parse.ts";
-import { type Active, cancelJob, readActive, resumeRun } from "./backend/resume.ts";
+import { type Active, cancelJob, findProcess, readActive, resumeRun, stopProcess } from "./backend/resume.ts";
+import { readStatus } from "./backend/socket.ts";
 import { findStart } from "./backend/start-trace.ts";
 import { type Job, Traces } from "./backend/traces.ts";
 import type { Entry } from "./config/resume.ts";
@@ -226,7 +227,16 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 					return { ...none, kind: "several" };
 				const job = computing[0] ?? mine[0];
 				// A job of the run's id that names no folder of this run may be anyone's.
-				if (job === undefined) return active.some(({ alike }) => alike) ? { ...none, kind: "shared" } : none;
+				if (job === undefined) {
+					if (active.some(({ alike }) => alike)) return { ...none, kind: "shared" };
+					try {
+						const pid = await processOf(at, run, signal);
+						return pid === "" ? none : { ...none, kind: "ready", job: pid, type: "process" };
+					} catch (error) {
+						if (!(error instanceof BackendFailure)) throw error;
+						return { ...none, kind: "failed" };
+					}
+				}
 				const waiting = Math.max(0, ...mine.map(({ waiting }) => waiting));
 				return { kind: "ready", job: job.id, type: job.type, waiting };
 			}
@@ -264,7 +274,10 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 						await setStop({ ...stopping, state: "refused" });
 						return answer("moved");
 					}
-					const sent = await sendOnce(() => cancelJob(at, job, AbortSignal.timeout(30_000)));
+					const sent = await sendOnce(() => {
+						const signal = AbortSignal.timeout(30_000);
+						return looked.type === "process" ? stopProcess(at, run, signal) : cancelJob(at, job, signal);
+					});
 					const kind = sent.kind === "done" ? "requested" : sent.kind;
 					const words = sent.kind === "refused" ? sent.words : "";
 					await setStop({ ...stopping, state: kind, words });
@@ -319,7 +332,9 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				if (isLost(stop)) {
 					const active = await readActive(stop.address || now, stop.run, signal);
-					const goesOn = active.some(({ id, ending }) => id === stop.job && !ending);
+					const goesOn =
+						active.some(({ id, ending }) => id === stop.job && !ending) ||
+						(isProcess(stop.job) && (await processOf(stop.address || now, stop.run, signal)) === stop.job);
 					const lost = goesOn && Date.now() - Date.parse(stop.at) > LOST_MS;
 					if (!goesOn || lost) {
 						await setStop({ ...stop, state: goesOn ? "notFound" : "requested" });
@@ -442,6 +457,17 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 		},
 		{ linger: LINGER_MS },
 	);
+}
+
+/** Stands for a process in the place of a job. */
+const PROCESS = "process ";
+const isProcess = (job: string) => job.startsWith(PROCESS);
+/** The process that computes `run` without a job, `""` without one. Asked for only when the run's log goes on. */
+async function processOf(address: string, run: RunRef, signal: AbortSignal): Promise<string> {
+	const { status } = await readStatus(address, run, signal);
+	if (status !== "running" && status !== "pending") return "";
+	const pid = await findProcess(address, run, signal);
+	return pid === undefined ? "" : `${PROCESS}${pid}`;
 }
 
 /** What the backends `sentTo` know of `run`: their jobs and requests, and the run's log. */

@@ -975,6 +975,19 @@ describe("a deletion", () => {
 		assert.equal(backend.runs.length, 1);
 	});
 
+	it("isn't in doubt where a drive is mounted in the run's folder, and names it", async () => {
+		backend.onDelete = {
+			code: "MOUNT_INSIDE_RUN",
+			message: "invented words",
+			details: { mount_points: ["/made-up/night-1/disk", "/made-up/night-1/more"] },
+		};
+		await atTable(async (table, ctx) => {
+			const went = await remove(table, ctx);
+			assert.deepEqual([went.kind, went.words], ["mounted", "/made-up/night-1/disk, /made-up/night-1/more"]);
+			assert.equal(table.launches!.value.deletion?.state, "refused");
+		}, "owner");
+	});
+
 	it("of a run that can't be archived whole needs a second word, for just what is missing", async () => {
 		const missing = (path: string) => ({
 			code: "LEARNING_SNAPSHOT_INCOMPLETE",
@@ -1386,6 +1399,11 @@ describe("a folder", () => {
 			assert.equal(await kind("/nights/2"), "granted", "it is there, whatever became of the answer");
 			backend.onGrant = "lose";
 			assert.equal(await kind("/nights/3"), "unclear");
+			backend.onGrant = "grant";
+			backend.links.set("/nights/all", "/nights/drives");
+			backend.tooWide = ["/nights/drives"];
+			const { path, kind: wide } = await grant(table, ctx, "/nights/all");
+			assert.deepEqual([wide, path], ["tooWide", "/nights/drives"], "and names where it leads");
 			backend.missing.add("/gone");
 			assert.equal(await kind("/gone"), "missing");
 		}, "owner");

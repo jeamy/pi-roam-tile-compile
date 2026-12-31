@@ -166,6 +166,7 @@ export function StopButton({
 	const text = [
 		p("stopText"),
 		look?.type === "resume" ? p("stopResume") : "",
+		look?.type === "process" ? p("stopProcess") : "",
 		look !== undefined && look.waiting > 0 ? p("stopQueue", look.waiting) : "",
 	];
 	return (

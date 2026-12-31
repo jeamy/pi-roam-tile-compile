@@ -187,6 +187,7 @@ export function busyOf(error: unknown): Busy | undefined {
  */
 export const NOTHING_DELETED: readonly string[] = [
 	"RUN_ACTIVE",
+	"MOUNT_INSIDE_RUN",
 	"RAW_SOURCE_INSIDE_RUN",
 	"LEARNING_SNAPSHOT_INCOMPLETE",
 	"LEARNING_SNAPSHOT_FAILED",
