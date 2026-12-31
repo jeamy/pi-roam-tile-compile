@@ -1,13 +1,13 @@
 // What needs no server of the AI: a stored conversation read as plain text, its costs, the budget's outlook, its texts.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { argOf } from "../ai/acting.ts";
+import { resumeDiffers, startDiffers, type Want, wantOf } from "../ai/acting.ts";
 import { isFree, outlookOf } from "../ai/costs.ts";
 import { aiMessages } from "../ai/messages.ts";
 import type { Setup, Usage } from "../ai/model.ts";
 import { cardOf, talkOf } from "../ai/reading.ts";
 import { formOf } from "../ai/subjects.ts";
-import { cardId, configCard, talkId } from "./fake-ai.ts";
+import { actionCard, cardId, configCard, talkId } from "./fake-ai.ts";
 
 const usage: Usage = { month: "2030-01", spent: 1, reserved: 0, budget: 10, unpriced: false, models: [] };
 const price = { input: 2, output: 10, cacheWrite: null, cacheRead: null };
@@ -128,7 +128,77 @@ describe("a stored conversation", () => {
 	it("takes no card without an id of the backend's own", () => {
 		assert.equal(cardOf({ ...card, karte_id: "../../x" }), undefined);
 		assert.equal(cardOf("text"), undefined);
-		assert.equal(argOf(cardOf({ ...card, argumente: { ab_phase: "PCC" } })!, "ab_phase"), "PCC");
+	});
+});
+
+describe("a card that acts on runs", () => {
+	const want = (tool: string, args: Record<string, unknown>) => wantOf(cardOf(actionCard(1, tool, args))!);
+	const why = (wanted: Want) => (wanted.kind === "no" ? [wanted.why, wanted.what] : wanted);
+
+	it("tells what one of the table's looks can be filled in with", () => {
+		assert.deepEqual(want("tc_lauf_fortsetzen", { lauf: "night/Ha", ab_phase: "PCC", yaml: "" }), {
+			...{ kind: "resume", run: "night/Ha", from: "PCC" },
+		});
+		assert.deepEqual(want("tc_lauf_stoppen", { lauf: "night" }), { kind: "stop", run: "night" });
+		assert.deepEqual(want("tc_lauf_starten", { eingabe_ordner: ["/a b/ü"], name: "M 31", farbmodus: "OSC" }), {
+			...{ kind: "start", folder: "/a b/ü", name: "M 31", mode: "OSC" },
+		});
+		// Not as it is shown: that is shortened.
+		const folder = `/${"long".repeat(400)}`;
+		assert.deepEqual(want("tc_lauf_starten", { eingabe_ordner: [folder] }), {
+			...{ kind: "start", folder, name: "", mode: "" },
+		});
+	});
+
+	it("is told apart from what a look would send, by each value that differs", () => {
+		const start = { kind: "start", folder: "/a/", name: "M 31", mode: "OSC" } as const;
+		const item = { filter: "", folder: "/a", pattern: "", files: 40 };
+		const plan = { items: [item], name: "M_31", mode: "OSC", config: "saved" as const, changes: [] };
+		const changes = [{ key: "pcc.k_max", before: "3", after: "2.5" }];
+		assert.deepEqual(startDiffers(start, plan), []);
+		assert.deepEqual(startDiffers(start, { ...plan, changes }), [], "the saved config is sent, whatever is open");
+		const other = { ...plan, items: [{ ...item, folder: "/b" }], name: "M_33", mode: "MONO", changes };
+		assert.deepEqual(startDiffers(start, { ...other, config: "draft" }), [
+			{ of: "folder", card: "/a/", sent: "/b" },
+			{ of: "name", card: "M 31", sent: "M_33" },
+			{ of: "mode", card: "OSC", sent: "MONO" },
+			{ of: "config", card: "", sent: "pcc.k_max = 2.5" },
+		]);
+		assert.deepEqual(startDiffers(start, { ...plan, items: [{ ...item, filter: "Ha", pattern: "ha_*" }] }), [
+			{ of: "filter", card: "", sent: "Ha: ha_*" },
+		]);
+		// What the card leaves open can't differ.
+		assert.deepEqual(startDiffers({ ...start, name: "", mode: "" }, { ...plan, name: "run", mode: "MONO" }), []);
+		const resume = { kind: "resume", run: "night", from: "PCC" } as const;
+		assert.deepEqual(resumeDiffers(resume, { from: "PCC", options: [] }), []);
+		assert.deepEqual(resumeDiffers(resume, { from: "BGE", options: [] }), [
+			{ of: "phase", card: "PCC", sent: "BGE" },
+		]);
+	});
+
+	it("is locked for whatever the table would leave out or can't tell", () => {
+		const resume = { lauf: "night", ab_phase: "PCC" };
+		const lights = { eingabe_ordner: ["/a"] };
+		for (const [tool, args, expected] of [
+			["tc_live_editor", { operation: "export", sitzung: "s" }, ["export", ""]],
+			["tc_lauf_loeschen", { lauf: "night" }, ["notHere", ""]],
+			["tc_lauf_fortsetzen", { ...resume, yaml: "a: 1" }, ["yaml", ""]],
+			["tc_lauf_fortsetzen", { ...resume, yaml: "a: 1\n".repeat(3000) }, ["yaml", ""]],
+			["tc_lauf_fortsetzen", { ...resume, config_revision: "r1" }, ["revision", ""]],
+			["tc_lauf_fortsetzen", { ...resume, force: true }, ["more", "force"]],
+			["tc_lauf_fortsetzen", { ...resume, ab_phase: "REGISTRATION" }, ["phase", "REGISTRATION"]],
+			["tc_lauf_fortsetzen", { ...resume, ab_phase: ["PCC"] }, ["unreadable", "ab_phase"]],
+			["tc_lauf_fortsetzen", { ...resume, lauf: "ni\u202eght" }, ["unreadable", "lauf"]],
+			["tc_lauf_stoppen", {}, ["unreadable", "lauf"]],
+			["tc_lauf_stoppen", { lauf: "x".repeat(5000) }, ["unreadable", "lauf"]],
+			["tc_lauf_starten", { ...lights, yaml: "a: 1" }, ["yaml", ""]],
+			["tc_lauf_starten", { ...lights, muster: "*.fits" }, ["pattern", "*.fits"]],
+			["tc_lauf_starten", { eingabe_ordner: ["/a", "/b"] }, ["folders", "2"]],
+			["tc_lauf_starten", { eingabe_ordner: ["/a\u200b"] }, ["unreadable", "eingabe_ordner"]],
+			["tc_lauf_starten", { eingabe_ordner: "/a" }, ["unreadable", "eingabe_ordner"]],
+		] as const) {
+			assert.deepEqual(why(want(tool, args)), expected, JSON.stringify([tool, args]).slice(0, 100));
+		}
 	});
 });
 

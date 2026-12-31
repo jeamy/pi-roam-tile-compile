@@ -124,6 +124,8 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return "Resume started.";
 					case "moved":
 						return "Not started: run, config or draft changed since the check. Checked again.";
+					case "card":
+						return "Not started: the AI's card can't be used.";
 					case "beside":
 						return "Not started: another run is being computed.";
 					case "active":
@@ -185,6 +187,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 				if (kind === "several")
 					return "The backend has more than one running job of this run. Which one to stop can't be told; nothing was stopped.";
 				if (kind === "moved") return "Not stopped: the run has another job by now.";
+				if (kind === "card") return "Not stopped: the AI's card can't be used.";
 				if (kind === "unclear")
 					return "No answer from the backend. Whether the stop arrived is being looked up; it is not sent again.";
 				return words === "" ? "Not stopped: the backend can't be read." : `Not stopped: ${words}`;
@@ -321,6 +324,8 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return "Fortsetzung gestartet.";
 					case "moved":
 						return "Nicht gestartet: Lauf, Config oder Entwurf seit der Prüfung geändert. Es wurde neu geprüft.";
+					case "card":
+						return "Nicht gestartet: Die Karte der KI ist nicht verwendbar.";
 					case "beside":
 						return "Nicht gestartet: Ein anderer Lauf wird berechnet.";
 					case "active":
@@ -385,6 +390,7 @@ export const resumeMessages = tileCompilePlugin.messages(
 				if (kind === "several")
 					return "Das Backend hat mehrere laufende Jobs zu diesem Lauf. Welcher zu stoppen ist, ist nicht feststellbar; es wurde nichts gestoppt.";
 				if (kind === "moved") return "Nicht gestoppt: Der Lauf hat inzwischen einen anderen Job.";
+				if (kind === "card") return "Nicht gestoppt: Die Karte der KI ist nicht verwendbar.";
 				if (kind === "unclear")
 					return "Keine Antwort vom Backend. Ob der Stopp angekommen ist, wird geprüft; er wird nicht erneut gesendet.";
 				return words === "" ? "Nicht gestoppt: Das Backend ist nicht lesbar." : `Nicht gestoppt: ${words}`;

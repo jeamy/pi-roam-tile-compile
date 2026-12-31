@@ -1,6 +1,6 @@
 // The shapes of what people do to a run: the plan of a resume as it is shown before it is confirmed, how one went that
 // was sent, and a stop.
-import { arr, bool, int, map, nul, num, obj, oneOf, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, map, nul, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
 import { ProgramChange } from "./programs.ts";
 
 const MaybeNumber = union([num(), nul()]);
@@ -56,6 +56,9 @@ export const Obstacle = obj({
 	words: str(),
 });
 export type Obstacle = Static<typeof Obstacle>;
+
+/** Of the AI's card something was opened from: why it can't be used, or its state after something was sent; and the run. */
+const OF_CARD = { card: opt(str()), run: opt(str()) };
 
 const Change = obj({ key: str(), before: MaybeText, after: MaybeText });
 
@@ -141,11 +144,16 @@ export const NO_CONTROL: RunControl = { resume: null, stop: null };
 
 /**
  * How a start went. `moved`: something changed since the plan was shown; `beside`: other runs are computed; `active`,
- * `stopping` and `deleting`: the backend says the run's folder is worked in, so nothing was started.
+ * `stopping` and `deleting`: the backend says the run's folder is worked in, so nothing was started. `card`: the AI's card
+ * it was opened from can't be used, so nothing was sent.
  */
 export const Started = obj({
-	kind: oneOf("started", "blocked", "moved", "beside", "active", "stopping", "deleting", "refused", "unclear"),
+	kind: oneOf(
+		...(["started", "blocked", "moved", "beside", "active", "stopping", "deleting", "refused", "unclear"] as const),
+		"card",
+	),
 	words: str(),
+	...OF_CARD,
 });
 export type Started = Static<typeof Started>;
 
@@ -192,7 +200,8 @@ export const StopLook = obj({
 });
 export type StopLook = Static<typeof StopLook>;
 export const Stopped = obj({
-	kind: oneOf("requested", "none", "shared", "several", "moved", "refused", "unclear"),
+	kind: oneOf("requested", "none", "shared", "several", "moved", "refused", "unclear", "card"),
 	words: str(),
+	...OF_CARD,
 });
 export type Stopped = Static<typeof Stopped>;

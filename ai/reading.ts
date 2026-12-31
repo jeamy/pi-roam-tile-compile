@@ -59,6 +59,7 @@ export function cardOf(value: unknown): Card | undefined {
 	const twice = new Set(changes.map(({ path }) => path)).size < changes.length;
 	const odd = twice || changes.length < proposed.length;
 	const target = fieldsAt(card.ziel);
+	const besides = Object.entries(args).filter(([name]) => name !== "aenderungen");
 	return {
 		id,
 		tool,
@@ -69,12 +70,15 @@ export function cardOf(value: unknown): Card | undefined {
 		state: CARD_STATES[textOf(card.zustand, 40)] ?? "reading",
 		changes,
 		locked: changes.some(({ long }) => long) ? "long" : odd ? "odd" : "",
-		args: Object.entries(args)
-			.filter(([name]) => name !== "aenderungen")
-			.map(([name, one]) => ({
-				name: written(name, 80),
-				value: written(typeof one === "string" ? one : JSON.stringify(one, null, 1), SHORT),
-			})),
+		args: besides.map(([name, one]) => ({
+			name: written(name, 80),
+			value: written(typeof one === "string" ? one : JSON.stringify(one, null, 1), SHORT),
+		})),
+		given: besides.map(([name, one]) => {
+			const json = JSON.stringify(one);
+			const long = json.length > VALUE;
+			return { name: written(name, 80), json: long ? "null" : json, long };
+		}),
 	};
 }
 const CARD_STATES: Readonly<Record<string, Card["state"]>> = {

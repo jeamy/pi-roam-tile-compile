@@ -4,7 +4,6 @@ import { PI_WORKSPACE, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/
 import { type Hold, useAction, useHeld, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import type { TableId } from "../contract.ts";
-import type { CardActs } from "./acting.ts";
 import { aiMessages } from "./messages.ts";
 import type { Brief, Looked, Subject } from "./model.ts";
 import { AiTalk } from "./own.ts";
@@ -32,7 +31,6 @@ export type AskAbout = (what: { subject: Subject | null; title: string; text?: s
 type Ai = {
 	/** Undefined for whoever may not use it, and until it is known. */
 	readonly where: Where | undefined;
-	readonly acts: CardActs;
 	/** The address of the backend the table asks. */
 	readonly backend: string;
 	readonly draft: Draft;
@@ -80,14 +78,13 @@ export function useAiAt(workspace: WorkspaceId, table: TableId, admin: boolean):
 
 export function AiProvider(props: {
 	readonly at: AiAt;
-	readonly acts?: CardActs;
 	/** The address of the backend the table asks. */
 	readonly backend: string;
 	/** Opens the AI large. */
 	readonly onOpen: () => void;
 	readonly children: ReactNode;
 }) {
-	const { at, acts = NO_ACTS, backend, onOpen, children } = props;
+	const { at, backend, onOpen, children } = props;
 	const { where, brief } = at;
 	const conversation = brief?.conversation ?? "";
 	const t = useAiWords();
@@ -132,10 +129,10 @@ export function AiProvider(props: {
 	);
 	const ai = useMemo<Ai>(
 		() => ({
-			...{ where, acts, backend, draft, look, edit, renew: () => setDraft(newDraft()) },
+			...{ where, backend, draft, look, edit, renew: () => setDraft(newDraft()) },
 			...{ lookError: looking.error ?? "", looking: looking.pending },
 		}),
-		[where, acts, backend, draft, look, edit, looking.error, looking.pending],
+		[where, backend, draft, look, edit, looking.error, looking.pending],
 	);
 	return (
 		<AskContext value={where === undefined ? undefined : askAbout}>
@@ -143,7 +140,6 @@ export function AiProvider(props: {
 		</AskContext>
 	);
 }
-const NO_ACTS: CardActs = {};
 
 /** Says why there is nothing to show, or draws what is held. */
 export function Held<H>({

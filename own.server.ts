@@ -9,6 +9,7 @@ import {
 	nul,
 	obj,
 	oneOf,
+	opt,
 	type Static,
 	str,
 	union,
@@ -146,9 +147,9 @@ export const TableControl = tileCompilePlugin.local("runs-control", {
 		control: RunControl,
 		plan: method(obj(WANTED), Plan),
 		/** `caller`: the name its right is asked for again by (`admin.ts`). */
-		start: method(obj({ ...WANTED, token: str(), besideRun: bool(), caller: str() }), Started),
+		start: method(obj({ ...WANTED, token: str(), besideRun: bool(), card: opt(str()), caller: str() }), Started),
 		lookStop: method(obj({ run: RunRef }), StopLook),
-		stop: method(obj({ run: RunRef, job: str(), caller: str() }), Stopped),
+		stop: method(obj({ run: RunRef, job: str(), card: opt(str()), caller: str() }), Stopped),
 		lookUnclear: method(obj({ run: RunRef }), Unclear),
 		free: method(obj({ run: RunRef, token: str(), gone: bool(), caller: str() }), Released),
 	},
@@ -173,7 +174,10 @@ export const TableLaunch = tileCompilePlugin.local("runs-launch", {
 		launches: Launches,
 		plan: method(obj({ config: ConfigChoice, filter: str() }), StartPlan),
 		start: method(
-			obj({ config: ConfigChoice, filter: str(), token: str(), besideRun: bool(), caller: str() }),
+			obj({
+				...{ config: ConfigChoice, filter: str(), token: str(), besideRun: bool() },
+				...{ card: opt(str()), caller: str() },
+			}),
 			Started,
 		),
 		stopQueue: method(obj({ job: str(), caller: str() }), QueueStopped),

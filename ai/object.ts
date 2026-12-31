@@ -10,6 +10,7 @@ import type { Param } from "../config/catalog.ts";
 import { readValue, typedOf } from "../config/values.ts";
 import { AddressValue, TableDesk, TableFeed } from "../own.server.ts";
 import { isProgramKey } from "../programs.ts";
+import { Holds, keeperOf } from "../send-once.ts";
 import { sleep } from "../sleep.ts";
 import { type Asking, askOnce, type Outcome } from "./ask.ts";
 import {
@@ -28,6 +29,7 @@ import {
 	setupOf,
 	talkOfRef,
 } from "./calls.ts";
+import { asUsed, onCards } from "./carried.ts";
 import { isFree, NO_COST, outlookOf, plusRound } from "./costs.ts";
 import { aiMessages } from "./messages.ts";
 import {
@@ -76,6 +78,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 			const kept = AiValue.at(self, table);
 			const desk = self.get(TableDesk, { table });
 			const feed = self.get(TableFeed, { table });
+			const holds = keeperOf(self.get(Holds, {}));
 			const reach = self.writable<Reach>({ state: "reading", problem: "none", closed: false });
 			const setup = self.writable<Setup | null>(null);
 			const usage = self.writable<Usage | null>(null);
@@ -126,16 +129,21 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 
 			const setCard = (card: Card) =>
 				talk.set({ ...talk.value, cards: talk.value.cards.map((one) => (one.id === card.id ? card : one)) });
+			/** The card as it stands, for the tables of this Pi: one that was used here isn't open any more. */
+			async function cardAt(at: string, id: string, signal: AbortSignal): Promise<Card | undefined> {
+				const card = await readCard(at, id, signal);
+				return card === undefined || live === undefined ? card : asUsed(holds, at, card, live);
+			}
 			/** Looks how the cards stand that may still change. */
 			async function readCards(): Promise<void> {
 				const [at, signal] = [addressNow(), life.signal];
 				if (at === undefined || setup.value?.mode === "off") return;
 				const open = talk.value.cards
 					.slice(-CARDS)
-					.filter(({ state }) => ["reading", "waiting", "running", "unread"].includes(state));
+					.filter(({ state }) => ["reading", "waiting", "running", "unread", "sent"].includes(state));
 				await Promise.all(
 					open.map(async (card) => {
-						const now = await readCard(at, card.id, signal).catch(() => "unread" as const);
+						const now = await cardAt(at, card.id, signal).catch(() => "unread" as const);
 						if (signal.aborted) return;
 						if (now === undefined) setCard({ ...card, state: "gone" });
 						else if (now !== "unread") setCard(now);
@@ -186,6 +194,10 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 			});
 			self.onLive(async (ctx) => {
 				live = ctx;
+				const changed = (card: string) => {
+					if (talk.value.cards.some(({ id }) => id === card)) void readCards().catch(() => {});
+				};
+				onCards.add(changed);
 				asks = addressNow();
 				const { asked, conversation } = kept.value.value;
 				if (asked !== null && busy === undefined) {
@@ -198,6 +210,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 					if (ctx.abortSignal === undefined || ctx.abortSignal.aborted) return done();
 					ctx.abortSignal.addEventListener("abort", () => done(), { once: true });
 				});
+				onCards.delete(changed);
 				live = undefined;
 				life.abort();
 				busy?.asking?.cut();
@@ -438,7 +451,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 
 			const waits = async (at: string, card: string, signal: AbortSignal): Promise<Card | undefined> => {
 				if (!isCardId(card)) return undefined;
-				const now = await readCard(at, card, signal);
+				const now = await cardAt(at, card, signal);
 				if (now !== undefined) setCard(now);
 				return now;
 			};

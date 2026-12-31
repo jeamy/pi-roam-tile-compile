@@ -152,6 +152,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Run started.";
 					case "moved":
 						return "Not started: lights, config or running jobs changed since the check. Checked again.";
+					case "card":
+						return "Not started: the AI's card can't be used.";
 					case "beside":
 						return "Not started: another run is being computed.";
 					case "active":
@@ -506,6 +508,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Lauf gestartet.";
 					case "moved":
 						return "Nicht gestartet: Lights, Config oder laufende Jobs haben sich seit der Prüfung geändert. Neu geprüft.";
+					case "card":
+						return "Nicht gestartet: Die Karte der KI ist nicht verwendbar.";
 					case "beside":
 						return "Nicht gestartet: Ein anderer Lauf rechnet.";
 					case "active":

@@ -20,6 +20,13 @@ export const configCard = (n: number, changes: { pfad: string; wert: unknown; gr
 	...{ laeuft_ab: "2099-01-01T00:00:00Z", aufruf_id: `call_${n}` },
 });
 
+/** A card that acts on a run or a picture, as the backend sends one. */
+export const actionCard = (n: number, tool: string, args: Message, title = `Made up ${n}`): Message => ({
+	...{ typ: "karte", karte_id: cardId(n), preview_id: `preview_${hex(n, 32)}`, werkzeug: tool },
+	...{ titel: title, ziel: { art: "lauf", name: String(args.lauf ?? "neuer Lauf") }, argumente: args },
+	...{ diff: "", ziel_sha256: "sha256:made-up", laeuft_ab: "2099-01-01T00:00:00Z", aufruf_id: `call_${n}` },
+});
+
 export const round = (input: number, output: number, cost: number | null): Message => ({
 	...{ typ: "verbrauch", eingabe_tokens: input, ausgabe_tokens: output, cache_schreiben_tokens: 0 },
 	...{ cache_lesen_tokens: 0, geschaetzt: false, kosten: cost, waehrung: "USD" },
@@ -88,6 +95,8 @@ export class FakeAi {
 	readonly cards = new Map<string, { card: Message; state: string }>();
 	/** What an apply comes to: carried out, refused, or carried out or not without an answer. */
 	onApply: "apply" | "refuse" | "vanish" | "lose" = "apply";
+	/** Whether a card can be dismissed; without, the connection breaks. */
+	dismisses = true;
 	readonly excluded = new Map<string, string>();
 	runs = ["night-1", "night-2"];
 	#made = 0;
@@ -345,6 +354,7 @@ export class FakeAi {
 		if (act === "") return json({ ...known.card, zustand: known.state });
 		if (known.state === "angewendet") return no(409, "PREVIEW_APPLIED");
 		if (act === "verwerfen") {
+			if (!this.dismisses) return response.destroy();
 			known.state = "verworfen";
 			return response.writeHead(204).end();
 		}

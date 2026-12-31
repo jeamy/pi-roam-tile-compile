@@ -65,6 +65,8 @@ export type Cost = Static<typeof Cost>;
 
 export const CardState = oneOf(
 	...(["reading", "waiting", "running", "applied", "dismissed", "expired", "gone", "unread"] as const),
+	/** What it asks for was sent from here, and the backend still has it as open. */
+	"sent",
 );
 export type CardState = Static<typeof CardState>;
 /** What the AI proposes; nothing of it happens before a person says so. `changes`: of the config, the values as JSON. */
@@ -84,7 +86,10 @@ export const Card = obj({
 	 * can't be shown as it is (`odd`). What isn't seen whole isn't confirmed.
 	 */
 	locked: oneOf("", "long", "odd"),
+	/** What it asks for besides changes, as text for people: shortened, and nothing unseen in it. */
 	args: arr(obj({ name: str(), value: str() })),
+	/** The same as it is, to fill in a look with. `json`: `null` when it is too `long` for that. */
+	given: arr(obj({ name: str(), json: str(), long: bool() })),
 });
 export type Card = Static<typeof Card>;
 

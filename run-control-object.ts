@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { checkCaller } from "./admin.ts";
+import { resumeDiffers, type Want } from "./ai/acting.ts";
+import { type Carrying, carriedBy } from "./ai/carried.ts";
 import { defaultAddress } from "./backend/address.ts";
 import { BackendFailure, isAway } from "./backend/failure.ts";
 import { readLines } from "./backend/http.ts";
@@ -134,7 +136,7 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 
 			/** Notes a resume and what it holds, all but sends it: answers why it isn't to be, or what sends it. */
 			async function begin(
-				wanted: Wanted & { token: string; besideRun: boolean; caller: string },
+				wanted: Wanted & { token: string; besideRun: boolean; card?: string; caller: string },
 				ctx: Ctx<PiRoamPrincipal>,
 			): Promise<() => Promise<Started>> {
 				const answer = (kind: Started["kind"]) => async (): Promise<Started> => ({ kind, words: "" });
@@ -143,6 +145,9 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				if (plan.kind !== "ready" || from === null) return answer("blocked");
 				if (plan.token !== wanted.token) return answer("moved");
 				if (plan.others.length > 0 && !wanted.besideRun) return answer("beside");
+				const used = await cardFor("resume", { address: at, id: wanted.card, run, plan }, ctx);
+				if ("no" in used) return async () => ({ kind: "card", words: "", card: used.no });
+				const { carrying } = used;
 				// Asked for again: the look took its time, and the right may be gone.
 				await checkCaller(wanted.caller);
 				const attempt: Attempt = {
@@ -153,24 +158,27 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				sending.add(attempt.at);
 				try {
 					await holds.mark(run.dir, own(), { address: at, at: attempt.at, run: run.id });
+					await carrying.hold(own());
 					await setResume(attempt);
 					// Whoever left before it was sent didn't want it.
 					if (ctx.abortSignal?.aborted === true) {
 						await holds.close(run.dir, own(), attempt.at);
+						await carrying.drop(own());
 						sending.delete(attempt.at);
 						await setResume({ ...attempt, state: "refused" });
 						return answer("moved");
 					}
 				} catch (error) {
 					await holds.close(run.dir, own(), attempt.at);
+					await carrying.drop(own());
 					sending.delete(attempt.at);
 					throw error;
 				}
-				return () => during(sending, attempt.at, () => send(attempt, from, yaml), follow);
+				return () => during(sending, attempt.at, () => send(attempt, from, yaml, carrying), follow);
 			}
 
 			/** Sends `attempt` once, and notes what came of it. */
-			async function send(attempt: Attempt, from: Entry, yaml: string | null): Promise<Started> {
+			async function send(attempt: Attempt, from: Entry, yaml: string | null, carrying: Carrying): Promise<Started> {
 				const { run, address: at } = attempt;
 				// Not the caller's signal: once sent it is seen through.
 				const sent = await sendOnce(() => resumeRun(at, run, from, yaml, AbortSignal.timeout(120_000)));
@@ -181,7 +189,24 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				const job = sent.kind === "done" ? sent.value : "";
 				const words = sent.kind === "refused" ? sent.words : "";
 				await setResume({ ...attempt, state, job, words });
-				return { kind, words };
+				return { kind, words, ...(await afterSending(carrying, sent.kind)) };
+			}
+
+			/** The card `id` something is about to be sent for, or why it can't be. */
+			const cardFor = (
+				kind: "resume" | "stop",
+				{ address, id = "", run, plan }: { address: string; id: string | undefined; run: RunRef; plan?: Plan },
+				ctx: Ctx<PiRoamPrincipal>,
+			) => {
+				const differs = (want: Want) =>
+					want.kind === "resume" && plan !== undefined && resumeDiffers(want, plan).length > 0;
+				return carriedBy(holds, { address, id, kind, run, runs: feed.runs.value, differs }, ctx, within(ctx));
+			};
+			/** Only a no leaves the card as it was: without an answer it may have been carried out. */
+			async function afterSending(carrying: Carrying, went: "done" | "refused" | "unclear") {
+				if (went !== "refused") return carrying.spend(own());
+				await carrying.drop(own());
+				return {};
 			}
 
 			async function lookStop(at: string, run: RunRef, signal: AbortSignal): Promise<StopLook> {
@@ -207,9 +232,9 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 			}
 
 			async function stop(
-				{ run: { id, dir }, job, caller }: { run: RunRef; job: string; caller: string },
+				{ run: { id, dir }, job, card, caller }: { run: RunRef; job: string; card?: string; caller: string },
 				ctx: Ctx<PiRoamPrincipal>,
-			) {
+			): Promise<Stopped> {
 				const run = { id, dir };
 				const answer = (kind: Stopped["kind"], words = ""): Stopped => ({ kind, words });
 				// Read once: what the job was looked up at is what it is ended at.
@@ -218,6 +243,9 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				if (looked.kind === "failed") return answer("refused");
 				if (looked.kind !== "ready") return answer(looked.kind);
 				if (looked.job !== job) return answer("moved");
+				const used = await cardFor("stop", { address: at, id: card, run }, ctx);
+				if ("no" in used) return { kind: "card", words: "", card: used.no };
+				const { carrying } = used;
 				await checkCaller(caller);
 				if (reachable() !== at) return answer("moved");
 				const stopping: Stopping = {
@@ -230,7 +258,9 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				};
 				const send = async (): Promise<Stopped> => {
 					await setStop(stopping);
+					await carrying.hold(own());
 					if (reachable() !== at) {
+						await carrying.drop(own());
 						await setStop({ ...stopping, state: "refused" });
 						return answer("moved");
 					}
@@ -238,7 +268,7 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 					const kind = sent.kind === "done" ? "requested" : sent.kind;
 					const words = sent.kind === "refused" ? sent.words : "";
 					await setStop({ ...stopping, state: kind, words });
-					return answer(kind, words);
+					return { ...answer(kind, words), ...(await afterSending(carrying, sent.kind)) };
 				};
 				return during(sending, stopping.at, send, follow);
 			}

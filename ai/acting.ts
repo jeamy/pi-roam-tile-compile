@@ -1,31 +1,137 @@
-// Where cards that act on runs or on a picture are to be joined with what the plugin does itself.
+// What a card that acts on runs or on a picture asks for, as far as the table can fill in one of its own looks with it.
 //
-// The backend could carry such a card out alone, with `POST /api/ki/karten/<id>/anwenden`. The table doesn't let it: a
-// start, a resume, a stop and an export have a look before them here, which names what they cost and overwrite, and a
-// send that is written down before it goes. A card only fills that look in; whoever confirms it there has it carried out
-// by the plugin's own way, and the card is dismissed, so that nothing is done twice.
+// The backend could carry such a card out alone, with `POST /api/ki/karten/<id>/anwenden`. The table never has it do so:
+// a start, a resume and a stop have a look before them here, which names what they cost and overwrite, and a send that
+// is written down before it goes. A card only fills that look in; whoever confirms it there has it carried out by the
+// plugin's own way, and the card is dismissed (`ai/carried.ts`), so that nothing is done twice.
 //
-// To join one, give `AiProvider` an entry for its tool:
-//
-//     acts={{ tc_lauf_fortsetzen: { open: (card, done) => openResume({ from: argOf(card, "ab_phase"), onSent: done }) } }}
-//
-// `open` shows the plugin's own look for the card's arguments. It calls `done` once what it stands for was sent, never
-// before. A tool without an entry is shown as one that can't be carried out here, with Dismiss alone.
+// Read here by the page and once more by the server, from the card as the backend has it.
+import { visible } from "../backend/plain.ts";
+import { type Entry, isEntry } from "../config/resume.ts";
+import { runName } from "../config/run-names.ts";
+import type { StartPlan } from "../launch.ts";
+import type { Plan } from "../run-control.ts";
 import type { Card } from "./model.ts";
 
-export const ACTING_TOOLS = ["tc_lauf_starten", "tc_lauf_fortsetzen", "tc_lauf_stoppen", "tc_live_editor"] as const;
-export type ActingTool = (typeof ACTING_TOOLS)[number];
+/**
+ * Why a card fills in nothing. `yaml`, `revision`: it brings a config of its own, which the plugin's ways would leave
+ * out. `more`: it says something the plugin doesn't know. `unreadable`: too long, of another kind than it should be, or
+ * with characters nobody would see.
+ */
+export type WhyNot =
+	| "export"
+	| "yaml"
+	| "revision"
+	| "more"
+	| "unreadable"
+	| "phase"
+	| "folders"
+	| "pattern"
+	| "notHere";
 
-export type CardAct = {
-	/** Shows the look for `card`; `done` dismisses the card in the backend. */
-	readonly open: (card: Card, done: () => void) => void;
-	/** Why it can't be opened now, in words for the person; undefined when it can. */
-	readonly blocked?: (card: Card) => string | undefined;
+/** `run`: its id, as the card names it. `mode`, `name`: `""` when the card leaves them open. */
+export type Want =
+	| { readonly kind: "resume"; readonly run: string; readonly from: Entry }
+	| { readonly kind: "stop"; readonly run: string }
+	| { readonly kind: "start"; readonly folder: string; readonly name: string; readonly mode: string }
+	| { readonly kind: "no"; readonly why: WhyNot; readonly what: string };
+
+/** The card a look was filled in from. `run`: the one to be resumed, as `keyOf` names it. */
+export type Carried =
+	| { readonly card: string; readonly title: string; readonly run: string; readonly want: WantOf<"resume"> }
+	| { readonly card: string; readonly title: string; readonly run: ""; readonly want: WantOf<"start"> };
+export type WantOf<K extends Want["kind"]> = Extract<Want, { kind: K }>;
+
+const KNOWN: Readonly<Record<string, readonly string[]>> = {
+	tc_lauf_starten: ["name", "eingabe_ordner", "muster", "farbmodus", "yaml"],
+	tc_lauf_fortsetzen: ["lauf", "ab_phase", "config_revision", "yaml"],
+	tc_lauf_stoppen: ["lauf"],
 };
-export type CardActs = { readonly [T in ActingTool]?: CardAct };
 
-/** A card's argument as text, `""` without it. */
-export const argOf = ({ args }: Card, name: string): string => args.find((one) => one.name === name)?.value ?? "";
+const no = (why: WhyNot, what = ""): Want => ({ kind: "no", why, what });
 
-export const actOf = (acts: CardActs, tool: string): CardAct | undefined =>
-	ACTING_TOOLS.some((one) => one === tool) ? acts[tool as ActingTool] : undefined;
+export function wantOf({ tool, given }: Card): Want {
+	if (tool === "tc_live_editor") return no("export");
+	const known = Object.hasOwn(KNOWN, tool) ? KNOWN[tool]! : undefined;
+	if (known === undefined) return no("notHere");
+	// The backend takes an empty text for none.
+	const filled = given.filter(({ json, long }) => long || (json !== '""' && json !== "null"));
+	const has = (name: string) => filled.some((one) => one.name === name);
+	if (has("yaml")) return no("yaml");
+	if (has("config_revision")) return no("revision");
+	const more = filled.find(({ name }) => !known.includes(name));
+	if (more !== undefined) return no("more", more.name);
+	const long = filled.find((one) => one.long);
+	if (long !== undefined) return no("unreadable", long.name);
+	const values = new Map(filled.map(({ name, json }) => [name, JSON.parse(json) as unknown]));
+	/** Undefined for what is no text, or none that shows as it is. */
+	const text = (value: unknown) => (typeof value === "string" && visible(value) === value ? value : undefined);
+	const wrong = filled.find(({ name }) => name !== "eingabe_ordner" && text(values.get(name)) === undefined);
+	if (wrong !== undefined) return no("unreadable", wrong.name);
+	const of = (name: string) => text(values.get(name)) ?? "";
+
+	if (tool === "tc_lauf_starten") {
+		const folders = values.get("eingabe_ordner");
+		if (!Array.isArray(folders) || folders.length === 0) return no("unreadable", "eingabe_ordner");
+		if (folders.length > 1) return no("folders", String(folders.length));
+		const folder = text(folders[0]);
+		if (folder === undefined || folder.trim() === "") return no("unreadable", "eingabe_ordner");
+		if (has("muster")) return no("pattern", of("muster"));
+		return { kind: "start", folder, name: of("name"), mode: of("farbmodus") };
+	}
+	const run = of("lauf");
+	if (run === "") return no("unreadable", "lauf");
+	if (tool === "tc_lauf_stoppen") return { kind: "stop", run };
+	const from = of("ab_phase");
+	return isEntry(from) ? { kind: "resume", run, from } : no("phase", from);
+}
+
+/** A folder without the slashes at its end: written either way it is the same. */
+export const sameFolder = (a: string, b: string): boolean => bare(a) === bare(b);
+const bare = (path: string) => path.trim().replace(/(?<=.)\/+$/, "");
+
+/**
+ * Something a look would send otherwise than the card has it: `card` as the card says, `sent` as it would go. `config`:
+ * open changes, which no card has; `card` is `""` then.
+ */
+export type Difference = {
+	readonly of: "phase" | "folder" | "filter" | "name" | "mode" | "config";
+	readonly card: string;
+	readonly sent: string;
+};
+
+/** What a plan would send otherwise than `want` says. The page shows it before it is sent, the server goes by it. */
+export function resumeDiffers(want: WantOf<"resume">, { from, options }: Pick<Plan, "from" | "options">): Difference[] {
+	const list: Difference[] = [];
+	if (from !== want.from) list.push({ of: "phase", card: want.from, sent: from ?? "" });
+	const changes = changesOf(options.filter(({ chosen }) => chosen));
+	if (changes !== "") list.push({ of: "config", card: "", sent: changes });
+	return list;
+}
+export function startDiffers(want: WantOf<"start">, plan: Started): Difference[] {
+	const { items, name, mode } = plan;
+	const list: Difference[] = [];
+	const folders = [...new Set(items.map(({ folder }) => folder))];
+	if (!folders.every((folder) => sameFolder(folder, want.folder))) {
+		list.push({ of: "folder", card: want.folder, sent: folders.join(", ") });
+	}
+	const filters = items.map(({ filter, pattern }) => [filter, pattern].filter(Boolean).join(": ")).filter(Boolean);
+	if (filters.length > 0) list.push({ of: "filter", card: "", sent: filters.join(", ") });
+	// A filter alone is in the run's name too: that is told already.
+	else if (want.name !== "" && runName(want.name) !== name) list.push({ of: "name", card: want.name, sent: name });
+	if (want.mode !== "" && want.mode !== mode) list.push({ of: "mode", card: want.mode, sent: mode });
+	const changes = startChanges(plan);
+	if (changes !== "") list.push({ of: "config", card: "", sent: changes });
+	return list;
+}
+type Started = Pick<StartPlan, "items" | "name" | "mode" | "config" | "changes">;
+
+const LISTED = 20;
+/** Changes of a config as one text, `""` without any. */
+const changesOf = (changes: readonly { readonly key: string; readonly after: string | null }[]): string => {
+	const all = changes.map(({ key, after }) => `${key} = ${after ?? "–"}`);
+	const more = all.length > LISTED ? [`… (+${all.length - LISTED})`] : [];
+	return [...all.slice(0, LISTED), ...more].join(", ");
+};
+/** The open changes a new run would be computed with, `""` with the config as it is saved. */
+export const startChanges = ({ config, changes }: Started): string => (config === "draft" ? changesOf(changes) : "");

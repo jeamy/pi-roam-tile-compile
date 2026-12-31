@@ -4,6 +4,9 @@
 import { Button } from "@earendil-works/elanor-react";
 import { ConfirmSheet, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type Difference, resumeDiffers } from "../ai/acting.ts";
+import { CarriedNote, Differences, useCardNote, useCarry } from "../ai/acting-card.tsx";
+import { useAiWords } from "../ai/state.tsx";
 import { type Entry, isEarlier } from "../config/resume.ts";
 import type { Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
@@ -52,6 +55,14 @@ function Planned(props: {
 	const label = useLabel();
 	const { id, dir } = monitor.run;
 	const { from, picked, unticked, had } = selection;
+	const a = useAiWords();
+	const { carried, drop } = useCarry();
+	const card = carried?.want.kind === "resume" ? carried : undefined;
+	const differing = (plan: Plan | undefined) =>
+		plan === undefined || carried?.want.kind !== "resume" || plan.from === null
+			? []
+			: resumeDiffers(carried.want, plan);
+	const note = useCardNote();
 	/** What the plan is asked for, as one text: null for all changes that count. */
 	const asked = JSON.stringify(picked === null ? null : Object.keys(picked));
 
@@ -103,9 +114,10 @@ function Planned(props: {
 		<div className={styles.resume} data-resume={busy ? "busy" : (plan?.kind ?? "none")}>
 			{went !== undefined && (
 				<output className={went.kind === "started" ? styles.good : styles.bad} data-went={went.kind}>
-					{p("started", went.kind, went.words)}
+					{p("started", went.kind, went.words)} {went.kind === "card" && a("cardNow", went.card ?? "")}
 				</output>
 			)}
+			<CarriedNote carried={card} differences={differing(plan)} />
 			<ErrorLine text={planning.error} />
 			{unticked.length > 0 && (
 				<output className={styles.warning} data-unticked="">
@@ -153,10 +165,14 @@ function Planned(props: {
 			{asking && plan !== undefined && plan.from !== null && (
 				<Confirm
 					arrange={arrange}
+					card={card?.card}
+					differing={differing}
 					name={monitor.run.name}
 					onClose={() => setAsking(false)}
-					onWent={(went) => {
+					onWent={(went, of) => {
 						setWent(went);
+						const what = a("resumeSent", id, of.from ?? "");
+						if (card !== undefined && note({ title: card.title, what, differences: differing(of) }, went)) drop();
 						if (went.kind === "started") onStarted();
 						else setTried((n) => n + 1);
 					}}
@@ -172,10 +188,14 @@ function Confirm(props: {
 	readonly plan: Plan;
 	readonly name: string;
 	readonly arrange: Arranger;
+	/** The AI's card it was opened from. */
+	readonly card: string | undefined;
+	readonly differing: (plan: Plan) => readonly Difference[];
 	readonly onClose: () => void;
-	readonly onWent: (went: Started) => void;
+	readonly onWent: (went: Started, plan: Plan) => void;
 }) {
-	const { name, arrange, onClose, onWent } = props;
+	const { name, arrange, differing, onClose, onWent } = props;
+	const [card] = useState(props.card);
 	const p = useResumeWords();
 	// What a person reads here is what is started, whatever is planned behind it meanwhile.
 	const [plan] = useState(props.plan);
@@ -194,11 +214,13 @@ function Confirm(props: {
 					setMissed(true);
 					throw new Error(p("started", "beside", ""));
 				}
-				onWent(await arrange.startResume({ run, paths, from, token, besideRun: beside }, ctx));
+				const of = card === undefined ? {} : { card };
+				onWent(await arrange.startResume({ run, paths, from, token, besideRun: beside, ...of }, ctx), plan);
 			}}
 			text={p("confirmText", name, rerun.length, files.length)}
 			title={p("confirmTitle", from)}
 		>
+			<Differences list={differing(plan)} />
 			<Changes list={options.filter(({ chosen }) => chosen)} />
 			<Programs list={plan.programs} />
 			{others.length > 0 && (

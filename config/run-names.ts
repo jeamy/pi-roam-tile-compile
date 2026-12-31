@@ -3,7 +3,7 @@
 
 /** `name` with nothing but letters, digits, `.`, `_` and `-`; byte by byte, as the backend does it. */
 export function sanitized(name: string): string {
-	const kept = [...Buffer.from(name, "utf8")]
+	const kept = [...new TextEncoder().encode(name)]
 		.map((byte) => (/[A-Za-z0-9._-]/.test(String.fromCharCode(byte)) && byte < 128 ? String.fromCharCode(byte) : "_"))
 		.join("")
 		.replace(/^_+|_+$/g, "");

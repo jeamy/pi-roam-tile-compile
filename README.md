@@ -6,8 +6,9 @@ evaluation, compare two of them, and edit a result, on a free canvas of connecte
 German.
 
 It also runs tile_compile's tools (plate solving with ASTAP, colour calibration with catalog stars, a raw stack) and asks the
-backend's AI. The AI only answers and proposes: proposed values reach the draft or the config on a press alone, and cards that start,
-resume or stop a run or export a picture **can only be dismissed** in this version.
+backend's AI. The AI only answers and proposes: proposed values reach the draft or the config on a press alone, and a
+card that starts, resumes or stops a run opens the table's own look for it, where a person confirms it. A card that exports a
+picture **can only be dismissed** in this version.
 
 It needs a running **tile_compile backend** (`tile_compile_web_backend`), which you start yourself as you always do. The
 plugin never starts or stops one, and works beside tile_compile's own web page on the same backend.
@@ -439,8 +440,25 @@ turned to another one, sending is shut until that is confirmed.
   only while the draft is empty, and only values the schema allows. A program the backend runs is never saved this way, not
   by an owner either: it goes through the draft and its confirmation. A card with a value of over 4000 characters, a path
   that comes twice or an entry that can't be read is locked: none of it can be taken or saved, only dismissed. Characters
-  nobody would see are written out, such as `\u202e`. Without an answer the card is looked up, not sent again. Cards that start, resume or stop
-  a run or export a picture can't be carried out here yet, only dismissed (`ai/acting.ts` is where they are to be joined).
+  nobody would see, or that look like a space and are none, are written out, such as `\u202e`. Without an answer the card is looked up, not sent again.
+- **Cards that start, resume or stop a run** open the table's own look for it, filled in, and send nothing. It is sent there,
+  by the same button and with the same checks as ever.
+  - A resume opens at the card's phase, without open changes. If the table shows another run, it changes to the card's, for
+    everyone at it.
+  - A new run is over the table's lights. If the card's folder or name are others, a press takes them into the lights first.
+    It opens with the saved config.
+  - Once something was sent, also without an answer, the server dismisses the card, and a note of what was sent goes into the
+    field of the question: the backend tells the AI only that the card was dismissed. If the backend refused, the card stays
+    open. If it can't be dismissed, it counts as used all the same, at every table of this Pi and past a restart, and is
+    dismissed as soon as that works. tile_compile's own page can still apply it until then.
+  - If the look is changed so that something else would be sent than the card proposes (phase, folder, run name, colour mode,
+    filters, open changes), it says so with both values before it is sent. The card then stays open, and the note says what
+    differs.
+  - The backend is never asked to carry such a card out (`/anwenden`): it would start by itself what was just sent.
+  - Locked, with the reason: a card with a config or a config revision of its own, a run that isn't listed or whose id two
+    runs have, a phase no run is resumed from, several folders or a file pattern, another colour mode than the saved
+    config's, filters in the lights, anything the plugin doesn't know, and the export of a picture.
+  - After a reload in the same browser tab the look still knows its card, but not what was changed in it.
 - **Conversations** are the backend's and show in tile_compile's own page too. Everyone who may use the AI at a table sees
   the same one. Deleting asks first.
 - **Learning history**: the runs the backend keeps to learn from, with their snapshots. A run can be left out of it.

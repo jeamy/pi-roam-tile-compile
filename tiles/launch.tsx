@@ -3,6 +3,9 @@
 import { Button } from "@earendil-works/elanor-react";
 import { ConfirmSheet, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type Difference, startChanges, startDiffers } from "../ai/acting.ts";
+import { CarriedNote, Differences, useCardNote, useCarry } from "../ai/acting-card.tsx";
+import { useAiWords } from "../ai/state.tsx";
 import { useDesk } from "../desk.tsx";
 import type { ConfigChoice, StartPlan } from "../launch.ts";
 import type { Started } from "../run-control.ts";
@@ -33,7 +36,16 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 	const planning = useAction(arrange);
 	const open = Object.keys(draft.edits).length;
 	// Undefined until a person chose: then with the open changes, if there are some.
-	const [chosen, setChosen] = useState<ConfigChoice>();
+	const a = useAiWords();
+	const { carried, drop } = useCarry();
+	const card = carried?.want.kind === "start" ? carried : undefined;
+	const differing = (plan: StartPlan | undefined) =>
+		plan === undefined || plan.kind === "failed" || carried?.want.kind !== "start"
+			? []
+			: startDiffers(carried.want, plan);
+	const note = useCardNote();
+	// The AI's card is of the config as it is saved.
+	const [chosen, setChosen] = useState<ConfigChoice | undefined>(card === undefined ? undefined : "saved");
 	const choice = open === 0 ? "saved" : (chosen ?? "draft");
 	/** A filter to compute alone, by its id; `""` for all as a queue. */
 	const [filter, setFilter] = useState("");
@@ -66,9 +78,10 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 		<div className={styles.start} data-start={busy ? "busy" : (plan?.kind ?? "none")}>
 			{went !== undefined && (
 				<output className={went.kind === "started" ? styles.good : styles.bad} data-start-went={went.kind}>
-					{l("started", went.kind, went.words)}
+					{l("started", went.kind, went.words)} {went.kind === "card" && a("cardNow", went.card ?? "")}
 				</output>
 			)}
+			<CarriedNote carried={card} differences={differing(plan)} />
 			{launches.launch !== null && launches.launch.state !== "started" && <LaunchNote monitor={null} />}
 			<ErrorLine text={planning.error} />
 			<div className={styles.columns}>
@@ -107,9 +120,14 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 			{asking && plan !== undefined && (
 				<Confirm
 					arrange={arrange}
+					card={card?.card}
+					differing={differing}
 					onClose={() => setAsking(false)}
-					onWent={(went) => {
+					onWent={(went, of) => {
 						setWent(went);
+						const folders = [...new Set(of.items.map(({ folder }) => folder))].join(", ");
+						const what = a("startSent", went.run ?? "", folders, startChanges(of));
+						if (card !== undefined && note({ title: card.title, what, differences: differing(of) }, went)) drop();
 						if (went.kind === "started") onStarted();
 						else setTried((n) => n + 1);
 					}}
@@ -124,10 +142,14 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 function Confirm(props: {
 	readonly plan: StartPlan;
 	readonly arrange: Arranger;
+	/** The AI's card it was opened from. */
+	readonly card: string | undefined;
+	readonly differing: (plan: StartPlan) => readonly Difference[];
 	readonly onClose: () => void;
-	readonly onWent: (went: Started) => void;
+	readonly onWent: (went: Started, plan: StartPlan) => void;
 }) {
-	const { arrange, onClose, onWent } = props;
+	const { arrange, differing, onClose, onWent } = props;
+	const [card] = useState(props.card);
 	const l = useLaunchWords();
 	const t = useWords();
 	// What a person reads here is what is started, whatever is planned behind it meanwhile.
@@ -149,11 +171,13 @@ function Confirm(props: {
 					setMissed(true);
 					throw new Error(l("started", "beside", ""));
 				}
-				onWent(await arrange.startRun({ config, filter, token, besideRun: beside }, ctx));
+				const of = card === undefined ? {} : { card };
+				onWent(await arrange.startRun({ config, filter, token, besideRun: beside, ...of }, ctx), plan);
 			}}
 			text={l("confirmText", name, l("filesCount", t("number", files, 0)), configured)}
 			title={queue ? l("confirmQueue", items.length) : l("confirmTitle")}
 		>
+			<Differences list={differing(plan)} />
 			<ul className={styles.list}>
 				{items.map(({ filter, folder, pattern }, at) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: two filters may be alike in all

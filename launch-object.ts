@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { checkCaller } from "./admin.ts";
+import { startDiffers, type Want } from "./ai/acting.ts";
+import { type Carrying, carriedBy } from "./ai/carried.ts";
 import { defaultAddress } from "./backend/address.ts";
 import { BackendFailure } from "./backend/failure.ts";
 import {
@@ -179,7 +181,7 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 
 			/** Notes a start and what it holds, all but sends it: answers why it isn't to be, or what sends it. */
 			async function beginStart(
-				wanted: StartWanted & { token: string; besideRun: boolean; caller: string },
+				wanted: StartWanted & { token: string; besideRun: boolean; card?: string; caller: string },
 				ctx: At,
 			): Promise<() => Promise<Started>> {
 				const answer = (kind: Started["kind"]) => async (): Promise<Started> => ({ kind, words: "" });
@@ -201,6 +203,11 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 						: [],
 					...{ queueState: "", stop: "", stopWords: "" },
 				};
+				const differs = (want: Want) => want.kind === "start" && startDiffers(want, plan).length > 0;
+				const card = { address: at, id: wanted.card ?? "", kind: "start" as const, differs };
+				const used = await carriedBy(holds, card, ctx, within(ctx));
+				if ("no" in used) return async () => ({ kind: "card", words: "", card: used.no });
+				const { carrying } = used;
 				// Asked for again: the look took its time, and the right may be gone.
 				await checkCaller(wanted.caller);
 				// A raw stack may have been given the very folder.
@@ -214,10 +221,12 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 				const drop = async () => {
 					sending.delete(launch.at);
 					await holds.close(key, own(), launch.at);
+					await carrying.drop(own());
 				};
 				try {
 					// Written down first: should the Pi stop now, the next one looks for it instead of anyone sending it again.
 					await holds.mark(key, own(), { address: at, at: launch.at, run: launch.id });
+					await carrying.hold(own());
 					await setLaunch(launch);
 					// Whoever left before it was sent didn't want it.
 					if (ctx.abortSignal?.aborted === true) {
@@ -229,11 +238,15 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 					await drop();
 					throw error;
 				}
-				return () => during(sending, launch.at, () => sendStart(launch, { ...start, id: root }), follow);
+				return () => during(sending, launch.at, () => sendStart(launch, { ...start, id: root }, carrying), follow);
 			}
 
 			/** Sends `launch` once, and notes what came of it. */
-			async function sendStart(launch: Launch, order: Parameters<typeof startRun>[1]): Promise<Started> {
+			async function sendStart(
+				launch: Launch,
+				order: Parameters<typeof startRun>[1],
+				carrying: Carrying,
+			): Promise<Started> {
 				const at = launch.address;
 				const key = startOf(at);
 				// Not the caller's signal: once sent it is seen through.
@@ -243,8 +256,14 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 				const words = sent.kind === "refused" ? sent.words : "";
 				if (sent.kind === "done") await began(launch, sent.value);
 				else await setLaunch({ ...launch, state: sent.kind, words });
-				if (sent.kind === "refused") return { kind: sent.busy ?? "refused", words };
-				return { kind: sent.kind === "done" ? "started" : "unclear", words };
+				if (sent.kind === "refused") {
+					await carrying.drop(own());
+					return { kind: sent.busy ?? "refused", words };
+				}
+				const spent = await carrying.spend(own());
+				const run = sent.kind === "done" ? sent.value.run : launch.id;
+				const kind = sent.kind === "done" ? "started" : "unclear";
+				return { kind, words, ...spent, ...(spent.card === undefined ? {} : { run }) };
 			}
 
 			/** Notes that `launch` began as `job`, and shows its run. */

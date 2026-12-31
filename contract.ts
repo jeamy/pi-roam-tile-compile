@@ -393,6 +393,8 @@ export const Listing = obj({
 });
 export type Listing = Static<typeof Listing>;
 
+/** The AI's card a start, a resume or a stop was opened from: it has to be open still, and is dismissed with it. */
+const CardId = str({ max: 40 });
 const WANTED = {
 	run: RunRef,
 	paths: union([arr(str({ max: 300 }), { max: 5000 }), nul()]),
@@ -501,16 +503,22 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		 * Resumes the run as the plan with `token` says, or not at all: it writes into the run's folder and starts a
 		 * computation. `besideRun`: although other runs are computed.
 		 */
-		startResume: method(obj({ ...WANTED, token: str({ min: 1, max: 100 }), besideRun: bool() }), Started),
+		startResume: method(
+			obj({ ...WANTED, token: str({ min: 1, max: 100 }), besideRun: bool(), card: opt(CardId) }),
+			Started,
+		),
 		/** What a stop of the run would end. */
 		lookStop: method(obj({ run: RunRef }), StopLook),
 		/** Stops the run's `job`, as `lookStop` named it. */
-		stopRun: method(obj({ run: RunRef, job: str({ min: 1, max: 200 }) }), Stopped),
+		stopRun: method(obj({ run: RunRef, job: str({ min: 1, max: 200 }), card: opt(CardId) }), Stopped),
 		/** What a new run over the lights would be, with the saved config or with the draft's changes. It starts nothing. */
 		planStart: method(obj({ config: ConfigChoice, filter: FilterChoice }), StartPlan),
 		/** Starts it as the plan with `token` says, or not at all. `besideRun`: although other runs are computed. */
 		startRun: method(
-			obj({ config: ConfigChoice, filter: FilterChoice, token: str({ min: 1, max: 100 }), besideRun: bool() }),
+			obj({
+				...{ config: ConfigChoice, filter: FilterChoice, token: str({ min: 1, max: 100 }) },
+				...{ besideRun: bool(), card: opt(CardId) },
+			}),
 			Started,
 		),
 		/** Ends the queue this table started: the run that is computed, and all that wait. */

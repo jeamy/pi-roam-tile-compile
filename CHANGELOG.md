@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0] - 2026-12-31
+
+- Cards of the AI that start, resume or stop a run open the table's own look for it, filled in. Nothing is sent before it is
+  confirmed there. The card is dismissed then, and what was sent is noted in the field of the question. A card counts once
+  for all tables.
+- What differs from the card's proposal is shown with both values before it is sent. The card stays open then.
+- Cards with a config of their own, of a run that can't be told apart, or that export a picture are locked, with the reason.
+- In values and paths of a card, characters that look like a space and are none are written out too.
+
 ## [0.4.0] - 2026-12-31
 
 - Background extraction and stretch of a finished run can be looked at with other values before it is resumed: before,

@@ -9,6 +9,8 @@ import {
 	useNarrowViewport,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { CarriedNote, type Carrying, CarryProvider } from "./ai/acting-card.tsx";
+import { useCarried } from "./ai/carried-store.ts";
 import { AiProvider, useAiAt, useAiWords } from "./ai/state.tsx";
 import { AiLarge, AiTile, aiGlance, aiLinks, aiStatus } from "./ai/tile.tsx";
 import type { Connection, TableKind, TileName } from "./contract.ts";
@@ -129,14 +131,33 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 	const openAi = useCallback(() => go("ai"), [go]);
 
 	// What the resume is to take over stays here: going back and forth keeps it.
-	const [selection, setSelection] = useState(() => selectionOf(""));
+	// So does the card of the AI a look was opened from, until something else opens one.
+	const [carried, setCarried] = useCarried(thing);
+	const [selection, setSelection] = useState(() =>
+		carried?.want.kind === "resume" ? selectionOf(carried.run, carried.want.from, {}) : selectionOf(""),
+	);
 	const resumeWords = useResumeWords();
 	const previewWords = usePreviewWords();
+	const [starts, setStarts] = useState(0);
+	const carrying: Carrying = {
+		...{ runs, shown: monitor?.run ?? null, carried, drop: () => setCarried(undefined) },
+		toResume: (card) => {
+			setSelection(selectionOf(card.run, card.want.from, {}));
+			setCarried(card);
+			go("resume");
+		},
+		toStart: (card) => {
+			setCarried(card);
+			setStarts((n) => n + 1);
+			go("start");
+		},
+	};
 	const controlling: Controlling = {
 		control,
 		arrange: desk.machine ? arrange : undefined,
 		resumable: connection.state === "online" && monitor?.state === "ended" && monitor.phases.length > 0,
 		open: ({ from, all, picked }) => {
+			setCarried(undefined);
 			setSelection(selectionOf(monitor === null ? "" : keyOf(monitor.run), from, all ? null : (picked ?? {})));
 			go("resume");
 		},
@@ -162,7 +183,11 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 		arrange: desk.machine ? arrange : undefined,
 		owning: me?.kind === "person" && me.owner ? arrange : undefined,
 		online: connection.state === "online",
-		open: () => go("start"),
+		open: () => {
+			setCarried(undefined);
+			setStarts((n) => n + 1);
+			go("start");
+		},
 	};
 
 	const arranging = useMemo<Arranging | undefined>(
@@ -389,6 +414,14 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 			body: () =>
 				monitor === null ? (
 					nothing
+				) : carried?.want.kind === "resume" && selection.run !== keyOf(monitor.run) ? (
+					// The card's run is on its way to the table, or someone chose another one since.
+					<>
+						<p className={styles.quiet} data-carried-other="">
+							{a("carriedOther", monitor.run.name)}
+						</p>
+						<CarriedNote carried={carried} />
+					</>
 				) : (
 					<ResumeLarge
 						key={keyOf(monitor.run)}
@@ -401,7 +434,7 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 		},
 		start: {
 			title: launchWords("title"),
-			body: () => <LaunchLarge onLights={() => go("lights")} onStarted={() => go("monitor")} />,
+			body: () => <LaunchLarge key={starts} onLights={() => go("lights")} onStarted={() => go("monitor")} />,
 		},
 		bgePreview: { title: previewWords("title", "bge"), body: preview("bge") },
 		hmsPreview: { title: previewWords("title", "hms"), body: preview("hms") },
@@ -449,6 +482,7 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 				{inside}
 			</AiProvider>
 		),
+		(inside) => <CarryProvider value={carrying}>{inside}</CarryProvider>,
 		(inside) => <AskAgain value={askAgain}>{inside}</AskAgain>,
 		(inside) => <RunIsOver value={isOver}>{inside}</RunIsOver>,
 	];

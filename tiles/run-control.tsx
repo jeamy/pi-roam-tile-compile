@@ -3,12 +3,13 @@
 import { Button } from "@earendil-works/elanor-react";
 import { ConfirmSheet, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { createContext, useContext, useState } from "react";
+import { useAiWords } from "../ai/state.tsx";
 import { type Entry, isEntry } from "../config/resume.ts";
 import { type Monitor, type RunRef, sameRun } from "../contract.ts";
 import type { PreviewKind } from "../preview/model.ts";
 import type { Ending } from "../protocol.ts";
 import { resumeMessages } from "../resume-messages.ts";
-import type { RunControl, StopLook } from "../run-control.ts";
+import type { RunControl, StopLook, Stopped } from "../run-control.ts";
 import type { Arranger } from "../table-view.tsx";
 import { clock } from "../words.ts";
 import styles from "./resume.module.css";
@@ -131,16 +132,26 @@ export function RunActions({ monitor, ending }: { readonly monitor: Monitor; rea
 	);
 }
 
-function StopButton({
+/** Asks what a stop would end, and stops it once that is confirmed. `card`: of the AI, which it was opened from. */
+export function StopButton({
 	arrange,
 	run,
 	name,
+	card,
+	onWent,
+	onBusy,
 }: {
 	readonly arrange: Arranger;
 	readonly run: RunRef;
 	readonly name: string;
+	readonly card?: string;
+	/** Told in the place of saying it here: how it went, and in words why not. */
+	readonly onWent?: (went: Stopped, words: string) => void;
+	/** From its confirmation to its answer. */
+	readonly onBusy?: (busy: boolean) => void;
 }) {
 	const p = useResumeWords();
+	const a = useAiWords();
 	const action = useAction(arrange);
 	const [look, setLook] = useState<StopLook>();
 	const [said, setSaid] = useState("");
@@ -181,9 +192,19 @@ function StopButton({
 					data={{ "data-stop-confirm": "" }}
 					onClose={() => setLook(undefined)}
 					onConfirm={async (ctx) => {
-						const { kind, words } = await arrange.stopRun({ run: at, job: look.job }, ctx);
-						// What was asked for shows by itself, for everyone at the table.
-						setSaid(kind === "requested" ? "" : p("stopNo", kind, words));
+						const of = card === undefined ? {} : { card };
+						onBusy?.(true);
+						try {
+							const went = await arrange.stopRun({ run: at, job: look.job, ...of }, ctx);
+							const { kind, words } = went;
+							const why = kind === "card" ? ` ${a("cardNow", went.card ?? "")}` : "";
+							// What was asked for shows by itself, for everyone at the table.
+							const told = kind === "requested" ? "" : `${p("stopNo", kind, words)}${why}`;
+							if (onWent === undefined) setSaid(told);
+							else onWent(went, told);
+						} finally {
+							onBusy?.(false);
+						}
 					}}
 					text={text.filter(Boolean).join(" ")}
 					title={p("stopTitle", name)}

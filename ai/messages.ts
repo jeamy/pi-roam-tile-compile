@@ -302,6 +302,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				expired: "expired",
 				gone: "no longer in the backend",
 				unread: "state not readable",
+				sent: "carried out here, still open in the backend",
 			}),
 			cardUntil: (time: string) => `open until ${time}`,
 			cardEffect: by({
@@ -329,9 +330,52 @@ export const aiMessages = tileCompilePlugin.messages(
 			applyAsk: (n: number) =>
 				`Save ${n === 1 ? "this value" : `these ${n} values`} as the backend's config? The next run started takes them, also from tile_compile's own page.`,
 			applyNow: "Save now",
-			openLook: "Open the overview",
+			cardNo: (why: string, what: string): string =>
+				({
+					export: "A card can't export a picture from here. The live editor's tile can.",
+					yaml: "The card brings a whole config of its own, which a start or a resume from here would leave out. Its values can be entered in the parameters.",
+					revision:
+						"The card is about an earlier version of the config, which a resume from here would leave out. The values can be entered in the parameters.",
+					more: `The card says something the plugin doesn't know: ${what}`,
+					unreadable: `A part of the card is missing, too long or not readable: ${what}`,
+					phase: `No run can be resumed from this phase: ${what || "–"}`,
+					folders: `The card names ${what} folders. A new run from here takes one.`,
+					pattern: `The card takes some of the files alone (${what}). A new run from here takes all of a folder.`,
+					noRun: `The backend doesn't list this run: ${what}`,
+					twoRuns: `More than one run has the id ${what}. The card doesn't say which one it means.`,
+					mode: `The card is about the colour mode ${what}, the saved config has another one. It is changed and saved in the parameters.`,
+					filters: `The lights have filters (${what}), and each would be a run of its own. The card is about one run over the folder.`,
+				})[why] ?? "Can't be carried out in the plugin yet.",
+			cardOpens: "Opens the table's own check. Nothing is sent before it is confirmed there.",
+			cardShows: (run: string) => `The table then shows ${run}, for everyone at it.`,
+			toResume: (phase: string) => `Check: ${phase} and what follows`,
+			toStart: "Check the new run",
+			lightsOf: (of: string): string => ({ folder: "Folder", name: "Run name" })[of] ?? "Lights",
+			atTable: "Table",
+			lightsFirst:
+				"The lights of the table are others. Taking the card's over changes them for everyone at the table.",
+			lightsTake: "Take into the lights",
+			carriedFrom: (title: string) => `Filled in from the AI's card "${title}".`,
+			carriedEnds: "The card is dismissed as soon as this was sent.",
+			differs: "This isn't what the card proposes. It can be sent; the card stays open then.",
+			differsBy: (of: string, card: string, sent: string): string => {
+				if (of === "config") return `Config: with open changes (${sent}); the card has none`;
+				if (of === "filter") return `Filter: ${sent}; the card takes the whole folder`;
+				const name = { phase: "Phase", folder: "Folder", name: "Run name", mode: "Colour mode" }[of] ?? of;
+				return `${name}: ${sent || "–"}; the card has ${card || "–"}`;
+			},
+			carriedDrop: "Go on without the card",
+			carriedOther: (run: string) => `The card is about another run than the one the table shows now: ${run}`,
+			resumeSent: (run: string, phase: string) => `run ${run} resumed from ${phase}`,
+			startSent: (run: string, folders: string, changes: string) =>
+				`run ${run} started over ${folders}, with ${changes === "" ? "the saved config" : `open changes to the saved config (${changes})`}`,
+			stopSent: (run: string) => `stop of run ${run} requested`,
+			stopWent: "Stop requested.",
+			sentOther: (title: string, what: string, by: string, unclear: boolean) =>
+				`Note on the card "${title}": the table sent something else than it proposes: ${what}${unclear ? " (no answer came, so whether it took effect is open)" : ""}. ${by}. The card is still open.`,
+			sentNote: (title: string, what: string, unclear: boolean) =>
+				`Note on the card "${title}": carried out by the table itself and dismissed for that reason: ${what}${unclear ? ". No answer came, so whether it took effect is open" : ""}`,
 			dismiss: "Dismiss",
-			notHere: "Can't be carried out in the plugin yet.",
 			cancel: "Cancel",
 			takenNote: (title: string, list: string) =>
 				`Note on the card "${title}": taken into the table's draft, not saved yet: ${list}`,
@@ -362,7 +406,11 @@ export const aiMessages = tileCompilePlugin.messages(
 					dismissed: "Not possible: the card is dismissed.",
 					expired: "Not possible: the card has expired.",
 					running: "Not possible: the card is being applied.",
-				})[state] ?? "Not possible: the backend no longer has the card.",
+					sent: "Not possible: the card was carried out from here already.",
+					other: "Not possible: the card asks for something else than this.",
+				})[state] ??
+				codes.en[state] ??
+				"Not possible: the backend no longer has the card.",
 
 			talksSearch: "Search titles and texts",
 			talksHint:
@@ -650,6 +698,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				expired: "abgelaufen",
 				gone: "nicht mehr im Backend",
 				unread: "Stand nicht lesbar",
+				sent: "hier ausgeführt, im Backend noch offen",
 			}),
 			cardUntil: (time: string) => `offen bis ${time}`,
 			cardEffect: by({
@@ -678,9 +727,52 @@ export const aiMessages = tileCompilePlugin.messages(
 			applyAsk: (n: number) =>
 				`${n === 1 ? "Diesen Wert" : `Diese ${n} Werte`} als Config des Backends speichern? Der nächste gestartete Lauf verwendet sie, auch aus der Oberfläche von tile_compile.`,
 			applyNow: "Jetzt speichern",
-			openLook: "Übersicht öffnen",
+			cardNo: (why: string, what: string): string =>
+				({
+					export: "Eine Karte kann von hier aus kein Bild exportieren. Das geht in der Kachel Live-Editor.",
+					yaml: "Die Karte bringt eine ganze Config mit, die ein Start oder eine Fortsetzung von hier weglassen würde. Ihre Werte lassen sich in den Parametern eintragen.",
+					revision:
+						"Die Karte bezieht sich auf einen früheren Stand der Config, den eine Fortsetzung von hier weglassen würde. Die Werte lassen sich in den Parametern eintragen.",
+					more: `Die Karte enthält eine Angabe, die das Plugin nicht kennt: ${what}`,
+					unreadable: `Ein Teil der Karte fehlt, ist zu lang oder nicht lesbar: ${what}`,
+					phase: `Ab dieser Phase lässt sich kein Lauf fortsetzen: ${what || "–"}`,
+					folders: `Die Karte nennt ${what} Ordner. Ein neuer Lauf von hier nimmt einen.`,
+					pattern: `Die Karte nimmt nur einen Teil der Dateien (${what}). Ein neuer Lauf von hier nimmt alle eines Ordners.`,
+					noRun: `Das Backend führt diesen Lauf nicht auf: ${what}`,
+					twoRuns: `Mehr als ein Lauf hat die Kennung ${what}. Welcher gemeint ist, sagt die Karte nicht.`,
+					mode: `Die Karte geht vom Farbmodus ${what} aus, die gespeicherte Config hat einen anderen. Geändert und gespeichert wird er in den Parametern.`,
+					filters: `Bei den Lights stehen Filter (${what}), jeder wäre ein eigener Lauf. Die Karte meint einen Lauf über den Ordner.`,
+				})[why] ?? "Im Plugin noch nicht ausführbar.",
+			cardOpens: "Öffnet die eigene Prüfung des Tisches. Gesendet wird erst, wenn es dort bestätigt ist.",
+			cardShows: (run: string) => `Der Tisch zeigt dann ${run}, für alle.`,
+			toResume: (phase: string) => `Fortsetzung ab ${phase} prüfen`,
+			toStart: "Neuen Lauf prüfen",
+			lightsOf: (of: string): string => ({ folder: "Ordner", name: "Name des Laufs" })[of] ?? "Lights",
+			atTable: "Tisch",
+			lightsFirst:
+				"Die Lights des Tisches sind andere. Werden die der Karte übernommen, ändert das sie für alle am Tisch.",
+			lightsTake: "In die Lights übernehmen",
+			carriedFrom: (title: string) => `Vorbelegt aus der Karte der KI „${title}“.`,
+			carriedEnds: "Sobald gesendet wurde, wird die Karte verworfen.",
+			differs: "Weicht vom Vorschlag der Karte ab. Senden ist möglich, die Karte bleibt dann offen.",
+			differsBy: (of: string, card: string, sent: string): string => {
+				if (of === "config") return `Config: mit offenen Änderungen (${sent}); die Karte hat keine`;
+				if (of === "filter") return `Filter: ${sent}; die Karte nimmt den ganzen Ordner`;
+				const name = { phase: "Phase", folder: "Ordner", name: "Name des Laufs", mode: "Farbmodus" }[of] ?? of;
+				return `${name}: ${sent || "–"}; die Karte hat ${card || "–"}`;
+			},
+			carriedDrop: "Ohne die Karte weiter",
+			carriedOther: (run: string) => `Die Karte meint einen anderen Lauf als den, den der Tisch jetzt zeigt: ${run}`,
+			resumeSent: (run: string, phase: string) => `Lauf ${run} ab ${phase} fortgesetzt`,
+			startSent: (run: string, folders: string, changes: string) =>
+				`Lauf ${run} über ${folders} gestartet, mit ${changes === "" ? "der gespeicherten Config" : `offenen Änderungen an der gespeicherten Config (${changes})`}`,
+			stopSent: (run: string) => `Stopp des Laufs ${run} angefordert`,
+			stopWent: "Stopp angefordert.",
+			sentOther: (title: string, what: string, by: string, unclear: boolean) =>
+				`Hinweis zur Karte „${title}“: Der Tisch hat etwas anderes gesendet, als sie vorschlägt: ${what}${unclear ? " (keine Antwort, die Wirkung ist offen)" : ""}. ${by}. Die Karte ist noch offen.`,
+			sentNote: (title: string, what: string, unclear: boolean) =>
+				`Hinweis zur Karte „${title}“: vom Tisch selbst ausgeführt und deshalb verworfen: ${what}${unclear ? ". Es kam keine Antwort, die Wirkung ist offen" : ""}`,
 			dismiss: "Verwerfen",
-			notHere: "Im Plugin noch nicht ausführbar.",
 			cancel: "Nicht jetzt",
 			takenNote: (title: string, list: string) =>
 				`Hinweis zur Karte „${title}“: in den Entwurf des Tisches übernommen, noch nicht gespeichert: ${list}`,
@@ -712,7 +804,11 @@ export const aiMessages = tileCompilePlugin.messages(
 					dismissed: "Nicht möglich: Die Karte ist verworfen.",
 					expired: "Nicht möglich: Die Karte ist abgelaufen.",
 					running: "Nicht möglich: Die Karte wird gerade angewendet.",
-				})[state] ?? "Nicht möglich: Das Backend hat die Karte nicht mehr.",
+					sent: "Nicht möglich: Die Karte wurde von hier schon ausgeführt.",
+					other: "Nicht möglich: Die Karte verlangt etwas anderes als das hier.",
+				})[state] ??
+				codes.de[state] ??
+				"Nicht möglich: Das Backend hat die Karte nicht mehr.",
 
 			talksSearch: "Titel und Texte durchsuchen",
 			talksHint:

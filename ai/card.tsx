@@ -4,7 +4,6 @@
 
 import { Button } from "@earendil-works/elanor-react";
 import { uuidv7 } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import { visible } from "../backend/plain.ts";
 import { readValue, typedOf } from "../config/values.ts";
@@ -13,26 +12,16 @@ import { isProgramKey } from "../programs.ts";
 import desk from "../tiles/desk.module.css";
 import { shownValue, useLabel } from "../tiles/param.tsx";
 import { clock, useWords } from "../words.ts";
-import { actOf } from "./acting.ts";
+import { ActingCard } from "./acting-card.tsx";
 import styles from "./ai.module.css";
-import type { Applied, Card, Taken } from "./model.ts";
-import { AiTalk } from "./own.ts";
+import { appliedWords, Outcome, type Said, useTalk } from "./card-parts.tsx";
+import type { Card, Taken } from "./model.ts";
 import { useOwner } from "./panels.tsx";
 import { VALUE as LONGEST } from "./reading.ts";
 import { useAi, useAiWords } from "./state.tsx";
 
-const NONE = [] as const;
 /** The tool whose values the table takes itself. */
 const CONFIG_TOOL = "tc_config_vorschlag";
-
-/** What a press on a card came to. */
-type Said = { readonly good: boolean; readonly words: string };
-
-function useTalk() {
-	const hold = useHeld(AiTalk, useAi().where, NONE);
-	const held = hold.kind === "ready" ? hold.held : undefined;
-	return { calls: held?.plain, action: useAction(held) };
-}
 
 export function CardView({ card }: { readonly card: Card }) {
 	const a = useAiWords();
@@ -234,84 +223,9 @@ function ConfigCard({ card }: { readonly card: Card }) {
 	);
 }
 
-/** A card that starts, resumes, stops or exports: by the plugin's own look alone, where there is one. */
-function ActingCard({ card }: { readonly card: Card }) {
-	const a = useAiWords();
-	const { acts } = useAi();
-	const { calls, action } = useTalk();
-	const [said, setSaid] = useState<Said>();
-	const act = actOf(acts, card.tool);
-	const blocked = act?.blocked?.(card);
-	const open = card.state === "waiting";
-	const dismiss = async () => {
-		const result = await action.run((ctx) => calls!.dismiss({ card: card.id }, ctx));
-		if (result.kind === "done") setSaid(appliedWords(a, result.value));
-	};
-	return (
-		<>
-			<dl className={desk.facts}>
-				{card.args.map(({ name, value }) => (
-					<div className={styles.arg} key={name}>
-						<dt>{name}</dt>
-						<dd>{value}</dd>
-					</div>
-				))}
-			</dl>
-			{card.diff !== "" && <pre>{card.diff}</pre>}
-			{open && (
-				<>
-					{act === undefined && <p data-card-not-here="">{a("notHere")}</p>}
-					{blocked !== undefined && <p className={desk.warning}>{blocked}</p>}
-					<div className={desk.actions}>
-						{act !== undefined && (
-							<Button
-								data-card-open=""
-								disabled={blocked !== undefined}
-								hierarchy="primary"
-								onClick={() => act.open(card, () => void dismiss())}
-							>
-								{a("openLook")}
-							</Button>
-						)}
-						{calls !== undefined && (
-							<Button
-								data-card-dismiss=""
-								hierarchy="secondary"
-								onClick={() => void dismiss()}
-								pending={action.pending}
-							>
-								{a("dismiss")}
-							</Button>
-						)}
-					</div>
-				</>
-			)}
-			<Outcome error={action.error} said={said} />
-		</>
-	);
-}
-
-function Outcome({ said, error }: { readonly said: Said | undefined; readonly error: string | undefined }) {
-	return (
-		<>
-			{said !== undefined && (
-				<output className={said.good ? desk.good : desk.warning} data-card-said="">
-					{said.words}
-				</output>
-			)}
-			<ErrorLine text={error} />
-		</>
-	);
-}
-
 type AiT = ReturnType<typeof useAiWords>;
 function takenWords(a: AiT, { kind, code, words }: Taken): Said {
 	const good = kind === "taken" || kind === "open";
 	if (kind === "notWaiting") return { good, words: a("cardNow", code) };
 	return { good, words: `${a("takenAs", kind)} ${a("failed", code, words)}`.trim() };
-}
-function appliedWords(a: AiT, { kind, code, words }: Applied): Said {
-	const good = kind === "applied" || kind === "dismissed";
-	if (kind === "notWaiting") return { good, words: a("cardNow", code) };
-	return { good, words: `${a("appliedAs", kind)} ${a("failed", code, words)}`.trim() };
 }

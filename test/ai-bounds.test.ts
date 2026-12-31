@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { askOnce, type Heard, type Sending } from "../ai/ask.ts";
 import { piecesOf } from "../ai/pieces.ts";
 import { cardOf, VALUE } from "../ai/reading.ts";
-import { visible } from "../backend/plain.ts";
+import { plain, visible } from "../backend/plain.ts";
 import { configCard } from "./fake-ai.ts";
 import { FakeBackend } from "./fake-backend.ts";
 
@@ -58,6 +58,17 @@ describe("a card's values", () => {
 		assert.equal(visible("/a\u202egnp.exe\u200b\u00ad\ufeff"), "/a\\u202egnp.exe\\u200b\\u00ad\\ufeff");
 		assert.equal(visible("a\u{e0041}b"), "a\\u{e0041}b");
 		assert.equal(visible("größe 1\t2\n3 ü 星"), "größe 1\t2\n3 ü 星");
+		// What looks empty or like a space, whatever Unicode calls it.
+		const empty = [
+			0xa0, 0x1680, 0x2003, 0x202f, 0x3000, 0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0x34f, 0x17b4, 0xfe0f,
+		];
+		for (const code of empty) {
+			const hex = code.toString(16).padStart(4, "0");
+			assert.equal(visible(`a${String.fromCodePoint(code)}b`), `a\\u${hex}b`, hex);
+		}
+		assert.equal(visible("a\u{1d173}b"), "a\\u{1d173}b");
+		// Text of others that is only shown keeps its wide spaces, and loses what nobody sees.
+		assert.equal(plain("10\u00a0000\u3164 a\u202eb"), "10\u00a0000 ab");
 		const card = of({ pfad: "a\u202eb", wert: "x\u2066y" });
 		assert.deepEqual([card.changes[0]?.path, JSON.parse(card.changes[0]!.json)], ["a\u202eb", "x\u2066y"]);
 		assert.equal(cardOf({ ...configCard(1, []), titel: "Save\u202e" })?.title, "Save\\u202e");
