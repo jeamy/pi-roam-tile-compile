@@ -133,10 +133,21 @@ export function Stage(props: {
 	useEffect(() => {
 		// React listens to the wheel passively: only a listener of our own may keep the page from scrolling along.
 		const element = stage.current!;
+		let scrolled = Number.NEGATIVE_INFINITY;
 		const onWheel = (event: WheelEvent) => {
+			const zooms = event.ctrlKey || event.metaKey;
+			if (!zooms && scrollsIn(event, element)) {
+				scrolled = event.timeStamp;
+				return;
+			}
 			event.preventDefault();
+			// What was meant for a list doesn't run on into the canvas as the list ends.
+			if (!zooms && event.timeStamp - scrolled < RUN_ON_MS) {
+				scrolled = event.timeStamp;
+				return;
+			}
 			const { camera, onCamera } = look.current;
-			if (event.ctrlKey || event.metaKey) {
+			if (zooms) {
 				const { left, top } = element.getBoundingClientRect();
 				const zoom = camera.zoom * Math.exp(-event.deltaY * 0.002);
 				onCamera(zoomed(camera, zoom, event.clientX - left, event.clientY - top));
@@ -169,13 +180,19 @@ export function Stage(props: {
 		const tile = target.closest<HTMLElement>("[data-tile]")?.dataset.tile as TileName | undefined;
 		// A tile's body is for its content: its text can be selected.
 		if (tile !== undefined && (head === null || arranging === undefined)) return;
-		event.currentTarget.setPointerCapture(event.pointerId);
 		const at = tile === undefined ? camera : boxes[tile];
 		setDrag({ from: { x: event.clientX, y: event.clientY }, at: { x: at.x, y: at.y }, tile });
 	};
-	const onPointerMove = (event: PointerEvent) => {
+	const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
 		if (drag === undefined) return;
+		// Let go where the canvas wasn't told.
+		if (event.buttons === 0) return onPointerEnd();
 		const by = { x: event.clientX - drag.from.x, y: event.clientY - drag.from.y };
+		if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+			// Taken only once it is moved: a press that stays is one of what is pressed, and two of them open a tile.
+			if (Math.hypot(by.x, by.y) < DRAGS_FROM) return;
+			event.currentTarget.setPointerCapture(event.pointerId);
+		}
 		if (drag.tile === undefined) onCamera({ ...camera, x: drag.at.x + by.x, y: drag.at.y + by.y });
 		else if (by.x !== 0 || by.y !== 0) {
 			dropped.current = { x: snap(drag.at.x + by.x / camera.zoom), y: snap(drag.at.y + by.y / camera.zoom) };
@@ -207,6 +224,7 @@ export function Stage(props: {
 				data-panning={drag !== undefined && drag.tile === undefined ? "" : undefined}
 				data-stage=""
 				onKeyDown={onKeyDown}
+				onLostPointerCapture={onPointerEnd}
 				onPointerCancel={onPointerEnd}
 				onPointerDown={onPointerDown}
 				// Who works in the view keeps it: it fits itself to the tiles only until then.
@@ -302,6 +320,26 @@ export function Stage(props: {
  */
 const isOn = ({ currentTarget, target }: SyntheticEvent) => currentTarget.contains(target as Node);
 
+/** So far, in pixels, a press may slip without being a drag. */
+const DRAGS_FROM = 4;
+/** A turn of the wheel goes on for as long as no pause in it is longer. */
+const RUN_ON_MS = 200;
+/** Whether something in the canvas under the pointer, such as a long list in a tile, scrolls by this turn of the wheel. */
+function scrollsIn({ target, deltaX, deltaY }: WheelEvent, stage: Element): boolean {
+	const isDown = Math.abs(deltaY) >= Math.abs(deltaX);
+	const by = isDown ? deltaY : deltaX;
+	for (let at = target as Element | null; at !== null && at !== stage; at = at.parentElement) {
+		const { overflowX, overflowY } = getComputedStyle(at);
+		if (!/auto|scroll/.test(isDown ? overflowY : overflowX)) continue;
+		const [place, room] = isDown
+			? [at.scrollTop, at.scrollHeight - at.clientHeight]
+			: [at.scrollLeft, at.scrollWidth - at.clientWidth];
+		// Less than a pixel is what rounding leaves at the end.
+		if (by > 0 ? place < room - 1 : by < 0 && place > 1) return true;
+	}
+	return false;
+}
+
 type Port = { readonly side: "in" | "out"; readonly carries: Link["carries"] };
 
 /** Where wires end at a tile, in the colour of the first one there. */
@@ -339,6 +377,10 @@ function TileFrame(props: {
 		keyed.current = { x: snap(from.x + arrow.x * step), y: snap(from.y + arrow.y * step) };
 		onPut(keyed.current);
 	};
+	const onDoubleClick = ({ target }: SyntheticEvent) => {
+		// Two quick presses on a button of the head are two of that button's.
+		if ((target as Element).closest("[data-still]") === null) onOpen(name);
+	};
 	const save = () => {
 		if (keyed.current !== undefined) onSettle(keyed.current);
 		keyed.current = undefined;
@@ -352,7 +394,7 @@ function TileFrame(props: {
 			style={{ left: spot.x, top: spot.y, width: TILE_WIDTH[name] }}
 		>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: a double press is a shortcut of the button beside it */}
-			<header className={styles.head} data-head="" onDoubleClick={() => onOpen(name)}>
+			<header className={styles.head} data-head="" onDoubleClick={onDoubleClick}>
 				<h2>
 					<button
 						aria-label={arranging === undefined ? t("open", title) : t("move", title)}

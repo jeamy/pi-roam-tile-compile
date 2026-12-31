@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.5] - 2026-12-31
+
+- Fixed: a double press on a tile's head opens the tile again. The canvas took the presses for a pan.
+- Fixed: two quick presses on a button in a tile's head, such as the one that folds it, no longer open the tile.
+- Fixed: the wheel over a long list in a tile, such as the backend's folders or what a scan found, scrolls the list. It moved
+  the canvas, so the end of the list couldn't be reached by it. With Ctrl or Cmd it zooms there too.
+
 ## [0.6.4] - 2026-12-31
 
 - Fixed: the buttons of a sheet opened from a tile on the canvas, such as the one that stops a run, did nothing when they were

@@ -338,7 +338,8 @@ Requests in words to an AI aren't part of it: no command here uses a model or co
 ## The canvas
 
 - A table opens large enough to read, on the parameters and the run monitor; **Show all** fits everything in.
-- Drag the background to move the view; the mouse wheel moves it too, with Ctrl or Cmd it zooms.
+- Drag the background to move the view; the mouse wheel moves it too, with Ctrl or Cmd it zooms. Over a long list in a
+  tile the wheel scrolls the list.
 - Drag a tile by its head; fold it with the arrow; open it large with the corner button or a double press on its head.
 - The wires show what flows between tiles. A press on one tells what went over it last. A dashed one has nothing new. A
   wire never starts or saves anything.

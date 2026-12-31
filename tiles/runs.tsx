@@ -114,7 +114,7 @@ export function Runs(props: {
 			{choice.watched === null && <p className={styles.quiet}>{t("followsNewest")}</p>}
 			<div className={styles.actions}>
 				{choice.compared.length === 2 && (
-					<Button hierarchy="secondary" onClick={onCompare}>
+					<Button data-compare-runs="" hierarchy="secondary" onClick={onCompare}>
 						{t("compareChosen")}
 					</Button>
 				)}

@@ -106,6 +106,7 @@ export function EditorTile(props: EditorProps & { readonly onOpen: () => void })
 				{orders !== undefined && phase === "open" && (
 					<>
 						<Button
+							data-tile-undo=""
 							disabled={busy || steps.length === 0}
 							hierarchy="secondary"
 							onClick={() => void orders.give({ kind: "undo", seen })}
@@ -113,6 +114,7 @@ export function EditorTile(props: EditorProps & { readonly onOpen: () => void })
 							{e("undo")}
 						</Button>
 						<Button
+							data-tile-redo=""
 							disabled={busy || redo.length === 0}
 							hierarchy="secondary"
 							onClick={() => void orders.give({ kind: "redo", seen })}
