@@ -217,6 +217,8 @@ describe("the table", { skip: BROWSER_SKIP }, () => {
 		await still("[data-view=editor]");
 		await browser.evaluate(`${find("[data-view=editor]")}.click()`);
 		await shows("[data-large=editor]");
+		// The line glides there.
+		await still("[data-view=editor]");
 		const seen = await browser.evaluate<{ wide: boolean; seen: boolean; high: number }>(
 			`(() => { const nav = ${find("nav[class*=bar]")}; const views = nav.firstElementChild.getBoundingClientRect(); const open = ${find("[data-view=editor]")}.getBoundingClientRect(); return { wide: document.documentElement.scrollWidth > innerWidth, seen: open.left >= views.left - 1 && open.right <= views.right + 1, high: nav.getBoundingClientRect().height }; })()`,
 		);
