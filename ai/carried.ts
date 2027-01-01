@@ -151,7 +151,7 @@ async function dismissed(address: string, id: string): Promise<string> {
 		await dismissCard(address, id, AbortSignal.timeout(10_000));
 		return "dismissed";
 	} catch {
-		// It may have run out meanwhile, or have been used in tile_compile's own page.
+		// It may have run out meanwhile, or have been used in the old interface (v3).
 		const now = await readCard(address, id, AbortSignal.timeout(10_000)).catch(() => "unread" as const);
 		if (now === "unread") return "open";
 		return now === undefined ? "gone" : now.state === "waiting" ? "open" : now.state;

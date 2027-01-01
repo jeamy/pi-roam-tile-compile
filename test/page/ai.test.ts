@@ -497,7 +497,7 @@ describe("the AI on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("changes the model for the whole backend, and a key goes in and isn't shown again", async () => {
 		const browser = await open();
 		await click("[data-view=ai]");
-		await says("[data-ai-choice]", "a change here also counts for tile_compile's own page");
+		await says("[data-ai-choice]", "a change here counts for everyone who uses it");
 		await says("[data-ai-model]", "model-b (4 USD in, 20 USD out for 1M tokens)");
 		await enabled("[data-ai-model]");
 		await browser.evaluate(

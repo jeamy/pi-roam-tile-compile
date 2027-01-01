@@ -579,8 +579,7 @@ export const messages = tileCompilePlugin.messages({
 		scanAgain: "Scan again",
 		scanBesideRun: "Scan all the same",
 		cancel: "Cancel",
-		scanReads:
-			"A scan reads the header of every file and changes none of them. tile_compile's own page then shows it as the last scan.",
+		scanReads: "A scan reads the header of every file and changes none of them.",
 		scanLeavesOut:
 			"Not offered for a single folder: pattern, maximum frames, sorting. The backend uses them neither for a scan nor for a run.",
 		scanRunning: "The backend is reading the files.",
@@ -612,7 +611,7 @@ export const messages = tileCompilePlugin.messages({
 		folderReading: "Reading the folder.",
 		folderFailed: "The folder could not be read.",
 		folderDenied:
-			"The backend may not read this folder. An owner of this Pi can allow it below, or anyone in a folder dialog of tile_compile's own page.",
+			"The backend may not read this folder. An owner of this Pi can allow it below, or anyone in a folder dialog of the old interface (v3).",
 		folderOnly: "Only folders the backend is allowed to read are shown.",
 		folderEmpty: "No entries.",
 
@@ -703,7 +702,7 @@ export const messages = tileCompilePlugin.messages({
 		reviewReady: "Check: no errors.",
 		reviewInvalid: "Check: errors found. Saving is blocked.",
 		reviewUnwritable:
-			"The config's text can't take these changes without touching other lines. Change it in tile_compile's own page.",
+			"The config's text can't take these changes without touching other lines. Change it in the old interface (v3).",
 		blocked: (path: string, why: string) => {
 			const reason =
 				why === "alias"
@@ -721,7 +720,7 @@ export const messages = tileCompilePlugin.messages({
 		pathIssues: "Paths",
 		saveNow: "Save",
 		saveMeans:
-			"Saved, it is the backend's config: for the next run, also one started from tile_compile's own page. A run in progress keeps its own copy and doesn't change.",
+			"Saved, it is the backend's config: for the next run. A run in progress keeps its own copy and doesn't change.",
 		saveWho:
 			"Checking and saving is for an Admin of this Pi: the config belongs to the whole machine. The draft stays here for them.",
 		machineWho: "Choosing folders and scanning is for an Admin of this Pi. You can type a path.",
@@ -1103,8 +1102,7 @@ export const messages = tileCompilePlugin.messages({
 		scanAgain: "Neu scannen",
 		scanBesideRun: "Trotzdem scannen",
 		cancel: "Abbrechen",
-		scanReads:
-			"Ein Scan liest die Kopfdaten jeder Datei und ändert keine. Die bestehende Oberfläche zeigt ihn danach als letzten Scan.",
+		scanReads: "Ein Scan liest die Kopfdaten jeder Datei und ändert keine.",
 		scanLeavesOut:
 			"Für einen einzelnen Ordner nicht angeboten: Muster, maximale Frames, Sortierung. Das Backend wertet sie weder beim Scan noch beim Lauf aus.",
 		scanRunning: "Das Backend liest die Dateien.",
@@ -1136,7 +1134,7 @@ export const messages = tileCompilePlugin.messages({
 		folderReading: "Der Ordner wird gelesen.",
 		folderFailed: "Der Ordner ließ sich nicht lesen.",
 		folderDenied:
-			"Das Backend darf diesen Ordner nicht lesen. Freigeben kann ihn ein Besitzer dieses Pi unten, oder jeder in einem Ordnerdialog der bestehenden Oberfläche.",
+			"Das Backend darf diesen Ordner nicht lesen. Freigeben kann ihn ein Besitzer dieses Pi unten, oder jeder in einem Ordnerdialog der alten Oberfläche (v3).",
 		folderOnly: "Gezeigt werden nur Ordner, die das Backend lesen darf.",
 		folderEmpty: "Keine Einträge.",
 
@@ -1230,7 +1228,7 @@ export const messages = tileCompilePlugin.messages({
 		reviewReady: "Prüfung: keine Fehler.",
 		reviewInvalid: "Prüfung: Fehler gefunden. Speichern ist gesperrt.",
 		reviewUnwritable:
-			"Der Text der Config nimmt diese Änderungen nicht auf, ohne andere Zeilen anzufassen. Ändere sie in der bestehenden Oberfläche.",
+			"Der Text der Config nimmt diese Änderungen nicht auf, ohne andere Zeilen anzufassen. Ändere sie in der alten Oberfläche (v3).",
 		blocked: (path: string, why: string) => {
 			const reason =
 				why === "alias"
@@ -1248,7 +1246,7 @@ export const messages = tileCompilePlugin.messages({
 		pathIssues: "Pfade",
 		saveNow: "Speichern",
 		saveMeans:
-			"Gespeichert ist es die Config des Backends: für den nächsten Lauf, auch wenn er in der bestehenden Oberfläche startet. Ein laufender Lauf hat seine eigene Kopie und ändert sich nicht.",
+			"Gespeichert ist es die Config des Backends: für den nächsten Lauf. Ein laufender Lauf hat seine eigene Kopie und ändert sich nicht.",
 		saveWho:
 			"Prüfen und speichern darf ein Admin dieses Pi: Die Config gehört dem ganzen Rechner. Der Entwurf bleibt hier für ihn stehen.",
 		machineWho: "Ordner auswählen und scannen darf ein Admin dieses Pi. Einen Pfad kannst du eintippen.",

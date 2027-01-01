@@ -22,8 +22,7 @@ const codes: Readonly<Record<"en" | "de", Texts>> = {
 		KEIN_ANGEBOT: "The chosen provider isn't in the settings any more.",
 		BUDGET_ERREICHT: "What is left for this month doesn't cover the next request.",
 		PREIS_FEHLT: "Enter the model's prices first: without them the backend can't check the budget.",
-		GESPRAECH_BESCHAEFTIGT:
-			"The conversation is being answered, perhaps in tile_compile's own page, or four others are.",
+		GESPRAECH_BESCHAEFTIGT: "The conversation is being answered, perhaps in another window, or four others are.",
 		GESPRAECH_UNBEKANNT: "Conversation not found in the backend; it may have been deleted.",
 		BEZUG_UNBEKANNT: "The backend doesn't find what the question is about.",
 		BEZUG_VERALTET: "The reference is out of date: its file was written to since.",
@@ -73,7 +72,7 @@ const codes: Readonly<Record<"en" | "de", Texts>> = {
 		BUDGET_ERREICHT: "Der Rest für diesen Monat deckt die nächste Anfrage nicht.",
 		PREIS_FEHLT: "Erst die Preise des Modells eintragen: Ohne sie kann das Backend das Budget nicht prüfen.",
 		GESPRAECH_BESCHAEFTIGT:
-			"Das Gespräch wird gerade beantwortet, vielleicht in der Oberfläche von tile_compile, oder es laufen vier andere.",
+			"Das Gespräch wird gerade beantwortet, vielleicht in einem anderen Fenster, oder es laufen vier andere.",
 		GESPRAECH_UNBEKANNT: "Gespräch im Backend nicht gefunden, vielleicht wurde es gelöscht.",
 		BEZUG_UNBEKANNT: "Das Backend findet nicht, worauf sich die Frage bezieht.",
 		BEZUG_VERALTET: "Der Bezug ist überholt: Seine Datei wurde inzwischen neu geschrieben.",
@@ -187,8 +186,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				open: "Pi's list has another price for this model. An owner takes it over in the settings.",
 				dearer: "Large requests cost more than shown here: Pi's list has a price tier the backend doesn't have.",
 			}),
-			choiceGlobal:
-				"The backend has one choice for all: a change here also counts for tile_compile's own page and every other table.",
+			choiceGlobal: "The backend has one choice for all: a change here counts for everyone who uses it.",
 			choiceOwner: "Only an owner of this Pi changes the choice. It counts for the whole backend.",
 			keyState: (state: string, variable = "") =>
 				state === "missing"
@@ -206,7 +204,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				"If you ask for it, the AI applies steps to the picture itself. Each is marked as the AI's and can be taken back alone. It exports and deletes nothing, and leaves the steps of people.",
 			editReads: "The AI only looks at the picture. To apply steps it needs the mode that may also propose changes.",
 			sharedHint:
-				"Everyone who may use the AI at this table sees the same conversation. Conversations are stored in the backend and also show in tile_compile's own page.",
+				"Everyone who may use the AI at this table sees the same conversation. Conversations are stored in the backend.",
 
 			newTalk: "New conversation",
 			startNew: "New conversation",
@@ -372,7 +370,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			applyNotAll:
 				"Saving directly takes only values the schema allows, and no program the backend runs. Values can be taken into the draft.",
 			applyAsk: (n: number) =>
-				`Save ${n === 1 ? "this value" : `these ${n} values`} as the backend's config? The next run started takes them, also from tile_compile's own page.`,
+				`Save ${n === 1 ? "this value" : `these ${n} values`} as the backend's config? The next run started takes them.`,
 			applyNow: "Save now",
 			cardNo: (why: string, what: string): string =>
 				({
@@ -458,8 +456,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				"Not possible: the backend no longer has the card.",
 
 			talksSearch: "Search titles and texts",
-			talksHint:
-				"The backend's conversations, also those of tile_compile's own page. One opened shows for everyone at the table.",
+			talksHint: "The backend's conversations. One opened shows for everyone at the table.",
 			talksNone: "The list is empty.",
 			more: "More",
 			remove: "Delete",
@@ -494,7 +491,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				`left out: ${{ test_run: "test run", invalid_data: "data not usable", unreliable_measurements: "measurements in doubt", user_choice: "own choice" }[why] ?? why}`,
 
 			settingsHint: (backend: string) =>
-				`Settings of the whole backend at ${backend}: they also count for tile_compile's own page.`,
+				`Settings of the whole backend at ${backend}: they count for everyone who uses it.`,
 			changed: by({
 				saved: "Saved.",
 				moved: "Not saved: the settings or the backend have changed since. Shown is the current state.",
@@ -639,8 +636,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				dearer:
 					"Große Anfragen kosten mehr als hier angezeigt: Pis Liste hat eine Preisstufe, die im Backend fehlt.",
 			}),
-			choiceGlobal:
-				"Das Backend kennt nur eine Wahl für alle: Eine Änderung gilt auch für die Oberfläche von tile_compile und jeden anderen Tisch.",
+			choiceGlobal: "Das Backend kennt nur eine Wahl für alle: Eine Änderung gilt für jeden, der es benutzt.",
 			choiceOwner: "Die Wahl ändert nur ein Besitzer dieses Pi. Sie gilt für das ganze Backend.",
 			keyState: (state: string, variable = "") =>
 				state === "missing"
@@ -659,7 +655,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			editReads:
 				"Die KI sieht das Bild nur an. Um Schritte anzuwenden, braucht sie den Modus, in dem sie auch Änderungen vorschlagen darf.",
 			sharedHint:
-				"Alle, die die KI an diesem Tisch nutzen dürfen, sehen dasselbe Gespräch. Gespräche liegen im Backend und stehen auch in der Oberfläche von tile_compile.",
+				"Alle, die die KI an diesem Tisch nutzen dürfen, sehen dasselbe Gespräch. Gespräche liegen im Backend.",
 
 			newTalk: "Neues Gespräch",
 			startNew: "Neues Gespräch",
@@ -829,7 +825,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			applyNotAll:
 				"Direkt speichern geht nur mit Werten, die das Schema erlaubt, und ohne Programme, die das Backend ausführt. Werte lassen sich in den Entwurf übernehmen.",
 			applyAsk: (n: number) =>
-				`${n === 1 ? "Diesen Wert" : `Diese ${n} Werte`} als Config des Backends speichern? Der nächste gestartete Lauf verwendet sie, auch aus der Oberfläche von tile_compile.`,
+				`${n === 1 ? "Diesen Wert" : `Diese ${n} Werte`} als Config des Backends speichern? Der nächste gestartete Lauf verwendet sie.`,
 			applyNow: "Jetzt speichern",
 			cardNo: (why: string, what: string): string =>
 				({
@@ -917,8 +913,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				"Nicht möglich: Das Backend hat die Karte nicht mehr.",
 
 			talksSearch: "Titel und Texte durchsuchen",
-			talksHint:
-				"Gespräche des Backends, auch die aus der Oberfläche von tile_compile. Ein geöffnetes zeigt der Tisch allen.",
+			talksHint: "Gespräche des Backends. Ein geöffnetes zeigt der Tisch allen.",
 			talksNone: "Die Liste ist leer.",
 			more: "Weitere",
 			remove: "Löschen",
@@ -953,7 +948,7 @@ export const aiMessages = tileCompilePlugin.messages(
 				`ausgeschlossen: ${{ test_run: "Testlauf", invalid_data: "Daten nicht verwendbar", unreliable_measurements: "Messwerte zweifelhaft", user_choice: "auf eigenen Wunsch" }[why] ?? why}`,
 
 			settingsHint: (backend: string) =>
-				`Einstellungen des ganzen Backends unter ${backend}: Sie gelten auch für die Oberfläche von tile_compile.`,
+				`Einstellungen des ganzen Backends unter ${backend}: Sie gelten für jeden, der es benutzt.`,
 			changed: by({
 				saved: "Gespeichert.",
 				moved: "Nicht gespeichert: Einstellungen oder Backend haben sich geändert. Gezeigt wird der aktuelle Stand.",

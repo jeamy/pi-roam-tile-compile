@@ -736,6 +736,8 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 	/** Types `text` into a field in the place of what is there, and takes it with Enter. */
 	const fill = async (selector: string, text: string) => {
 		await shows(selector);
+		// The canvas shows its tiles once they are in order: before that none takes the focus.
+		await page!.browser.wait(`${find("[data-stage]")} === null || ${find("[data-measured]")} !== null`);
 		await page!.browser.evaluate(`(() => { const e = ${find(selector)}; e.focus(); e.select(); })()`);
 		await page!.browser.call("Input.insertText", { text });
 		await press("Enter");
@@ -822,7 +824,7 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await browser.click("[data-to-save]");
 		await browser.click("[data-review]");
 		await says("[data-looked=ready] [data-change='registration.star_topk']", "80 → 120");
-		await says("[data-save-panel]", "for the next run, also one started from tile_compile's own page");
+		await says("[data-save-panel]", "for the next run. A run in progress keeps its own copy");
 		assert.equal(backend.config, CONFIG);
 		await shot("desk-review");
 		await browser.click("[data-save]");

@@ -11,7 +11,7 @@ card that starts, resumes or stops a run opens the table's own look for it, wher
 picture opens the live editor's own export, which asks before it writes.
 
 It needs a running **tile_compile backend** (`tile_compile_web_backend`), which you start yourself as you always do. The
-plugin never starts or stops one, and works beside tile_compile's own web page on the same backend.
+plugin never starts or stops one, and works beside tile_compile's old interface (v3) on the same backend.
 
 **It starts, resumes, stops and deletes runs, each only when a person confirms it.** Also on a press alone: a scan of the
 lights, the save of the config draft, an HTML report, a folder allowed to the backend, a preview, which writes nothing, the
@@ -325,10 +325,10 @@ time a session ends, the backend may keep the steps to learn from.
 
 - **No step is lost.** The steps belong to the table: they stay when the backend is started anew, forgets the picture or the
   run is computed again, and they can be applied once more.
-- **Nobody is written over unseen.** The backend has one list of steps per run, also for tile_compile's own page, and takes the
+- **Nobody is written over unseen.** The backend has one list of steps per run, also for tile_compile's old interface (v3), and takes the
   last writer's. Right before each step the table reads that list. When someone else changed it, nothing is sent, both lists
   show, and people choose; a list that changed since it was shown is shown again. Steps of others that are replaced stay aside
-  at the table and can be applied again. In the moment between the read and the step tile_compile's own page can still come
+  at the table and can be applied again. In the moment between the read and the step tile_compile's old interface (v3) can still come
   first.
 - **Which file is edited** shows below the picture where the backend names it (since tile_compile 790d0b05). It takes the
   result the run names, and refuses when that isn't certain or isn't there. An older backend chooses by the files' names:
@@ -400,13 +400,13 @@ The suggestion **default** writes the default value into the file explicitly, al
 To leave the file as it is, take the change back instead.
 
 **Check and save** has the backend check the draft and shows each change with the value before and after. Saved, it is the
-backend's config: **for the next run, also one started from tile_compile's own page**. A run in progress has its own copy
+backend's config: **for the next run, also one started from tile_compile's old interface (v3)**. A run in progress has its own copy
 and doesn't change. Only the changed values are written; comments, order and all other lines stay.
 
-If someone else saved meanwhile, here or in tile_compile's own page, nothing is written over. The table shows their changes
+If someone else saved meanwhile, here or in tile_compile's old interface (v3), nothing is written over. The table shows their changes
 beside yours, and you say per value which one counts. It looks every 20 seconds, so this mostly shows before you save.
 
-tile_compile's own page saves without looking: it may write over what was saved here. The backend's list of versions has no
+tile_compile's old interface (v3) saves without looking: it may write over what was saved here. The backend's list of versions has no
 texts, so older versions aren't offered.
 
 The help texts are read from the backend when they are needed. Without them the descriptions of its schema are shown.
@@ -492,7 +492,7 @@ turned to another one, sending is shut until that is confirmed.
   when the budget is nearly used up; when it doesn't cover a request, nothing is sent. Without a key or a model
   tile_compile answers itself, which costs nothing.
 - **Model**: provider, model and effort, each model with its price. The backend knows one choice for all: a change also
-  counts for tile_compile's own page and every other table, and only an owner makes it. If it changes between the look at
+  counts for tile_compile's old interface (v3) and every other table, and only an owner makes it. If it changes between the look at
   a question and Send, the question isn't sent.
 - **Ask the AI** stands beside a parameter, a check, a frame, a phase, an error or warning, a comparison and the result
   picture. It takes that into the question and sends nothing. What goes along shows before.
@@ -528,7 +528,7 @@ turned to another one, sending is shut until that is confirmed.
   - Once something was sent, also without an answer, the server dismisses the card, and a note of what was sent goes into the
     field of the question: the backend tells the AI only that the card was dismissed. If the backend refused, the card stays
     open. If it can't be dismissed, it counts as used all the same, at every table of this Pi and past a restart, and is
-    dismissed as soon as that works. tile_compile's own page can still apply it until then.
+    dismissed as soon as that works. tile_compile's old interface (v3) can still apply it until then.
   - If the look is changed so that something else would be sent than the card proposes (phase, folder, run name, colour mode,
     filters, open changes), it says so with both values before it is sent. The card then stays open, and the note says what
     differs.
@@ -537,7 +537,7 @@ turned to another one, sending is shut until that is confirmed.
     runs have, a phase no run is resumed from, several folders or a file pattern, another colour mode than the saved
     config's, filters in the lights, and anything the plugin doesn't know.
   - After a reload in the same browser tab the look still knows its card, but not what was changed in it.
-- **Conversations** are the backend's and show in tile_compile's own page too. Everyone who may use the AI at a table sees
+- **Conversations** are the backend's and show in tile_compile's old interface (v3) too. Everyone who may use the AI at a table sees
   the same one. Deleting asks first.
 - **Learning history**: the runs the backend keeps to learn from, with their snapshots. A run can be left out of it.
 - **Prices from Pi**: where Pi lists a model of a provider, its price is filled in and marked: input, output, cache, and the
@@ -603,9 +603,9 @@ The plugin reads the status of a run over the run's WebSocket and not from `GET 
 the backend writes a file into the run's folder when it answers that call.
 
 The backend remembers which folder belongs to a run's id for as long as it runs. With two folders of the same id it may
-refuse the second one with 409, also in tile_compile's own web page.
+refuse the second one with 409, also in tile_compile's old interface (v3).
 
-A scan shows as the last scan in tile_compile's own page too. That page also offers a pattern, a maximum of frames and a
+A scan shows as the last scan in tile_compile's old interface (v3) too. That one also offers a pattern, a maximum of frames and a
 sorting for a single folder: the backend uses them neither for a scan nor for a run, so they are missing here.
 
 ## For agents

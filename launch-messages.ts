@@ -337,7 +337,7 @@ export const launchMessages = tileCompilePlugin.messages(
 					case "incomplete":
 						return "Not deleted: the archive would be incomplete.";
 					case "identity":
-						return "Not deleted: the backend can't assign the folder to one run. It has to be linked again in tile_compile's own page.";
+						return "Not deleted: the backend can't assign the folder to one run. It has to be linked again in the old interface (v3).";
 					case "snapshot":
 						return `Not deleted: the archive could not be written. ${words}`;
 					case "otherFolder":
@@ -744,7 +744,7 @@ export const launchMessages = tileCompilePlugin.messages(
 					case "incomplete":
 						return "Nicht gelöscht: Das Archiv wäre unvollständig.";
 					case "identity":
-						return "Nicht gelöscht: Das Backend kann den Ordner keinem einzelnen Lauf zuordnen. Er ist in der bestehenden Oberfläche neu zu verknüpfen.";
+						return "Nicht gelöscht: Das Backend kann den Ordner keinem einzelnen Lauf zuordnen. Verknüpfe ihn in der alten Oberfläche (v3) neu.";
 					case "snapshot":
 						return `Nicht gelöscht: Das Archiv ließ sich nicht schreiben. ${words}`;
 					case "otherFolder":

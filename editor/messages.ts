@@ -393,7 +393,7 @@ export const editorMessages = tileCompilePlugin.messages(
 			reuse: "Apply here",
 			drop: "Delete",
 			conflictSaid:
-				"Someone else edited this picture meanwhile, in another window or in tile_compile's own page. Nothing was overwritten. Choose which steps count.",
+				"Someone else edited this picture meanwhile, in another window or on another device. Nothing was overwritten. Choose which steps count.",
 			theirs: "Steps from elsewhere",
 			mine: "Steps from here",
 			takeTheirs: "Go on with the steps from elsewhere",
@@ -648,7 +648,7 @@ export const editorMessages = tileCompilePlugin.messages(
 			reuse: "Hier anwenden",
 			drop: "Löschen",
 			conflictSaid:
-				"Jemand hat dieses Bild inzwischen anderswo bearbeitet, in einem anderen Fenster oder in der Oberfläche von tile_compile. Überschrieben wurde nichts. Wähle, welche Schritte gelten.",
+				"Jemand hat dieses Bild inzwischen anderswo bearbeitet, in einem anderen Fenster oder auf einem anderen Gerät. Überschrieben wurde nichts. Wähle, welche Schritte gelten.",
 			theirs: "Schritte von anderswo",
 			mine: "Schritte von hier",
 			takeTheirs: "Mit den Schritten von anderswo weitermachen",

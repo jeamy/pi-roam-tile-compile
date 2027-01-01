@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.6] - 2027-01-01
+
+- tile_compile's old interface (v3) is named only where something can be done there alone. The looks at a scan and at a save, and
+  the AI's settings and conversations, no longer mention it.
+
 ## [0.7.5] - 2027-01-01
 
 - From tile_compile v0.7.1 on the backend serves the web interface at `/ui/`. Up to v0.7.0 it is at `/v4/`, which leads to
