@@ -1,8 +1,8 @@
 // Beside the conversation: what it is asked with and what that costs, always in sight, and the backend's conversations.
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction, useHeld, useMe } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import type { TableId } from "../contract.ts";
+import { ErrorLine, useAction, useHeld, useMe } from "../shell/page.ts";
 import desk from "../tiles/desk.module.css";
 import { Labelled } from "../tiles/fields.tsx";
 import { dayTime, useWords } from "../words.ts";

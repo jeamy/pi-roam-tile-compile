@@ -191,11 +191,16 @@ describe("a card that acts on runs", () => {
 		]);
 	});
 
+	it("takes the live editor's export for the table's own, and nothing else of it", () => {
+		const given = { operation: "export", sitzung: "s", ziel: "fits" };
+		assert.deepEqual(want("tc_live_editor", given), { kind: "export", format: "fits" });
+	});
+
 	it("is locked for whatever the table would leave out or can't tell", () => {
 		const resume = { lauf: "night", ab_phase: "PCC" };
 		const lights = { eingabe_ordner: ["/a"] };
 		for (const [tool, args, expected] of [
-			["tc_live_editor", { operation: "export", sitzung: "s" }, ["export", ""]],
+			["tc_live_editor", { operation: "setzen", sitzung: "s" }, ["export", ""]],
 			["tc_lauf_loeschen", { lauf: "night" }, ["notHere", ""]],
 			["tc_lauf_fortsetzen", { ...resume, yaml: "a: 1" }, ["yaml", ""]],
 			["tc_lauf_fortsetzen", { ...resume, yaml: "a: 1\n".repeat(3000) }, ["yaml", ""]],

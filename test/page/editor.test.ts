@@ -188,10 +188,11 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.click("[data-redo-step]");
 		await shows("[data-steps='2']");
 		await browser.click("[data-reset]");
-		await says("[data-reset-asked]", "They are kept aside");
+		await says("[data-reset-asked]", "They are remembered");
 		await browser.click("[data-reset-now]");
 		await shows("[data-steps='0']");
-		await says("[data-note=aside]", "2 steps kept aside, from night-2");
+		await says("[data-aside] summary", "Remembered steps of night-2 (2)");
+		await browser.click("[data-aside] summary");
 		await browser.click("[data-reuse]");
 		await shows("[data-steps='2']");
 		await shot("large");
@@ -337,26 +338,76 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		await shows("[data-steps='1']");
 		backend.editor.elsewhere("night-2", { type: "contrast", params: { amount: 0.5 } });
 		await browser.click("[data-undo-step]");
-		await says("[data-note=conflict]", "Nothing was written over.");
+		await says("[data-note=conflict]", "Nothing was overwritten.");
 		await says("[data-note=conflict]", "Contrast: Amount 0.5");
 		await shot("conflict");
 		await browser.click("[data-take=mine]");
 		await shows("[data-editor=open] [data-steps='1']");
 		assert.deepEqual(held(), ["invert"]);
-		await browser.click("[data-large=editor] header button");
+		await browser.click("[data-large=editor] header button:not([data-ai-side-toggle])");
 		await browser.click("[data-run=night-1] button");
-		await says("[data-tile=editor] [data-new-result]", "The run monitor shows night-1");
-		await says("[data-tile=editor] [data-last-steps]", "Invert");
+		// The tile is of the run shown; the edit of the other one is a press away, as it was.
+		await says("[data-tile=editor] [data-follows=ready]", "night-1");
+		await says("[data-tile=editor] [data-other-edit=night-2]", "Edit of night-2, 1 step");
 		await shot("tile");
+		await browser.click("[data-tile=editor] [data-other-open]");
+		await shows("[data-large=editor] [data-editor=open] [data-steps='1']");
+		assert.deepEqual(held(), ["invert"]);
+		await clean();
+	});
+
+	it("shows no picture of before while a new run is computed, then the new one by itself", async () => {
+		const browser = await open();
+		await shows("[data-tile=editor] [data-follows=ready] img");
+		const night = runningRun("night-3");
+		backend.runs.unshift(night);
+		await says("[data-tile=editor] [data-computing=new]", "being computed, ");
+		assert.equal(await count("[data-tile=editor] img"), 0);
+		await says("[data-tile=editor]", "night-3");
+		await browser.click("[data-tile=editor] [data-editor-large]");
+		await shows("[data-large=editor] [data-follows=computing] progress");
+		assert.equal(await count("[data-large=editor] img, [data-large=editor] [data-editor-open]"), 0);
+		await shot("computing");
+		night.files["outputs/stacked_rgb_hms.fits"] = "fits";
+		backend.end(night, "completed");
+		backend.tell(night);
+		await shows("[data-large=editor] [data-follows=ready] img");
+		assert.equal(backend.editor.sessions.size, 0, "no session was begun for it");
+		// Computed once more, the picture of before says so.
+		backend.begin(night, "BGE");
+		await says("[data-large=editor] [data-computing=previous]", "Previous result, being computed anew");
+		backend.end(night, "completed");
+		await shows("[data-large=editor] [data-follows=ready] img");
+		// Edited and then computed anew: one note says so, when it was, and what can be done.
+		await browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
+		await browser.click("[data-editor-open]");
+		await shows("[data-viewer] img[data-loaded]");
+		await browser.click("[data-command=invert]");
+		await browser.click("[data-apply]");
+		await shows("[data-steps='1']");
+		backend.begin(night, "HYPERMETRIC_STRETCH");
+		await shows("[data-large=editor] [data-computing=previous]");
+		const ended = { resume_from: "HYPERMETRIC_STRETCH", ts: new Date().toISOString(), success: true, status: "ok" };
+		night.events.push({ type: "resume_end", ...ended });
+		backend.end(night, "completed");
+		await says("[data-note=new]", "(HYPERMETRIC_STRETCH)");
+		await says("[data-note=new]", "The picture here is still the one before.");
+		assert.equal(await count("[data-large=editor] [data-note]"), 1);
+		await says("[data-restart]", "Take my step over to the new picture");
+		await shot("newer");
+		await browser.click("[data-restart-fresh]");
+		await shows("[data-large=editor] [data-steps='0']");
+		await gone("[data-note=new]");
+		await says("[data-aside] summary", "Remembered steps of night-3 (1)");
 		await clean();
 	});
 
 	it("lets an Editor of the table look, and says who may edit", async () => {
 		const browser = await open({ role: "editor" });
-		await says("[data-tile=editor]", "The result isn't being edited.");
+		await shows("[data-tile=editor] [data-follows=ready] img");
 		assert.equal(await count("[data-tile=editor] [data-editor-open]"), 0);
 		await browser.click("[data-tile=editor] [data-editor-large]");
-		await says("[data-editor-who]", "Editing is for an Admin of this Pi");
+		await says("[data-editor-who]", "Only an Admin of this Pi may edit pictures.");
 		assert.equal(await count("[data-large=editor] [data-command], [data-large=editor] [data-editor-open]"), 0);
 		assert.deepEqual(backend.posts, []);
 		await clean();
@@ -407,6 +458,15 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		await drawn();
 		await says("[data-edited-file]", "Bearbeitete Datei: outputs/stacked_rgb_hms.fits");
 		await says("[data-old-copies]", "Aufbewahrte frühere Bilder in outputs/: 2 (348 MB)");
+		await browser.evaluate(`${find("[data-editor-more]")}.open = true`);
+		await browser.evaluate(`${find("[data-delete-copy]")}.scrollIntoView({ block: "center" })`);
+		await browser.click("[data-delete-copy]");
+		await shows("[data-delete-copy-confirm]");
+		await shot("delete-copy");
+		await browser.click("[data-delete-copy-confirm] [data-things-confirm-go]");
+		await says("[data-old-copies]", ": 1 (174 MB)");
+		await gone("[data-delete-copy-confirm]");
+		await browser.evaluate(`${find("[data-command=invert]")}.scrollIntoView({ block: "center" })`);
 		await browser.click("[data-command=invert]");
 		await shows("[data-apply]");
 		// Below the picture, which stays in sight as the page scrolls.
@@ -459,7 +519,10 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.evaluate("history.back()");
 		await shows("[data-tile=editor]");
 		await browser.reload();
-		await says("[data-tile=editor]", "The backend's computing slows it down.");
+		// The table follows the run that is computed; the picture of the other one is opened beside it.
+		await shows("[data-tile=editor] [data-follows=computing]");
+		await browser.click("[data-run=night-2] button");
+		await says("[data-tile=editor]", "Each step here slows it down a little.");
 	});
 });
 

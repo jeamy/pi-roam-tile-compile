@@ -1,9 +1,9 @@
 // The programs a config would have the backend run otherwise than the saved one, shown before it is saved or resumed. One
 // that no owner let through isn't sent; the owner's word is given here.
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import type { ProgramChange } from "../programs.ts";
+import { ErrorLine } from "../shell/page.ts";
 import { useWords } from "../words.ts";
 import styles from "./desk.module.css";
 

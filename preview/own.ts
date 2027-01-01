@@ -1,7 +1,8 @@
 // What the server's files share of the previews.
-import { bytes, method, nul, obj, str, union } from "@earendil-works/pi-roam/v1";
+
 import { TableId } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
+import { bytes, method, nul, obj, str, union } from "../shell/objects.ts";
 import { Previews, RenderArgs, Rendered } from "./model.ts";
 
 /** The previews of table `table`: one per table, for everyone at it. Nothing of them is stored. */

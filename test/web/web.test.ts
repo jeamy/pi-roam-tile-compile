@@ -1,0 +1,364 @@
+// Web v4 in a real browser, as built by `npm run build:web`, without any Pi: two browsers are two devices.
+import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { BROWSER_SKIP, Browser, DESKTOP, PHONE, SHOTS, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { FakeBackend, type FakeRun, finishedRun, withStacking } from "../fake-backend.ts";
+import { Site } from "./site.ts";
+
+let run: FakeRun;
+let backend: FakeBackend;
+let site: Site;
+const pages: Browser[] = [];
+
+beforeEach(async () => {
+	run = withStacking(finishedRun("night-2", { day: 7 }));
+	backend = await FakeBackend.start(run, finishedRun("night-1"));
+	site = await Site.start(backend);
+});
+afterEach(async () => {
+	for (const page of pages.splice(0)) await page.close();
+	await site.down();
+	await backend.down();
+});
+
+const find = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+/** A browser of its own at `view`, as on another device. */
+async function device(view = "", viewport: Viewport = DESKTOP, address = site.address) {
+	const browser = await Browser.start();
+	pages.push(browser);
+	await browser.size(viewport);
+	const userAgent = await browser.evaluate<string>("navigator.userAgent");
+	await browser.call("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: "de-DE" });
+	await browser.open(`${address}#/${view}`);
+	const shows = (selector: string) => browser.wait(`${find(selector)} !== null`);
+	const gone = (selector: string) => browser.wait(`${find(selector)} === null`);
+	const says = (selector: string, text: string) =>
+		browser.wait(`(${find(selector)}?.textContent ?? "").includes(${JSON.stringify(text)})`);
+	const shot = async (name: string) => {
+		await mkdir(SHOTS, { recursive: true });
+		await browser.screenshot(join(SHOTS, `tile-compile-web-${name}.png`));
+	};
+	const count = (selector: string) =>
+		browser.evaluate<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
+	await shows("[data-tile-compile]");
+	return { browser, shows, gone, says, shot, count };
+}
+type Device = Awaited<ReturnType<typeof device>>;
+
+/** Opens what resumes the run from PCC, up to the question. */
+async function ask({ browser, shows }: Device) {
+	await shows("[data-large=monitor] [data-entry=yes]");
+	await browser.click("[data-large=monitor] [data-phase=PCC] [data-entry=yes]");
+	await shows("[data-resume=ready]");
+	await browser.click("[data-resume-go]");
+	await browser.settled("[data-resume-confirm]");
+}
+/** Opens the question before the shown run is deleted, once nothing moves the button any more. */
+async function askDelete({ browser }: Device) {
+	await browser.wait("[...document.images].some((one) => one.naturalWidth > 0)");
+	await browser.click("[data-delete]");
+	await browser.settled("[data-delete-confirm]");
+}
+const GO = "[data-resume-confirm] [data-confirm]";
+const holds = () => [...site.values.keys()].filter((name) => name.startsWith("hold."));
+
+describe("web v4", { skip: BROWSER_SKIP }, () => {
+	it("shows the table below any path, in the reader's language, and only reads until something is done", async () => {
+		await site.down();
+		site = await Site.start(backend, "/some/where/");
+		const { browser, says, shows, shot, count } = await device();
+		await says("[data-tile=monitor]", "HYPERMETRIC_STRETCH");
+		await says("[data-tile=statistics]", "75 px");
+		await shows("[data-tile=protocol] [data-count]");
+		assert.equal(await browser.evaluate("document.documentElement.lang"), "de");
+		await shot("table");
+		assert.deepEqual(site.written, []);
+		assert.equal(await count("[data-read-only]"), 0);
+		assert.deepEqual(browser.errors, []);
+		assert.ok(!(await browser.evaluate<string>("document.body.innerText")).match(/\bPi\b|Plugin/));
+		await browser.evaluate("location.hash = '#/statistics'");
+		await says("[data-large=statistics]", "Vorgabe der Seite");
+	});
+
+	it("shows a run with its picture, and opens its report in a frame that may do nothing", async () => {
+		run.files["artifacts/report.html"] = "<!doctype html><p id=told>made up</p><script>document.title='ran'</script>";
+		const { browser, shows, shot } = await device("monitor");
+		await shows("[data-large=monitor] [data-phase=PCC]");
+		await browser.wait("[...document.images].some((one) => one.src.startsWith('blob:') && one.naturalWidth > 0)");
+		await shot("monitor");
+		// What the press opens, in this page: a test's window can't look into another.
+		await browser.evaluate(
+			`window.open = () => ({ location: { replace: (to) => { window.opened = to; } }, close() {} }); location.hash = "#/statistics"`,
+		);
+		await shows("[data-report]");
+		await browser.click("[data-report]");
+		await browser.wait("window.opened !== undefined");
+		const report = await browser.evaluate<string>("fetch(window.opened).then((one) => one.text())");
+		assert.match(report, /<iframe sandbox srcdoc="/);
+		await browser.evaluate("location.href = window.opened");
+		await browser.wait("document.querySelector('iframe') !== null");
+		await shot("report");
+		assert.notEqual(await browser.evaluate("document.title"), "ran");
+	});
+
+	it("gives a run's files: shown ones in the page, a large picture straight from the backend", async () => {
+		run.files["artifacts/notes.txt"] = "made up";
+		const { browser, shows, says, shot } = await device("statistics");
+		await shows("[data-files-show]");
+		await browser.evaluate(
+			`HTMLAnchorElement.prototype.click = function () { window.saved = [this.href, this.download]; };
+			window.open = () => ({ location: { replace: (to) => { window.opened = to; } }, close() {} })`,
+		);
+		await browser.click("[data-files-show]");
+		await says("[data-run-files]", ".fits");
+		await shot("files");
+		await browser.evaluate(`${find("[data-file$='.fits'] [data-file-get]")}.click()`);
+		await browser.wait("window.saved !== undefined");
+		const [address] = await browser.evaluate<[string, string]>("window.saved");
+		assert.match(address, /\/api\/runs\/b64_[^/]+\/artifacts\/raw\/.+\.fits\?run_dir=/);
+		await browser.evaluate(`${find("[data-file$='notes.txt'] [data-file-get]")}.click()`);
+		await browser.wait("window.opened?.startsWith('blob:')");
+		assert.deepEqual(site.written, []);
+	});
+
+	it("keeps what is arranged for every device, over a reload too", async () => {
+		const one = await device();
+		const two = await device();
+		await one.shows("[data-tile=ai]");
+		const folded = "[data-tile=runs] [data-fold]";
+		const before = await two.browser.evaluate<string>(`${find("[data-tile=runs]")}.style.cssText`);
+		await one.browser.evaluate(`${find("[data-tile=runs]")}.scrollIntoView?.()`);
+		await one.browser.evaluate("document.querySelector('[data-show-all]')?.click()");
+		await one.browser.settled("[data-tile=runs] [data-head]");
+		const head = await one.browser.box("[data-tile=runs] [data-head]");
+		await one.browser.drag("[data-tile=runs] [data-head]", head.x + head.width / 2 + 60, head.y + 90);
+		await two.browser.wait(`${find("[data-tile=runs]")}.style.cssText !== ${JSON.stringify(before)}`);
+		const now = await two.browser.evaluate<string>(`${find("[data-tile=runs]")}.style.cssText`);
+		await two.browser.reload();
+		await two.browser.wait(`${find("[data-tile=runs]")}?.style.cssText === ${JSON.stringify(now)}`);
+		assert.ok(site.values.has("table.layout"));
+		assert.equal(await one.count(folded), await two.count(folded));
+	});
+
+	it("resumes a run once when two devices press at the same moment", async () => {
+		const [one, two] = [await device("monitor"), await device("monitor")];
+		await ask(one);
+		await ask(two);
+		await one.shot("confirm");
+		await Promise.all([one, two].map(({ browser }) => browser.evaluate(`${find(GO)}.click()`)));
+		const sent = () => backend.resumes.length;
+		await Promise.race([one, two].map(({ shows }) => shows("[data-large=monitor] [data-stop]")));
+		// Whoever wasn't first is told so, and its question stays.
+		await Promise.any([one, two].map(({ shows }) => shows("[data-resume-confirm] [role=alert], [data-resume-said]")));
+		assert.equal(sent(), 1);
+		await one.browser.wait("true");
+		assert.equal(site.carried.filter((path) => path.endsWith("/resume")).length, 1);
+	});
+
+	it("starts a run once when two devices press at the same moment", async () => {
+		backend.folders["/made-up/lights"] = Array.from({ length: 40 }, (_, at) => ({
+			...{ name: `light_${at}.fits`, type: "file" },
+		}));
+		site.values.set("table.lights", {
+			version: 1,
+			value: {
+				v: 2,
+				value: {
+					input: "/made-up/lights",
+					runsDir: "/made-up",
+					runName: "",
+					object: "",
+					framesMin: 30,
+					filters: [],
+				},
+			},
+		});
+		// By another name each: as a phone reaches the machine by its address in the network.
+		const other = site.address.replace("127.0.0.1", "localhost");
+		const [one, two] = [await device("start"), await device("start", DESKTOP, other)];
+		for (const { browser } of [one, two])
+			await browser.wait(`${find("[data-start=ready]")} !== null && ${find("[data-start-go]")}?.disabled === false`);
+		await one.shot("start");
+		for (const { browser } of [one, two]) {
+			await browser.click("[data-start-go]");
+			await browser.settled("[data-start-confirm]");
+		}
+		await Promise.all(
+			[one, two].map(({ browser }) => browser.evaluate(`${find("[data-start-confirm] [data-confirm]")}.click()`)),
+		);
+		await Promise.any([one, two].map(({ shows }) => shows("[data-large=monitor] [data-stop]")));
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+		assert.equal(site.carried.filter((path) => path === "/api/runs/start").length, 1);
+	});
+
+	it("sends an order without an answer again under its number, and it is carried out once", async () => {
+		let lost = 0;
+		site.onOrder = () => (lost++ === 0 ? "lose" : "answer");
+		const { browser, shows } = await device("monitor");
+		await ask({ browser, shows } as Device);
+		await browser.evaluate(`(() => { const go = ${find(GO)}; go.click(); go.click(); })()`);
+		await shows("[data-large=monitor] [data-stop]");
+		assert.equal(backend.resumes.length, 1);
+		assert.equal(site.written.filter((one) => one.endsWith("/resume")).length > 2, true, "it was sent again");
+		assert.equal(site.orders.size, 1);
+	});
+
+	it("finds what was sent by a page that was closed before the answer", async () => {
+		const go = Promise.withResolvers<void>();
+		site.hold = () => go.promise;
+		const first = await device("monitor");
+		await ask(first);
+		await first.browser.evaluate(`${find(GO)}.click()`);
+		while (site.orders.size === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+		await first.browser.close();
+		pages.splice(0);
+		go.resolve();
+		const second = await device("monitor");
+		await second.shows("[data-large=monitor] [data-stop]");
+		assert.equal(backend.resumes.length, 1);
+		while (holds().length > 0) await new Promise((resolve) => setTimeout(resolve, 50));
+	});
+
+	it("leaves an order whose end nobody knows to a person, who frees it", async () => {
+		site.onOrder = () => "end";
+		const { browser, shows, gone, says, shot } = await device("monitor");
+		await ask({ browser, shows } as Device);
+		backend.onResume = "lose";
+		await browser.evaluate(`${find(GO)}.click()`);
+		await shows("[data-open-orders]");
+		await browser.click("[data-open-orders] summary");
+		await says("[data-open-orders]", "runs/night-2/resume");
+		await shot("open-order");
+		assert.equal(holds().length, 1);
+		await browser.click("[data-open-orders] button");
+		await browser.settled("[data-release]");
+		await browser.click("[data-release] [data-confirm]");
+		await gone("[data-open-orders]");
+		assert.equal([...site.orders.values()][0]?.state, "released");
+	});
+
+	it("only looks at a backend that can't tell orders apart, and moves tiles for itself", async () => {
+		site.features = [];
+		const { browser, says, shows, count, shot } = await device();
+		await shows("[data-read-only]");
+		await says("[data-tile=monitor]", "HYPERMETRIC_STRETCH");
+		await shot("read-only");
+		const place = () => browser.evaluate<string>(`${find("[data-tile=runs]")}.style.cssText`);
+		const before = await place();
+		await browser.evaluate("document.querySelector('[data-show-all]')?.click()");
+		await browser.settled("[data-tile=runs] [data-head]");
+		const head = await browser.box("[data-tile=runs] [data-head]");
+		await browser.drag("[data-tile=runs] [data-head]", head.x + head.width / 2 + 60, head.y + 90);
+		await browser.wait(`${find("[data-tile=runs]")}.style.cssText !== ${JSON.stringify(before)}`);
+		const now = await place();
+		await browser.reload();
+		await browser.wait(`${find("[data-tile=runs]")}?.style.cssText === ${JSON.stringify(now)}`);
+		await browser.open(`${site.address}#/monitor`);
+		await shows("[data-large=monitor] [data-phase=PCC]");
+		assert.equal(await count("[data-delete], [data-start]"), 0);
+		assert.deepEqual(site.written, []);
+	});
+
+	it("lets runs be deleted from anywhere, and folders be allowed on the machine alone", async () => {
+		site.ownMachine = false;
+		const it = await device("monitor");
+		const { browser, shows, says } = it;
+		await askDelete(it);
+		await browser.type("[data-delete-confirm] input", "night-2");
+		await browser.click("[data-delete-confirm] [data-confirm]");
+		await says("[data-tile-compile]", "night-1");
+		assert.deepEqual(
+			backend.runs.map(({ id }) => id),
+			["night-1"],
+		);
+		await browser.open(`${site.address}#/ai`);
+		await shows("[data-large=ai]");
+		await browser.open(`${site.address}#/lights`);
+		await shows("[data-large=lights]");
+		assert.equal(await browser.evaluate(`${find("[data-grant]")} === null`), true);
+	});
+
+	it("follows the backend again after its connection died without a word", { timeout: 60_000 }, async () => {
+		const { browser, shows } = await device();
+		await shows("[data-tile=ai]");
+		site.beats = false;
+		const place = JSON.stringify(await browser.evaluate<string>(`${find("[data-tile=runs]")}.style.cssText`));
+		await new Promise((resolve) => setTimeout(resolve, 16_000));
+		site.beats = true;
+		const other = await device();
+		await other.browser.evaluate("document.querySelector('[data-show-all]')?.click()");
+		await other.browser.settled("[data-tile=runs] [data-head]");
+		const head = await other.browser.box("[data-tile=runs] [data-head]");
+		await other.browser.drag("[data-tile=runs] [data-head]", head.x + head.width / 2 + 60, head.y + 90);
+		await browser.wait(`${find("[data-tile=runs]")}.style.cssText !== ${place}`);
+	});
+});
+
+describe("a question of web v4", { skip: BROWSER_SKIP }, () => {
+	for (const [name, viewport] of [
+		["desktop", DESKTOP],
+		["phone", PHONE],
+	] as const) {
+		it(`closes by Escape, Back, Cancel and a press beside it, and gives the focus back (${name})`, async () => {
+			const it = await device("monitor", viewport);
+			const { browser, gone, shot } = it;
+			const open = async () => {
+				await askDelete(it);
+				assert.equal(
+					await browser.evaluate(`${find("[data-delete-confirm]")}.contains(document.activeElement)`),
+					true,
+				);
+			};
+			const closed = async () => {
+				await gone("[data-delete-confirm]");
+				await browser.wait(`document.activeElement === ${find("[data-delete]")}`);
+				assert.match(await browser.evaluate<string>("location.hash"), /monitor/);
+			};
+			await open();
+			await shot(`question-${name}`);
+			await browser.escape();
+			await closed();
+			await open();
+			await browser.evaluate("history.back()");
+			await closed();
+			await open();
+			await browser.click("[data-delete-confirm] [data-cancel]");
+			await closed();
+			await open();
+			const at = { x: 8, y: 8, button: "left", clickCount: 1 };
+			await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+			await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+			await closed();
+			// Nothing of it is left on the way back.
+			await browser.evaluate("history.back()");
+			await browser.wait("!location.hash.includes('monitor') || location.href === 'about:blank'").catch(() => {});
+			assert.deepEqual(
+				backend.posts.filter(({ path }) => path.endsWith("/delete")),
+				[],
+			);
+		});
+	}
+
+	it("stays while what it asked for is under way, whatever is pressed", async () => {
+		const go = Promise.withResolvers<void>();
+		site.hold = () => go.promise;
+		const it = await device("monitor");
+		const { browser, gone, count } = it;
+		await askDelete(it);
+		await browser.type("[data-delete-confirm] input", "night-2");
+		await browser.evaluate(
+			`(() => { const go = ${find("[data-delete-confirm] [data-confirm]")}; go.click(); go.click(); })()`,
+		);
+		while (site.orders.size === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+		await browser.escape();
+		await browser.escape();
+		await browser.evaluate("history.back()");
+		await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+		assert.equal(await count("[data-delete-confirm]"), 1);
+		go.resolve();
+		await gone("[data-delete-confirm]");
+		assert.equal(site.carried.length, 1);
+	});
+});

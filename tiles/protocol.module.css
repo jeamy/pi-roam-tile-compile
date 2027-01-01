@@ -269,6 +269,13 @@
 		flex: 1 1 100%;
 	}
 
+	/* Broken at every edge nobody finds their way in it: it is drawn sideways instead. */
+	.entry .json {
+		overflow-wrap: normal;
+		white-space: pre;
+		overscroll-behavior-x: contain;
+	}
+
 	.entries details > ul {
 		padding-inline-start: 8px;
 	}

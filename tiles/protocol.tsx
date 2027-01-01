@@ -1,17 +1,18 @@
 // The run's log: its errors and warnings by kind, and its course. Small it counts them and tells the last steps; large
 // each can be searched, and each event be looked at as it was written.
 import { Button, Tabs } from "@earendil-works/elanor-react";
-import { SearchField, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SELECTION_CHARS } from "../ai/model.ts";
 import { AskAi } from "../ai/tile.tsx";
 import type { Monitor, RunRef } from "../contract.ts";
 import { knownIn } from "../known-messages.ts";
 import type { Case, Group, Protocol, Step } from "../protocol.ts";
+import { SearchField, useAction } from "../shell/page.ts";
 import type { Reading } from "../table-view.tsx";
 import { clock, runWord, statusWord, toneOf, useWords, type Words } from "../words.ts";
 import { EndingFacts, EndingNote, type ProtocolWords, useProtocolWords } from "./ending.tsx";
 import styles from "./protocol.module.css";
+import { LogFile } from "./run-files.tsx";
 
 export type ProtocolPart = "errors" | "warnings" | "course";
 
@@ -114,6 +115,7 @@ export function ProtocolLarge(props: {
 			) : (
 				<EndingFacts ending={ending} />
 			)}
+			<LogFile run={run} />
 			<section className={styles.panel}>
 				<Tabs.Root onValueChange={(value) => onPart(value as ProtocolPart)} value={part}>
 					<div className={styles.controls}>

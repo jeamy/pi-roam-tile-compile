@@ -1,17 +1,22 @@
 // The parameters: a few at a glance in the small tile; large, all of them by group with their help, presets, and the way
 // back to the backend. Both edit the table's one draft.
 import { Button } from "@earendil-works/elanor-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Param } from "../config/catalog.ts";
 import { SITUATION_IDS, situationValues } from "../config/draft.ts";
 import { groupOf, isUsed, KEY_PARAMS, search } from "../config/groups.ts";
 import { FEW_FRAMES } from "../config/situations.ts";
 import { useDesk } from "../desk.tsx";
+import { Foot } from "../mobile/foot.tsx";
+import { Full, useFull } from "../mobile/full.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
 import { useWords } from "../words.ts";
 import styles from "./desk.module.css";
 import { ParamHelp, ParamRow, shownValue, useLabel } from "./param.tsx";
 import { ApplyToRun } from "./run-control.tsx";
 import { ForeignChanges, SavePanel } from "./save-panel.tsx";
+import { Template } from "./template.tsx";
+import { Versions } from "./versions.tsx";
 
 export function ParametersTile({ onSearch }: { readonly onSearch: () => void }) {
 	const t = useWords();
@@ -63,6 +68,7 @@ export function ParametersLarge({ start }: { readonly start: string | undefined 
 	const t = useWords();
 	const desk = useDesk();
 	const { params, byPath, help, draft, valueAt, config } = desk;
+	const isTouched = useIsTouched();
 	const begin = start === undefined || !byPath.has(start) ? undefined : start;
 	const [group, setGroup] = useState<string>(
 		start === "" ? "groupChanged" : begin === undefined ? "groupKey" : groupOf(begin),
@@ -102,6 +108,18 @@ export function ParametersLarge({ start }: { readonly start: string | undefined 
 			list.current?.querySelector(`[data-param="${CSS.escape(begin)}"]`)?.scrollIntoView({ block: "nearest" });
 	}, [begin]);
 
+	const searched = useRef("");
+	useEffect(() => {
+		// Another search, another list: it is shown from its first one on, below the field that stays.
+		if (!isTouched || looked === searched.current) return;
+		searched.current = looked;
+		const under = list.current?.previousElementSibling?.getBoundingClientRect().bottom;
+		const scrolled = list.current?.closest("[data-step-body]");
+		if (under === undefined || !scrolled) return;
+		const by = list.current!.getBoundingClientRect().top - under;
+		if (by < 0) scrolled.scrollTop += by;
+	}, [isTouched, looked]);
+
 	if (params.length === 0) return <Unread />;
 	const count = {
 		groupKey: KEY_PARAMS.filter((path) => byPath.has(path)).length,
@@ -115,48 +133,116 @@ export function ParametersLarge({ start }: { readonly start: string | undefined 
 		setAll(false);
 		setPicked(undefined);
 	};
+	const groupList = (
+		<nav aria-label={t("groups")} className={isTouched ? styles.groupLine : styles.groups}>
+			{SPECIAL.map((name) => (
+				<button
+					aria-pressed={pressed(name)}
+					data-group={name}
+					key={name}
+					onClick={() => choose(name)}
+					type="button"
+				>
+					{t(name)} <span>{count[name]}</span>
+				</button>
+			))}
+			<hr />
+			{groups.map(([name, size]) => (
+				<button
+					aria-pressed={pressed(name)}
+					data-group={name}
+					key={name}
+					onClick={() => choose(name)}
+					type="button"
+				>
+					{name} <span>{size}</span>
+				</button>
+			))}
+		</nav>
+	);
+	const searchField = (
+		<input
+			aria-label={t("searchLabel")}
+			className={styles.input}
+			data-search=""
+			// biome-ignore lint/a11y/noAutofocus: who comes for the search types at once; under a finger a keyboard would come over the list
+			autoFocus={start === undefined && !isTouched}
+			onChange={(event) => setQuery(event.currentTarget.value)}
+			placeholder={t("searchParameters", params.length)}
+			type="search"
+			value={query}
+		/>
+	);
+	const foundWords = (
+		<>{found !== undefined && <output className={styles.block}>{t("found", found.length)}</output>}</>
+	);
+	const noneShown = (
+		<>
+			{shown.length === 0 && (
+				<p className={styles.quiet}>
+					{t(found === undefined && group === "groupChanged" ? "noChanges" : "noneFound")}
+				</p>
+			)}
+			{hidden > 0 && (
+				<p className={styles.quiet}>
+					{t("hidden", hidden, method)}{" "}
+					<button className={styles.link} data-show-hidden="" onClick={() => setAll(true)} type="button">
+						{t("showHidden")}
+					</button>
+				</p>
+			)}
+		</>
+	);
+	if (isTouched) {
+		return (
+			<>
+				{config.foreign !== null && <ForeignChanges />}
+				<FromLights />
+				<div className={styles.seek}>
+					{searchField}
+					{groupList}
+				</div>
+				<section className={styles.pane} ref={list}>
+					{foundWords}
+					<div data-param-list="">
+						{shown.map((param) => {
+							const isOpen = picked === param.path;
+							return (
+								<Fragment key={param.path}>
+									<ParamRow
+										onSelect={() => setPicked(isOpen ? undefined : param.path)}
+										param={param}
+										selected={isOpen}
+									/>
+									{isOpen && (
+										<div className={styles.helpBelow}>
+											<ParamHelp detailed param={param} />
+										</div>
+									)}
+								</Fragment>
+							);
+						})}
+					</div>
+					{noneShown}
+				</section>
+				<details className={`${styles.pane} ${styles.more}`} data-more-values="">
+					<summary>{t("suggestions")}</summary>
+					<Situations />
+					<Presets />
+				</details>
+				{config.unknown.length > 0 && <p className={styles.quiet}>{t("unknownKeys", config.unknown.join(", "))}</p>}
+				<ChangesFoot />
+			</>
+		);
+	}
 	return (
 		<>
 			{config.foreign !== null && <ForeignChanges />}
 			<div className={styles.workbench}>
-				<nav aria-label={t("groups")} className={styles.groups}>
-					{SPECIAL.map((name) => (
-						<button
-							aria-pressed={pressed(name)}
-							data-group={name}
-							key={name}
-							onClick={() => choose(name)}
-							type="button"
-						>
-							{t(name)} <span>{count[name]}</span>
-						</button>
-					))}
-					<hr />
-					{groups.map(([name, size]) => (
-						<button
-							aria-pressed={pressed(name)}
-							data-group={name}
-							key={name}
-							onClick={() => choose(name)}
-							type="button"
-						>
-							{name} <span>{size}</span>
-						</button>
-					))}
-				</nav>
+				{groupList}
 				<section className={styles.pane} ref={list}>
-					<input
-						aria-label={t("searchLabel")}
-						className={styles.input}
-						data-search=""
-						// biome-ignore lint/a11y/noAutofocus: who comes for the search types at once
-						autoFocus={start === undefined}
-						onChange={(event) => setQuery(event.currentTarget.value)}
-						placeholder={t("searchParameters", params.length)}
-						type="search"
-						value={query}
-					/>
-					{found !== undefined && <output className={styles.block}>{t("found", found.length)}</output>}
+					{searchField}
+					{foundWords}
 					<div className={styles.list} data-param-list="">
 						{shown.map((param) => (
 							<ParamRow
@@ -171,19 +257,7 @@ export function ParametersLarge({ start }: { readonly start: string | undefined 
 							/>
 						))}
 					</div>
-					{shown.length === 0 && (
-						<p className={styles.quiet}>
-							{t(found === undefined && group === "groupChanged" ? "noChanges" : "noneFound")}
-						</p>
-					)}
-					{hidden > 0 && (
-						<p className={styles.quiet}>
-							{t("hidden", hidden, method)}{" "}
-							<button className={styles.link} data-show-hidden="" onClick={() => setAll(true)} type="button">
-								{t("showHidden")}
-							</button>
-						</p>
-					)}
+					{noneShown}
 				</section>
 				<div className={styles.pane} ref={helped}>
 					{selected !== undefined && <ParamHelp detailed param={selected} />}
@@ -200,6 +274,31 @@ export function ParametersLarge({ start }: { readonly start: string | undefined 
 			</div>
 			{config.unknown.length > 0 && <p className={styles.quiet}>{t("unknownKeys", config.unknown.join(", "))}</p>}
 		</>
+	);
+}
+
+/** How many changes are open, and the way to their check, over a phone's whole page. */
+function ChangesFoot() {
+	const t = useWords();
+	const { draft, doing } = useDesk();
+	const full = useFull();
+	const changes = Object.keys(draft.edits).length;
+	return (
+		<Foot>
+			<output className={changes === 0 ? styles.quiet : styles.grow} data-open-changes={changes}>
+				{t("changesCount", changes)}
+			</output>
+			{doing !== undefined && changes > 0 && (
+				<Button data-review-open="" hierarchy="primary" onClick={full.show}>
+					{t("review")}
+				</Button>
+			)}
+			{full.isOpen && (
+				<Full onClose={full.close} title={t("review")}>
+					<SavePanel />
+				</Full>
+			)}
+		</Foot>
 	);
 }
 
@@ -370,6 +469,8 @@ function Presets() {
 			)}
 			<p className={styles.quiet}>{t("presetHint")}</p>
 			{said !== undefined && <output className={said.ok ? styles.block : styles.error}>{said.words}</output>}
+			<Versions />
+			<Template />
 		</div>
 	);
 }

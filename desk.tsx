@@ -1,8 +1,6 @@
 // What the desk's tiles share on the page: the parameters with their help, the draft's values, and what the reader may
 // do with them. The tiles take it from here, so that no tile keeps a copy of a value of its own.
 
-import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
-import { useAction, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import type { Param } from "./config/catalog.ts";
 import { scanned } from "./config/lights.ts";
@@ -19,7 +17,10 @@ import type {
 	Saved,
 	Scan,
 	ScanResult,
+	Templated,
 } from "./contract.ts";
+import { PI_WORKSPACE } from "./shell/objects.ts";
+import { useAction, useWorkspace } from "./shell/page.ts";
 import type { Arranger, Reading } from "./table-view.tsx";
 import { useWords } from "./words.ts";
 
@@ -35,6 +36,14 @@ export type Doing = {
 	/** Loads a preset, or with null the shown run's config. */
 	readonly load: (
 		preset: string | null,
+	) => Promise<Outcome<{ changed: number; unknown: string[]; programs: string[] }>>;
+	/** Keeps the draft as a preset of its own. */
+	readonly template: (name: string, replace: boolean) => Promise<Outcome<Templated>>;
+	/** The versions the backend keeps of the shared config. */
+	readonly versions: () => Promise<Outcome<{ id: string; at: string; source: string }[]>>;
+	/** Takes in a version as a whole, or with null every default. */
+	readonly restore: (
+		version: string | null,
 	) => Promise<Outcome<{ changed: number; unknown: string[]; programs: string[] }>>;
 	/** An owner's word that a program value may be sent. */
 	readonly confirmProgram: (path: string, value: string) => Promise<Outcome<null>>;
@@ -71,6 +80,10 @@ export type Desk = {
 	/** Where the draft differs from the shown run; undefined while its config isn't known. */
 	readonly deviations: readonly ConfigChange[] | undefined;
 	readonly open: (path?: string) => void;
+	/** The table's backend, and what the reader's roles let them call, for views of their own. */
+	readonly address: string;
+	readonly read: Reading | undefined;
+	readonly arrange: Arranger | undefined;
 };
 
 const DeskContext = createContext<Desk | undefined>(undefined);
@@ -106,7 +119,7 @@ export function useDeskOf(props: {
 		const savedOf = (path: string) => config.values[path] ?? byPath.get(path)?.fallback;
 		const valueAt = (path: string) => draft.edits[path]?.json ?? savedOf(path);
 		const mode = valueAt("data.color_mode");
-		const folders = scanned(lights.input, lights.filters, mode === undefined ? "" : String(JSON.parse(mode)));
+		const folders = scanned(lights, mode === undefined ? "" : String(JSON.parse(mode)));
 		const found = scan.state === "done" && same(folders, scan.folders) ? scan.result : null;
 		const { run } = config;
 		const deviations =
@@ -118,9 +131,9 @@ export function useDeskOf(props: {
 					});
 		return {
 			...{ config, draft, lights, scan, found, folders, params, byPath, help, runs, doing, machine },
-			...{ valueAt, savedOf, deviations, open },
+			...{ valueAt, savedOf, deviations, open, address, read, arrange },
 		};
-	}, [config, draft, lights, scan, params, byPath, help, runs, doing, machine, open]);
+	}, [config, draft, lights, scan, params, byPath, help, runs, doing, machine, open, address, read, arrange]);
 }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((one) => b.includes(one));
@@ -181,6 +194,9 @@ function useDoing(arrange: Arranger | undefined): Doing | undefined {
 			clear: () => run((ctx) => arrange.clearDraft(ctx)),
 			situation: (situation, on) => run((ctx) => arrange.setSituation({ situation, on }, ctx)),
 			load: (preset) => run((ctx) => arrange.loadValues({ preset }, ctx)),
+			template: (name, replace) => run((ctx) => arrange.saveTemplate({ name, replace }, ctx)),
+			versions: () => run((ctx) => arrange.versions(ctx)),
+			restore: (version) => run((ctx) => arrange.restore({ version }, ctx)),
 			confirmProgram: (path, value) => run((ctx) => arrange.confirmProgram({ path, value }, ctx)),
 			rebase: (theirs) => run((ctx) => arrange.rebase({ theirs }, ctx)),
 			lights: (fields) => run((ctx) => arrange.setLights(fields, ctx)),

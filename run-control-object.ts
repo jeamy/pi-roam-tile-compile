@@ -1,16 +1,22 @@
 // Resuming and stopping runs, for everyone at a table: one start at a time in the whole Pi, each sent once and written
 // down before it is, so that a restart finds what became of it. Nothing is sent but by a person's call.
-import { createHash } from "node:crypto";
-import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { checkCaller } from "./admin.ts";
+
 import { resumeDiffers, type Want } from "./ai/acting.ts";
 import { type Carrying, carriedBy } from "./ai/carried.ts";
 import { defaultAddress } from "./backend/address.ts";
 import { BackendFailure, isAway } from "./backend/failure.ts";
-import { readLines } from "./backend/http.ts";
+import { readConfig, readLines } from "./backend/http.ts";
 import { fieldsAt, textOf } from "./backend/parse.ts";
-import { type Active, cancelJob, findProcess, readActive, resumeRun, stopProcess } from "./backend/resume.ts";
+import {
+	type Active,
+	cancelJob,
+	findProcess,
+	readActive,
+	readRunVersion,
+	readRunVersions,
+	resumeRun,
+	stopProcess,
+} from "./backend/resume.ts";
 import { readStatus } from "./backend/socket.ts";
 import { findStart } from "./backend/start-trace.ts";
 import { type Job, Traces } from "./backend/traces.ts";
@@ -21,7 +27,12 @@ import { AddressValue, ControlValue, ProgramsValue, TableControl, TableDesk, Tab
 import { planResume, type Table, type Wanted } from "./resume.ts";
 import type { Attempt, Plan, Released, Started, StopLook, Stopped, Stopping, Unclear } from "./run-control.ts";
 import { during, seerOf } from "./see-through.ts";
-import { backendOf, Holds, inTurn, keeperOf, LOST_MS, sendOnce, startOf } from "./send-once.ts";
+import { backendOf, sendOnce, startOf } from "./send-once.ts";
+import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "./shell/objects.ts";
+import { claimOf, Holds, inTurn, keeperOf, LOST_MS } from "./shell/orders.ts";
+import { checkCaller } from "./shell/rights.ts";
+import { createHash } from "./shell/runtime.ts";
+import { ServerRuntime } from "./shell/serve.ts";
 import { sleep } from "./sleep.ts";
 import { writersInto } from "./writers.ts";
 
@@ -64,6 +75,18 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				});
 			};
 			const within = (ctx: Ctx<PiRoamPrincipal>) => ctx.abortSignal ?? AbortSignal.timeout(180_000);
+
+			/** A read whose failure the page shows in words. */
+			async function read<T>(act: () => Promise<T>): Promise<T> {
+				try {
+					return await act();
+				} catch (error) {
+					if (!(error instanceof BackendFailure)) throw error;
+					throw invalid("args", "tile-compile: the run's config can't be read", {
+						message: messages.message("valuesNotRead"),
+					});
+				}
+			}
 
 			async function tableNow(ctx: Ctx<PiRoamPrincipal>): Promise<Table> {
 				const { params } = await desk.catalog(ctx);
@@ -182,7 +205,9 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 			async function send(attempt: Attempt, from: Entry, yaml: string | null, carrying: Carrying): Promise<Started> {
 				const { run, address: at } = attempt;
 				// Not the caller's signal: once sent it is seen through.
-				const sent = await sendOnce(() => resumeRun(at, run, from, yaml, AbortSignal.timeout(120_000)));
+				const sent = await sendOnce(() =>
+					resumeRun(at, run, from, yaml, AbortSignal.timeout(120_000), claimOf(run.dir)),
+				);
 				if (sent.kind === "unclear") await holds.lost(run.dir, own());
 				else await holds.close(run.dir, own(), attempt.at);
 				const state = sent.kind === "done" ? "started" : sent.kind;
@@ -446,9 +471,16 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 
 			return {
 				control: self.derive([control.value], ([value]) => value),
-				plan: async ({ run, paths, from }, ctx) => (await look({ run, paths, from }, ctx)).plan,
+				plan: async (wanted, ctx) => (await look(wanted, ctx)).plan,
 				// In turn only up to where it is held: from there on nobody else sends it, and others needn't wait for its answer.
 				start: (wanted, ctx) => seeThrough(async () => (await inTurn("start", () => begin(wanted, ctx)))()),
+				versions: async ({ run }, ctx) => read(() => readRunVersions(reachable(), run, within(ctx))),
+				config: async ({ run, version }, ctx) =>
+					read(() =>
+						version === null
+							? readConfig(reachable(), run, within(ctx))
+							: readRunVersion(reachable(), run, version, within(ctx)),
+					),
 				lookStop: async ({ run }, ctx) => lookStop(reachable(), run, within(ctx)),
 				stop: (args, ctx) => seeThrough(() => inTurn("stop", () => stop(args, ctx))),
 				lookUnclear: async ({ run }, ctx) => (await lookUnclear(run, reachable(), ctx)).known,

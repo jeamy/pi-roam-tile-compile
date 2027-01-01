@@ -4,9 +4,10 @@ import type { Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import type { OwnLink } from "../flow.ts";
 import styles from "./editor.module.css";
+import { Computing, FollowRun, followOf } from "./follow.tsx";
 import type { Editor } from "./model.ts";
-import { LeftNotes, OpenQuestion, troubleWords, useStepWords } from "./notes.tsx";
-import { computesOwn, type EditorProps, elsewhere, useOrders, usePicture } from "./state.tsx";
+import { isNewer, LeftNotes, OpenQuestion, type Rerun, troubleWords, useRerunWords, useStepWords } from "./notes.tsx";
+import { computesOwn, type EditorProps, useOrders, usePicture } from "./state.tsx";
 import { type EditorWords, useEditorWords } from "./words.ts";
 
 /** How many steps the tile lists: the last ones. */
@@ -37,8 +38,20 @@ export function editorLinks(e: EditorWords, monitor: Monitor | null, online: boo
 	];
 }
 
-export function EditorTile(props: EditorProps & { readonly onOpen: () => void }) {
-	const { editor, monitor, read, arrange, onOpen } = props;
+type Props = EditorProps & { readonly rerun: Rerun | undefined; readonly onOpen: () => void };
+
+export function EditorTile(props: Props & { readonly online: boolean }) {
+	const { editor, monitor } = props;
+	return monitor !== null && followOf(editor, monitor) !== "own" ? (
+		<FollowRun {...props} monitor={monitor} />
+	) : (
+		<OwnTile {...props} />
+	);
+}
+
+function OwnTile(props: Props) {
+	const { editor, monitor, read, arrange, rerun, onOpen } = props;
+	const tell = useRerunWords();
 	const e = useEditorWords();
 	const orders = useOrders(arrange);
 	const { runs } = useDesk();
@@ -57,15 +70,16 @@ export function EditorTile(props: EditorProps & { readonly onOpen: () => void })
 					<img alt={e("picture", run.name, e("stepsCount", steps.length))} src={url} />
 				</div>
 			)}
+			{computes && monitor !== null && <Computing isPrevious={url !== ""} monitor={monitor} />}
 			<output className={styles.quiet} data-editor-busy="">
 				{editor.busy === "" ? "" : e("busy", editor.busy)}
 			</output>
 			{phase === "closed" && <p className={styles.quiet}>{e(monitor?.picture == null ? "noResult" : "notBegun")}</p>}
 			{trouble !== "" && <p className={styles.warning}>{trouble}</p>}
 			{phase === "conflict" && <p className={styles.warning}>{e("conflictSaid")}</p>}
-			{(offer === "same" || offer === "other") && (
+			{isNewer(editor) && (
 				<p className={styles.news} data-new-result="">
-					{e("newResult")} {offer === "same" ? e("newSame") : e("newOf", monitor?.run.name ?? "")}
+					{tell(rerun)} {e("newSame")}
 				</p>
 			)}
 			{offer === "unclear" && (
@@ -93,7 +107,7 @@ export function EditorTile(props: EditorProps & { readonly onOpen: () => void })
 			{orders !== undefined && <OpenQuestion busy={busy} orders={orders} />}
 			<LeftNotes left={editor.left} />
 			<div className={styles.row}>
-				{orders !== undefined && (phase === "closed" || phase === "paused") && !elsewhere(editor, monitor) && (
+				{orders !== undefined && (phase === "closed" || phase === "paused") && (
 					<Button
 						data-editor-open=""
 						disabled={busy || computes || monitor?.picture == null}

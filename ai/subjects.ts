@@ -11,9 +11,9 @@ const no = (code: string): Form => ({ ok: false, code });
 
 /**
  * The backend's form of `subject`. It names a run by its id alone, while the table knows its folder: where two runs share
- * an id, or the id would be read as something else, there is none.
+ * an id, or the id would be read as something else, there is none. `session`: the live editor's, `""` while it is closed.
  */
-export function formOf(subject: Subject, runs: readonly Run[], { edits }: Draft): Form {
+export function formOf(subject: Subject, runs: readonly Run[], { edits }: Draft, session = ""): Form {
 	const yes = (form: string, more: { draft?: string | null; selection?: string } = {}): Form => ({
 		...{ ok: true, form, draft: null, selection: "" },
 		...more,
@@ -22,7 +22,7 @@ export function formOf(subject: Subject, runs: readonly Run[], { edits }: Draft)
 		const { path } = subject;
 		return yes(`config:${path}`, { draft: Object.hasOwn(edits, path) ? edits[path]!.json : null });
 	}
-	if (subject.kind === "edit") return yes(`live:${subject.session}:bild`);
+	if (subject.kind === "edit") return session === "" ? no("EDITOR_CLOSED") : yes(`live:${session}:bild`);
 	const { id } = subject.run;
 	if (!runs.some((run) => sameRun(run, subject.run))) return no("RUN_NOT_LISTED");
 	if (runs.filter((run) => run.id === id).length > 1 || id.includes(":")) return no("RUN_AMBIGUOUS");

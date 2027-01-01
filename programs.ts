@@ -2,9 +2,10 @@
 // looks for `astap_cli` or `astap` in `astap_data_dir`: whoever writes either decides what runs there. An owner of the Pi
 // alone does. Every way of sending a config asks `programChanges` about the text it is about to send, so it doesn't matter
 // how a value got into it.
-import { bool, obj, type Static, str } from "@earendil-works/pi-roam/v1";
+
 import { parseDocument } from "yaml";
 import { fieldsAt } from "./backend/parse.ts";
+import { bool, obj, type Static, str } from "./shell/objects.ts";
 
 /** The config's keys that name a program or where it is looked for (`astap_paths.cpp`, `runner_downstream.cpp`). */
 export const PROGRAM_KEYS = ["astrometry.astap_bin", "astrometry.astap_data_dir"] as const;

@@ -1,17 +1,21 @@
 // The AI at a table, for everyone who holds it: one conversation, one question at a time. A question goes out by a
 // person's call of `ask` alone, once: it is written down before it is sent, and neither a broken connection, a restart
 // nor another try of the page sends it again. Everything else here reads, or acts on a card a person pressed.
-import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { checkCaller } from "../admin.ts";
+
 import { defaultAddress } from "../backend/address.ts";
 import { BackendFailure, problemOf } from "../backend/failure.ts";
 import { plain } from "../backend/plain.ts";
+import { utf8Length } from "../bytes.ts";
 import type { Param } from "../config/catalog.ts";
 import { readValue, typedOf } from "../config/values.ts";
+import { TableEditor } from "../editor/own.ts";
 import { AddressValue, TableDesk, TableFeed } from "../own.server.ts";
 import { isProgramKey } from "../programs.ts";
-import { Holds, keeperOf } from "../send-once.ts";
+import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "../shell/objects.ts";
+import { Holds, keeperOf } from "../shell/orders.ts";
+import { piPrices } from "../shell/prices.ts";
+import { checkCaller } from "../shell/rights.ts";
+import { ServerRuntime } from "../shell/serve.ts";
 import { sleep } from "../sleep.ts";
 import { type Asking, askOnce, type Outcome } from "./ask.ts";
 import {
@@ -52,9 +56,8 @@ import {
 	type Usage,
 } from "./model.ts";
 import { AiValue, TableAi } from "./own.server.ts";
-import { piPrices } from "./pi-prices.ts";
 import { comparedWith, PriceNotes } from "./price-notes.ts";
-import { NO_TALK } from "./reading.ts";
+import { type EditorOrder, NO_TALK } from "./reading.ts";
 import { formOf, kindOf } from "./subjects.ts";
 
 /** An answer is seen through also when nobody looks: the backend lets none take longer than half an hour. */
@@ -73,6 +76,10 @@ const ANSWER_CHARS = 400_000;
 const ANSWER_PARTS = 1000;
 /** The tool whose cards the table can carry out itself. */
 export const CONFIG_TOOL = "tc_config_vorschlag";
+/** The tool that works in the live editor's session. */
+const EDITOR_TOOL = "tc_live_editor";
+/** So many commands of the live editor one answer may ask for. */
+const ORDERS = 10;
 
 export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
@@ -82,6 +89,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 			const kept = AiValue.at(self, table);
 			const desk = self.get(TableDesk, { table });
 			const feed = self.get(TableFeed, { table });
+			const editor = self.get(TableEditor, { table });
 			const holds = keeperOf(self.get(Holds, {}));
 			const runtime = self.registry(ServerRuntime);
 			const notes = self.get(PriceNotes, {});
@@ -224,6 +232,8 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 				busy?.asking?.cut();
 			});
 
+			const sessionFor = async ({ kind }: Subject) => (kind === "edit" ? editor.session(own()) : "");
+
 			async function look(
 				backend: string,
 				subject: Subject,
@@ -235,7 +245,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 					...{ backend, form: "", draft: null, resolved: "", ref: "", conversation: "" },
 					...{ code: "", words: "" },
 				};
-				const form = formOf(subject, feed.runs.value, desk.draft.value);
+				const form = formOf(subject, feed.runs.value, desk.draft.value, await sessionFor(subject));
 				if (!form.ok) return { ...nothing, kind: "refused", code: form.code };
 				const draft: unknown = form.draft === null ? undefined : JSON.parse(form.draft);
 				try {
@@ -252,7 +262,13 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 				}
 			}
 
-			async function ask(question: Question, by: string, caller: string, ctx: Ctx<PiRoamPrincipal>): Promise<Asked> {
+			async function ask(
+				question: Question,
+				by: string,
+				caller: string,
+				page: string,
+				ctx: Ctx<PiRoamPrincipal>,
+			): Promise<Asked> {
 				const no = (kind: Asked["kind"], code = "", words = ""): Asked => ({ kind, code, words });
 				const { once, text, about, seen, language } = question;
 				if (busy?.once === once || kept.value.value.known.includes(once)) return no("repeated");
@@ -267,7 +283,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 					const signal = within(ctx);
 					// Someone else opened another conversation meanwhile: it isn't asked into that one.
 					if (question.conversation !== kept.value.value.conversation) return no("moved", "CONVERSATION");
-					if (Buffer.byteLength(text) > QUESTION_BYTES || text.trim() === "") return no("refused", "TOO_LONG");
+					if (utf8Length(text) > QUESTION_BYTES || text.trim() === "") return no("refused", "TOO_LONG");
 					let now: Awaited<ReturnType<typeof readNow>>;
 					try {
 						now = await readNow(signal, at);
@@ -281,7 +297,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 					const same = choice.offer === seen.offer && choice.model === seen.model && choice.effort === seen.effort;
 					if (free !== seen.free || !(same || free)) return no("moved", "MODEL");
 					if (!free) {
-						const { state } = outlookOf(now.setup, now.usage, talk.value.bytes + Buffer.byteLength(text));
+						const { state } = outlookOf(now.setup, now.usage, talk.value.bytes + utf8Length(text));
 						if (state === "reached") return no("budget");
 						if (state === "noPrice") return no("noPrice");
 					}
@@ -291,14 +307,16 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 						const { subject } = about;
 						const draft = subject.kind === "param" ? desk.draft.value.edits[subject.path]?.json : undefined;
 						if ((draft ?? null) !== about.draft) return no("draft");
-						// A reference belongs to one conversation: for another it is made again.
-						if (talkOfRef(ref) === "" || (conversation !== "" && talkOfRef(ref) !== conversation)) {
-							const looked = await look(at, subject, conversation, language, signal);
+						// A reference belongs to one conversation: for another it is made again. One of the live editor names
+						// its session, and there may be another by now.
+						const isOld = subject.kind === "edit" || talkOfRef(ref) === "";
+						if (isOld || (conversation !== "" && talkOfRef(ref) !== conversation)) {
+							const looked = await look(at, subject, conversation || talkOfRef(ref), language, signal);
 							if (looked.kind !== "ready") return no("refused", looked.code, looked.words);
 							ref = looked.ref;
 						}
 						conversation = talkOfRef(ref);
-						const made = formOf(subject, feed.runs.value, desk.draft.value);
+						const made = formOf(subject, feed.runs.value, desk.draft.value, await sessionFor(subject));
 						if (made.ok) form = made.form;
 					}
 					// Asked for again: the reads took their time, and the right may be gone.
@@ -313,7 +331,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 					}
 					const { offer, model } = choice;
 					const sending = { text, conversation, ref, language, offer, model, free };
-					const { taken, over } = follow(at, mine, sending, {
+					const { taken, over } = follow(at, mine, page, sending, {
 						...answerOf(asked),
 						...{ question: plain(text), subject: form, free },
 					});
@@ -345,7 +363,13 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 				);
 
 			/** Sends the question and follows its answer to the end, whoever still looks. */
-			function follow(at: string, mine: Preparing, sending: Parameters<typeof askOnce>[1], begun: Answer) {
+			function follow(
+				at: string,
+				mine: Preparing,
+				page: string,
+				sending: Parameters<typeof askOnce>[1],
+				begun: Answer,
+			) {
 				let now = begun;
 				// Over once the table asks another backend, or this object ends: then nothing of it is shown any more.
 				const { signal } = life;
@@ -372,7 +396,17 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 					take = done;
 				});
 				answer.set(now);
+				const orders: EditorOrder[] = [];
+				// One after the other, and what fails there is the editor's to tell.
+				let edits: Promise<unknown> = Promise.resolve();
+				const edit = (act: (ctx: Ctx<PiRoamPrincipal>) => Promise<unknown>) => {
+					edits = edits.then(() => (live === undefined ? undefined : act(live))).catch(() => {});
+				};
+				edit((ctx) => editor.aiActs({ acts: true }, ctx));
 				const asking = askOnce(at, sending, {
+					order: (order) => {
+						if (orders.length < ORDERS) orders.push(order);
+					},
 					taken: (conversation, free) => {
 						isTaken = true;
 						now = { ...now, conversation, free };
@@ -402,6 +436,10 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 						);
 						now = { ...now, parts };
 						tell();
+						const isEditor = now.parts.some(
+							(part) => part.kind === "tool" && part.call === call && part.tool === EDITOR_TOOL,
+						);
+						if (isEditor && !signal.aborted) edit((ctx) => editor.heard(ctx));
 					},
 					card: (card) => {
 						if (signal.aborted) return;
@@ -416,6 +454,13 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 				});
 				const outcome = asking.done.then(async (outcome: Outcome) => {
 					const { sent, end, code, words } = outcome;
+					if (!signal.aborted) {
+						edit((ctx) => editor.heard(ctx));
+						// Whoever stopped the answer wants nothing more of it.
+						if (end === "done")
+							for (const order of orders) edit((ctx) => editor.aiWants({ ...order, caller: page }, ctx));
+					}
+					edit((ctx) => editor.aiActs({ acts: false }, ctx));
 					// Refused before it was taken, or never sent: there is no answer to tell of.
 					const nothing = !isTaken && !(sent && end === "lost");
 					now = { ...now, end: sent && end !== "moved" ? end : "unsent", code, words, stopping: false };
@@ -564,7 +609,7 @@ export function serveAi(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				look: ({ subject, conversation, language }, ctx) =>
 					look(reachable(), subject, conversation, language, within(ctx)),
-				ask: ({ question, by, caller }, ctx) => ask(question, by, caller, ctx),
+				ask: ({ question, by, caller, page }, ctx) => ask(question, by, caller, page, ctx),
 				stop: async () => {
 					if (busy?.asking === undefined || answer.value === null) return null;
 					answer.set({ ...answer.value, stopping: true });

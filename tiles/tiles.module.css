@@ -160,6 +160,50 @@
 	background: var(--semantic-color-text-positive);
 }
 
+/* What is computed now, for a finger's page */
+.outcome {
+	margin-block: 10px 14px;
+}
+
+.nowAt {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px 12px;
+	align-items: center;
+	margin-block-end: 12px;
+	padding: 14px;
+	border: 1px solid var(--semantic-color-text-primary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+}
+
+.nowAt > div {
+	display: grid;
+	min-inline-size: 0;
+}
+
+.nowAt > div > b {
+	font-size: 1.25rem;
+	line-height: 1.2;
+	overflow-wrap: anywhere;
+}
+
+.nowAt output {
+	font-size: 2rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
+.nowAt > .bar {
+	grid-column: 1 / -1;
+	block-size: 10px;
+	border-radius: 5px;
+}
+
+.nowAt small {
+	color: var(--semantic-color-text-secondary);
+}
+
 /* Large views */
 .panel {
 	min-inline-size: 0;
@@ -257,6 +301,12 @@
 	block-size: 16px;
 	margin: 0;
 	accent-color: var(--semantic-color-text-primary);
+}
+
+.tick {
+	display: grid;
+	flex: none;
+	place-items: center;
 }
 
 .runWords {
@@ -410,4 +460,40 @@ button.runWords:hover b {
 	display: grid;
 	gap: 6px;
 	margin-block: 10px;
+}
+
+/* The whole picture is pressed to have it large. */
+.picture > button[data-picture-large] {
+	position: absolute;
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+	border: 0;
+	background: none;
+	cursor: pointer;
+}
+
+/* A phone: how a run stands comes below its name, which needs the width. */
+@container (inline-size < 30rem) {
+	.runs li:has(> .tick) {
+		flex-wrap: wrap;
+		gap: 0 8px;
+	}
+
+	.runs li > .tick + .runWords {
+		flex-basis: calc(100% - 60px);
+	}
+
+	.runs li > .tick ~ .runState {
+		flex-direction: row;
+		gap: 12px;
+		inline-size: 100%;
+		padding-inline-start: 56px;
+	}
+}
+
+.previous {
+	margin: 0 0 6px;
+	color: var(--semantic-color-text-warning);
+	font-weight: 600;
 }

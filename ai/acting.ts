@@ -34,6 +34,7 @@ export type Want =
 	| { readonly kind: "resume"; readonly run: string; readonly from: Entry }
 	| { readonly kind: "stop"; readonly run: string }
 	| { readonly kind: "start"; readonly folder: string; readonly name: string; readonly mode: string }
+	| { readonly kind: "export"; readonly format: "png" | "fits" }
 	| { readonly kind: "no"; readonly why: WhyNot; readonly what: string };
 
 /** The card a look was filled in from. `run`: the one to be resumed, as `keyOf` names it. */
@@ -51,7 +52,7 @@ const KNOWN: Readonly<Record<string, readonly string[]>> = {
 const no = (why: WhyNot, what = ""): Want => ({ kind: "no", why, what });
 
 export function wantOf({ tool, given }: Card): Want {
-	if (tool === "tc_live_editor") return no("export");
+	if (tool === "tc_live_editor") return exportOf(given);
 	const known = Object.hasOwn(KNOWN, tool) ? KNOWN[tool]! : undefined;
 	if (known === undefined) return no("notHere");
 	// The backend takes an empty text for none.
@@ -84,6 +85,18 @@ export function wantOf({ tool, given }: Card): Want {
 	if (tool === "tc_lauf_stoppen") return { kind: "stop", run };
 	const from = of("ab_phase");
 	return isEntry(from) ? { kind: "resume", run, from } : no("phase", from);
+}
+
+/** Of the live editor's operations only the export comes as a card. */
+function exportOf(given: Card["given"]): Want {
+	const text = (name: string) => {
+		const json = given.find((one) => one.name === name && !one.long)?.json;
+		return json === undefined ? "" : String(JSON.parse(json));
+	};
+	const format = text("ziel") || "png";
+	return text("operation") === "export" && (format === "png" || format === "fits")
+		? { kind: "export", format }
+		: no("export");
 }
 
 /** A folder without the slashes at its end: written either way it is the same. */

@@ -14,8 +14,9 @@ import { type KindServer, kindServer, type PagePerson, refused, within } from "@
 import type { Param } from "../config/catalog.ts";
 import { type TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
-import { backendOf, Holds, keeperOf, LOST_MS } from "../send-once.ts";
+import { backendOf } from "../send-once.ts";
 import tableServer from "../server.ts";
+import { Holds, keeperOf, LOST_MS } from "../shell/orders.ts";
 import { lastObject, resultIn } from "../tools/calls.ts";
 import { type Order, type OrderKind, orderOf, resultJob, type ToolJob, type ToolPlan } from "../tools/model.ts";
 import { isPlain, isWithin, named, savedFiles, solvedFiles, wcsOf } from "../tools/paths.ts";
@@ -375,6 +376,27 @@ describe("the raw stack", () => {
 	beforeEach(() => {
 		backend.tools.disk.add(`${lights()}/light_1.fits`);
 		backend.tools.disk.add(`${folder()}/bias/bias_1.fits`);
+	});
+
+	it("shows what the backend's own check says of it, and starts none it blocks", async () => {
+		const planned = () =>
+			atTable(async (table, ctx) => {
+				await set(table, ctx, { lights_dir: lights() });
+				const plan1 = await plan(table, ctx, orderOf("stack"));
+				return void seen.push(plan1);
+			});
+		const seen: { kind: string; obstacles: { words: string }[]; notes: { code: string; what: string }[] }[] = [];
+		backend.tools.issues = [{ key: "use_dark", message: "no darks to use", blocking: false }];
+		await planned();
+		backend.tools.issues = [{ key: "sigma_low", message: "must be above 0", blocking: true }];
+		await planned();
+		const [noted, blocked] = seen;
+		assert.equal(noted!.kind, "ready");
+		assert.deepEqual(noted!.notes.at(-1), { code: "checked", what: "use_dark: no darks to use" });
+		assert.deepEqual(
+			[blocked!.kind, blocked!.obstacles.map(({ words }) => words)],
+			["blocked", ["sigma_low: must be above 0"]],
+		);
 	});
 
 	it("runs no program but the saved config's until an owner let it, wherever its own config has it from", async () => {

@@ -140,6 +140,21 @@ export async function readJobs(address: string, signal: AbortSignal): Promise<Ba
 	}));
 }
 
+/** What the backend's own check of a raw stack says of its config; nothing where it has no such check. */
+export async function checkStack(address: string, config: Fields, signal: AbortSignal) {
+	try {
+		const answer = await json(address, "/api/tools/preprocessing/check", SEND, signal, { config });
+		if (!isFields(answer) || !Array.isArray(answer.path_issues)) throw bad("the check");
+		return answer.path_issues.filter(isFields).map((one) => ({
+			words: `${textOf(one.key, 200)}: ${textOf(one.message, 600)}`,
+			blocking: one.blocking === true,
+		}));
+	} catch (error) {
+		if (error instanceof BackendFailure && error.answer?.status === 404) return [];
+		throw error;
+	}
+}
+
 /** Sends an order; answers what the backend said. */
 export async function sendOrder(address: string, path: string, body: Fields, signal: AbortSignal): Promise<Fields> {
 	const answer = await json(address, path, SEND, signal, body);

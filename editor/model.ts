@@ -1,8 +1,21 @@
 // The shapes of the live editor: what everyone at the table sees of it, and what may be asked of it.
-import { arr, bool, int, nul, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, nul, num, obj, oneOf, opt, type Static, str, union } from "../shell/objects.ts";
 
-/** An applied command. `params`: its values as JSON, in one order. */
-export const Step = obj({ type: str({ min: 1, max: 40 }), params: str({ max: 8000 }) });
+/** The longest edge a page shows a picture with, in its screen's pixels. */
+export const Edge = int({ min: 1, max: 100_000 });
+/** The sizes the backend makes pictures in. */
+const EDGES = [480, 960, 1600, 2400] as const;
+/** The size to ask for where `edge` pixels are seen; 0, the whole picture, beyond the largest. */
+export const edgeFor = (edge: number): number => EDGES.find((one) => one >= edge) ?? 0;
+
+/** The name of the picture `key` in a size for `edge`. */
+export function sizedKey(key: string, edge: number | undefined): string {
+	const size = edge === undefined ? 0 : edgeFor(edge);
+	return size === 0 ? key : `${key}@${size}`;
+}
+
+/** An applied command. `params`: its values as JSON, in one order. `ai`: the AI applied it, asked by a person. */
+export const Step = obj({ type: str({ min: 1, max: 40 }), params: str({ max: 8000 }), ai: opt(bool()) });
 export type Step = Static<typeof Step>;
 /**
  * How much of the backend's memory one session may take, in bytes. The backend keeps a picture of 12 bytes a pixel for
@@ -104,6 +117,8 @@ export const Trouble = oneOf(
 	"unclearResult",
 	/** The backend no longer has the picture, and the table shows another run: nobody knows whether the result is the same. */
 	"notShown",
+	/** The AI had taken back steps of people: they are applied again, and what it did in their place is gone. */
+	"aiUndid",
 );
 export type Trouble = Static<typeof Trouble>;
 
@@ -111,6 +126,14 @@ export const Preset = obj({ id: str(), name: str(), steps: int(), updatedAt: str
 export type Preset = Static<typeof Preset>;
 
 /** The editor as everyone at the table sees it. */
+export const OldCopies = obj({
+	count: int(),
+	bytes: num(),
+	/** Each of them; `inUse`: the steps of the run are made on it, so it stays. */
+	files: opt(arr(obj({ file: str(), bytes: num(), inUse: bool() }))),
+});
+export type OldCopies = Static<typeof OldCopies>;
+
 export const Editor = obj({
 	/**
 	 * `closed`: no run is being edited. `paused`: the steps are known, the backend has no session for them. `conflict`:
@@ -133,7 +156,7 @@ export const Editor = obj({
 	file: str(),
 	byName: bool(),
 	/** How many earlier working copies the backend kept of the run, and their size. */
-	old: obj({ count: int(), bytes: num() }),
+	old: OldCopies,
 	/** The steps the backend has saved, while they are others. */
 	theirs: union([Steps, nul()]),
 	/** What is under way, `""` when nothing is. */
@@ -150,6 +173,8 @@ export const Editor = obj({
 	/** The picture is a working copy that may be of an earlier result: this table didn't make its steps, or it has none. */
 	unknownCopy: bool(),
 	presets: arr(Preset),
+	/** The command the AI named without values for it: people set them. `""` without one. */
+	named: str(),
 });
 export type Editor = Static<typeof Editor>;
 export const CLOSED: Editor = {
@@ -170,7 +195,7 @@ export const CLOSED: Editor = {
 		old: { count: 0, bytes: 0 },
 	},
 	...{ busy: "", trouble: "none", words: "", width: 0, height: 0 },
-	...{ picture: "", before: "", original: "", unknownCopy: false, presets: [] },
+	...{ picture: "", before: "", original: "", unknownCopy: false, presets: [], named: "" },
 };
 
 export const REASONS = ["source_changed", "unknown_origin", "copy_and_steps_differ", "other_folder"] as const;
@@ -200,8 +225,10 @@ const sure = bool();
 const Seeing = union([
 	obj({ kind: oneOf("apply"), seen, step: Step }),
 	obj({ kind: oneOf("undo", "redo", "reset"), seen }),
-	/** Begins from the new result and applies the steps to it. */
-	obj({ kind: oneOf("restart"), seen, sure }),
+	/** Takes back one step of the AI alone, `at` its place; those after it are applied again. */
+	obj({ kind: oneOf("remove"), seen, at: int({ min: 0, max: 1000 }) }),
+	/** Begins from the new result and applies the steps to it; `fresh`: without them, they are kept aside. */
+	obj({ kind: oneOf("restart"), seen, sure, fresh: opt(bool()) }),
 	/** Applies the steps kept aside as `id`. */
 	obj({ kind: oneOf("reuse"), seen, id: str({ max: 64 }) }),
 	obj({ kind: oneOf("applyPreset"), seen, id: str({ min: 1, max: 80 }) }),
@@ -220,6 +247,8 @@ export const Order = union([
 	obj({ kind: oneOf("takeTheirs", "takeMine"), shown: Steps, sure, chosen: opt(Chosen) }),
 	obj({ kind: oneOf("dropAside"), id: str({ max: 64 }) }),
 	obj({ kind: oneOf("close", "readPresets") }),
+	/** Deletes one of the earlier working copies the backend kept of the run. */
+	obj({ kind: oneOf("deleteCopy"), file: str({ max: 300 }) }),
 ]);
 export type Order = Static<typeof Order>;
 
@@ -236,7 +265,7 @@ export const Done = obj({
 export type Done = Static<typeof Done>;
 
 /** A look at a step before it is applied. */
-export const PreviewArgs = obj({ seen, step: Step });
+export const PreviewArgs = obj({ seen, step: Step, edge: opt(Edge) });
 /** `url`: the picture's address; `""` when the edited picture is another one by now. */
 export const Previewed = obj({ url: str(), words: str() });
 export type Previewed = Static<typeof Previewed>;

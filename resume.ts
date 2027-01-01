@@ -1,7 +1,7 @@
 // Resuming a run, the one thing here that writes into a run's folder and starts a computation. First a plan: what the
 // run's own config would become, from which phase on it is computed anew, and what speaks against it. A start makes the
 // plan again and is sent only when that is the very one a person confirmed (`run-control-object.ts`).
-import { createHash } from "node:crypto";
+
 import { checkConfig } from "./backend/config.ts";
 import { differences } from "./backend/config-changes.ts";
 import { BackendFailure, problemOf } from "./backend/failure.ts";
@@ -31,6 +31,7 @@ import { programChanges, programsAmong, programsOf } from "./programs.ts";
 import type { Protocol } from "./protocol.ts";
 import type { Obstacle, Option, Plan } from "./run-control.ts";
 import { busyBy, busyOf, foldersOf } from "./send-once.ts";
+import { createHash } from "./shell/runtime.ts";
 
 /** What the table knows as a plan is made. */
 export type Table = {
@@ -48,7 +49,13 @@ export type Table = {
 	readonly params: ReadonlyMap<string, Param>;
 };
 /** `paths`: the changes chosen, null for all of the draft that count. `from`: the phase chosen, null for the latest that does. */
-export type Wanted = { readonly run: RunRef; readonly paths: readonly string[] | null; readonly from: Entry | null };
+export type Wanted = {
+	readonly run: RunRef;
+	readonly paths: readonly string[] | null;
+	readonly from: Entry | null;
+	/** The run's config as a person wrote it, in the place of chosen changes. */
+	readonly text?: string;
+};
 /** A plan with what would be sent: `yaml` null leaves the run's config as it is. */
 export type Looked = { readonly plan: Plan; readonly yaml: string | null };
 
@@ -130,6 +137,20 @@ async function look(table: Table, wanted: Wanted, signal: AbortSignal): Promise<
 	}
 	const wants = (path: string) =>
 		wanted.paths === null ? offered.get(path)?.isSaved === false : wanted.paths.includes(path);
+	// With a text of one's own, what it changes in the run's config is what is chosen.
+	const written = wanted.text === undefined ? undefined : configValues(wanted.text);
+	if (wanted.text !== undefined) {
+		if (written === undefined || written.size === 0) {
+			return { plan: { ...plan, obstacles: [...obstacles, obstacle("noText")] }, yaml: null };
+		}
+		offered.clear();
+		for (const key of new Set([...own.keys(), ...written.keys()])) {
+			const json = written.get(key) ?? params.get(key)?.fallback;
+			// One the text no longer names and the backend has no default for is gone all the same.
+			if (json !== runValue(key)) offered.set(key, { json: json ?? "null", source: "", isSaved: false });
+		}
+		wanted = { ...wanted, paths: [...offered.keys()] };
+	}
 	const effects = new Map<string, Effect>();
 	const values: Values = (path) => {
 		const before = runValue(path);
@@ -202,10 +223,16 @@ async function look(table: Table, wanted: Wanted, signal: AbortSignal): Promise<
 	const entered = entries.find(({ phase }) => phase === from)?.obstacle ?? null;
 	if (entered !== null) obstacles.push(entered);
 
-	const changes = chosen.map(({ key }) => ({ path: key, ...offered.get(key)! }));
+	// The text is sent whole: a part of it that does nothing on a resume would be taken for done.
+	if (wanted.text !== undefined) {
+		const useless = options.filter(({ useless }) => useless !== "").map(({ key }) => key);
+		if (useless.length > 0) obstacles.push(obstacle("textUseless", useless.join(", ")));
+	}
+	const changes = wanted.text === undefined ? chosen.map(({ key }) => ({ path: key, ...offered.get(key)! })) : [];
 	const changed = withChanges(yaml, changes);
 	if (!changed.ok) obstacles.push(obstacle("unwritable", changed.path));
-	const sent = changed.ok && changes.length > 0 ? changed.text : null;
+	const spliced = changed.ok && changes.length > 0 ? changed.text : null;
+	const sent = wanted.text === undefined ? spliced : wanted.text === yaml ? null : wanted.text;
 
 	const without = {
 		stretchOff: values("hypermetric_stretch.enabled").after === "false",

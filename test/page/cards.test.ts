@@ -157,6 +157,24 @@ describe("a card on a desktop", { skip: BROWSER_SKIP }, () => {
 		clean();
 	});
 
+	it("opens the live editor's export, which asks before it writes, and is dismissed once it did", async () => {
+		await open();
+		await click("[data-view=editor]");
+		await click("[data-editor-open]");
+		await shows("[data-export]");
+		await proposed(["tc_live_editor", { operation: "export", ziel: "png", sitzung: "s" }, "Export"]);
+		await click(of(1, "[data-card-export]"));
+		await shows("[data-large=editor] [data-export-asked]");
+		await shot("export");
+		assert.deepEqual(wrote(), [], "opening it writes nothing");
+		await click("[data-export-write]");
+		await says("[data-exported]", ".png");
+		await click("[data-view=ai]");
+		await shows(`[data-ai-card=${cardId(1)}][data-state=dismissed]`);
+		assert.deepEqual(wrote(), ["verwerfen"]);
+		clean();
+	});
+
 	it("sends nothing once it ran out while the look was open, until it is left out of it", async () => {
 		await open();
 		await proposed(["tc_lauf_fortsetzen", { lauf: "night-2", ab_phase: "BGE" }]);
@@ -302,7 +320,7 @@ describe("a card on a desktop", { skip: BROWSER_SKIP }, () => {
 			["tc_lauf_fortsetzen", { lauf: "night-2", ab_phase: "REGISTRATION" }],
 			["tc_lauf_fortsetzen", { lauf: "night-1", ab_phase: "PCC" }],
 			["tc_lauf_stoppen", { lauf: "night-9" }],
-			["tc_live_editor", { operation: "export", sitzung: "s", ziel: "png" }],
+			["tc_live_editor", { operation: "export", sitzung: "s", ziel: "tiff" }],
 			["tc_lauf_starten", { eingabe_ordner: [LIGHTS], muster: "*.fits" }],
 			["tc_lauf_starten", { eingabe_ordner: [LIGHTS], farbmodus: "MONO" }],
 		);

@@ -1,8 +1,9 @@
 // What the server's files share of the tools: what a table keeps of them, and its object.
-import { arr, bool, bytes, method, nul, obj, type Static, str, union } from "@earendil-works/pi-roam/v1";
+
 import { TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import { Released, Unclear } from "../run-control.ts";
+import { arr, bool, bytes, method, nul, obj, type Static, str, union } from "../shell/objects.ts";
 import {
 	Agreed,
 	Look,

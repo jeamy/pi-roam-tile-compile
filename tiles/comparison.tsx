@@ -5,11 +5,15 @@ import { useAiWords } from "../ai/state.tsx";
 import { AskAi } from "../ai/tile.tsx";
 import type { Candidate, Compared, Comparison, Measures } from "../contract.ts";
 import { Viewer } from "../editor/viewer.tsx";
+import { filesMessages } from "../files-messages.ts";
+import { edgeFor, sized } from "../picture-sizes.ts";
+import { ErrorLine, useMessages } from "../shell/page.ts";
 import type { Reading } from "../table-view.tsx";
-import { candidateName, dayTime, useWords } from "../words.ts";
+import { candidateName, dayTime, statusWord, useWords } from "../words.ts";
 import { AskAgainButton, FramesUsed, Measure, NotYet, RunIsOver, StarWidth } from "./parts.tsx";
 import { useResultUrl } from "./picture.tsx";
 import styles from "./tiles.module.css";
+import { useServed } from "./use-file.ts";
 
 export function Candidates({ measures: { candidates, selected, reason } }: { readonly measures: Measures }) {
 	const t = useWords();
@@ -73,9 +77,11 @@ function ComparedPictures({ runs, read }: { readonly runs: readonly Compared[]; 
 	const t = useWords();
 	const [open, setOpen] = useState(false);
 	const [before, after] = runs;
+	// They are zoomed into: more than the page shows at first.
+	const [edge] = useState(() => edgeFor(innerWidth * 2, devicePixelRatio));
 	const [left, right] = [
-		useResultUrl(read, open ? (before?.picture?.key ?? "") : ""),
-		useResultUrl(read, open ? (after?.picture?.key ?? "") : ""),
+		useResultUrl(read, open ? sized(before?.picture?.key ?? "", edge) : ""),
+		useResultUrl(read, open ? sized(after?.picture?.key ?? "", edge) : ""),
 	];
 	const [size, setSize] = useState({ width: 3, height: 2 });
 	if (before?.picture == null || after?.picture == null) return null;
@@ -124,6 +130,8 @@ function ComparedPictures({ runs, read }: { readonly runs: readonly Compared[]; 
 export function ComparisonTables(props: { readonly comparison: Comparison; readonly read: Reading | undefined }) {
 	const { state, runs, changes } = props.comparison;
 	const t = useWords();
+	const m = useMessages(filesMessages).t;
+	const served = useServed(props.read);
 	if (state === "none") return <p className={styles.quiet}>{t("comparisonNone")}</p>;
 	const heads = runs.map(({ run }) => (
 		<th key={JSON.stringify([run.id, run.dir])} scope="col">
@@ -145,6 +153,27 @@ export function ComparisonTables(props: { readonly comparison: Comparison; reado
 							</tr>
 						</thead>
 						<tbody>
+							<Row runs={runs} title={m("state")}>
+								{({ run }) => statusWord(t, run.status)}
+							</Row>
+							<Row runs={runs} title={m("report")}>
+								{({ report, run }) =>
+									report == null ? (
+										<span className={styles.quiet}>{m("noReport")}</span>
+									) : (
+										<Button
+											data-compared-report={run.id}
+											hierarchy="tertiary"
+											onClick={() =>
+												props.read &&
+												void served.open((ctx) => props.read!.reportUrl({ key: report.key }, ctx))
+											}
+										>
+											{m("openReport")}
+										</Button>
+									)
+								}
+							</Row>
 							<Row runs={runs} title={t("starWidth")}>
 								{({ measures }) => <StarWidth measures={measures} />}
 							</Row>
@@ -171,6 +200,7 @@ export function ComparisonTables(props: { readonly comparison: Comparison; reado
 					</table>
 				</div>
 			)}
+			<ErrorLine text={served.error} />
 			{state === "ready" && runs.length === 2 && (
 				<ComparedPictures
 					key={runs.map(({ picture }) => picture?.key ?? "").join(" ")}

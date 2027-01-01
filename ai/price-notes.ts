@@ -1,5 +1,8 @@
 // What an owner last saved as prices from a table, and what Pi listed then: by that a price of their own is told from one
 // that only waits to be taken over, and a change in Pi's list is seen. The backend keeps none of it.
+
+import { tileCompilePlugin } from "../plugin.ts";
+import { backendOf } from "../send-once.ts";
 import {
 	bool,
 	type Context,
@@ -11,9 +14,7 @@ import {
 	type Reference,
 	type Static,
 	str,
-} from "@earendil-works/pi-roam/v1";
-import { tileCompilePlugin } from "../plugin.ts";
-import { backendOf } from "../send-once.ts";
+} from "../shell/objects.ts";
 import type { Stored } from "./calls.ts";
 import { Noted, type Price, type Settings } from "./model.ts";
 import { isDearer, standOf } from "./prices.ts";

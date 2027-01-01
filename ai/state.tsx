@@ -1,9 +1,10 @@
 // The AI on the page: whom it is there for, the question being written, and the way to it from the other tiles. What is
 // written is this page's own until it is sent; the conversation is the table's.
-import { PI_WORKSPACE, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { type Hold, useAction, useHeld, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
 import type { TableId } from "../contract.ts";
+import { PI_WORKSPACE, uuidv7, type WorkspaceId } from "../shell/objects.ts";
+import { type Hold, useAction, useHeld, useMessages, useWorkspace } from "../shell/page.ts";
 import { aiMessages } from "./messages.ts";
 import type { Brief, Looked, Subject } from "./model.ts";
 import { AiTalk } from "./own.ts";

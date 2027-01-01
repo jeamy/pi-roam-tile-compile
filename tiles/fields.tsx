@@ -3,6 +3,8 @@
 import { Button } from "@earendil-works/elanor-react";
 import { type ReactNode, useId, useState } from "react";
 import { type Outcome, useDesk } from "../desk.tsx";
+import { useFull } from "../mobile/full.tsx";
+import { useIsPhone } from "../mobile/shape.ts";
 import { useWords } from "../words.ts";
 import styles from "./desk.module.css";
 import { FolderPicker } from "./folder-picker.tsx";
@@ -86,7 +88,12 @@ export function PathField(props: {
 	const { value, files, accept, onTake, disabled } = props;
 	const t = useWords();
 	const { machine, doing } = useDesk();
-	const [open, setOpen] = useState(false);
+	const [beside, setBeside] = useState(false);
+	// On a phone the folders fill the page, and Back leads here again.
+	const isPhone = useIsPhone();
+	const full = useFull();
+	const open = isPhone ? full.isOpen : beside;
+	const setOpen = (to: boolean) => (!isPhone ? setBeside(to) : to ? full.show() : full.close());
 	return (
 		<>
 			<span className={styles.path}>

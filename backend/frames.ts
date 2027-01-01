@@ -4,9 +4,9 @@
 // out: the runner then predicts its position from the other frames, and leaves it out only when its stars are off that
 // position by more than the config's limit, or can't be measured.
 
-import { createHash } from "node:crypto";
 import { atCeiling, FWHM_UNSURE, LIMITS } from "../checks.ts";
 import type { FrameGroup, FrameStats, FrameValues } from "../contract.ts";
+import { createHash } from "../shell/runtime.ts";
 import { type Fields, fieldsAt, isFields, listOf, numberOf, positiveOf, textOf } from "./parse.ts";
 
 export type Frames = { readonly stats: FrameStats | null; readonly values: FrameValues };

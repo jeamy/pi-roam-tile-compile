@@ -158,6 +158,11 @@ function handOf(look: Look) {
 	const push = async (selector: string) => {
 		await browser.wait(`${find(selector)}?.disabled !== true`);
 		await bring(selector);
+		// A picture that arrives or a tile that grows moves it: pressed once it rests, and brought again if it went away.
+		await browser.evaluate(
+			`new Promise((done) => { let last = ""; let same = 0; const look = () => { const r = ${find(selector)}?.getBoundingClientRect(); const now = r === undefined || [...document.images].some((one) => !one.complete) ? "" : [r.left, r.top, r.width].join(); same = now !== "" && now === last ? same + 1 : 0; last = now; if (same >= 20) done(true); else requestAnimationFrame(look); }; look(); })`,
+		);
+		await bring(selector);
 		await browser.settled(selector);
 		if (!isPhone) return browser.click(selector);
 		const box = await browser.box(selector);
@@ -173,7 +178,7 @@ function handOf(look: Look) {
 		at: async (tile: TileName): Promise<string> => {
 			if (!isPhone) return `[data-tile=${tile}]`;
 			if ((await browser.evaluate(`${find("[data-large]")} !== null`)) as boolean) {
-				await push("[data-large] > header button");
+				await push("[data-large] > header button:not([data-ai-side-toggle])");
 			}
 			await push(`[data-card=${tile}]`);
 			return `[data-large=${tile}]`;
@@ -243,7 +248,7 @@ for (const look of ["opened", "moved", "phone"] as const) {
 			await confirm("[data-start-confirm]");
 			await until(() => backend.starts.length === 1, "the start");
 			await shows("[data-large=monitor]");
-			await push("[data-large=monitor] > header button");
+			await push("[data-large=monitor] > header button:not([data-ai-side-toggle])");
 			const tile = await at("monitor");
 			await push(`${tile} [data-stop]`);
 			await confirm("[data-stop-confirm]");
@@ -269,11 +274,8 @@ for (const look of ["opened", "moved", "phone"] as const) {
 			await type(`${tile} [data-field="pcc.k_max"]`, "3.2");
 			await key("Enter");
 			await says(tile, "1 change");
-			if (isPhone) {
-				await type("[data-search]", "");
-				await key("Enter");
-				await push("[data-group=groupChanged]");
-			} else await push(`${tile} [data-to-save]`);
+			if (isPhone) await push("[data-review-open]");
+			else await push(`${tile} [data-to-save]`);
 			await push("[data-review]");
 			await push("[data-save]");
 			await says("[data-saved=saved]", "Config saved.");
@@ -295,12 +297,12 @@ for (const look of ["opened", "moved", "phone"] as const) {
 
 		it("the calibration is set", async () => {
 			backend.folders["/made-up"] = [{ name: "master.fits", type: "file" }];
-			const { at, push, browser } = await open(look);
+			const { at, push, browser, isPhone } = await open(look);
 			const source = `${await at("calibration")} [data-source=dark]`;
 			await push(`${source} [role=switch]`);
 			await browser.wait(`${find(`${source} [role=switch]`)}.checked`);
 			// A list of the browser's own: it opens on the press, and the keys choose in it.
-			const select = `${source} header select`;
+			const select = `${source}${isPhone ? "" : " header"} select`;
 			await push(select);
 			assert.equal(await browser.evaluate(`document.activeElement === ${find(select)}`), true);
 			await key("ArrowDown");
@@ -317,6 +319,7 @@ for (const look of ["opened", "moved", "phone"] as const) {
 		it("a situation is chosen, and taken back", async () => {
 			const { at, push, isPhone } = await open(look);
 			await at("parameters");
+			if (isPhone) await push("[data-more-values] summary");
 			await push("[data-situation=fewFrames]");
 			await shows("[data-situation=fewFrames][aria-pressed=true]");
 			if (!isPhone) await shows("[data-changes]");
@@ -344,7 +347,7 @@ for (const look of ["opened", "moved", "phone"] as const) {
 				await key("Enter");
 				await shows(`[data-large=lights] [data-filter=${filter}]`);
 			}
-			if (!isPhone) await push("[data-large=lights] > header button");
+			if (!isPhone) await push("[data-large=lights] > header button:not([data-ai-side-toggle])");
 			await push(`${await at("monitor")} [data-new-run]`);
 			await shows("[data-start=ready]");
 			await push("[data-start-go]");
@@ -382,7 +385,7 @@ for (const look of ["opened", "moved", "phone"] as const) {
 			backend.editor.elsewhere(run.id, { type: "contrast", params: { amount: 0.5 } });
 			if (isPhone) await push("[data-undo-step]");
 			else {
-				await push("[data-large=editor] > header button");
+				await push("[data-large=editor] > header button:not([data-ai-side-toggle])");
 				await push(`${tile} [data-tile-undo]`);
 				await says(tile, "Nothing was written over.");
 				await push(`${tile} [data-editor-large]`);
@@ -430,11 +433,14 @@ for (const look of ["opened", "moved", "phone"] as const) {
 				}
 				await push(`${tile} [data-open-tools]`);
 			}
+			if (isPhone) await push("[data-tool-part=picture]");
 			await push("[data-from-run=image]");
 			await push("[data-folder-picker] li button");
 			await gone("[data-folder-picker]");
+			if (isPhone) await push("[data-tool-part=astap]");
 			await push("[data-look=astap]");
 			await shows("[data-astap=found]");
+			if (isPhone) await push("[data-tool-part=start]");
 			await push("[data-order=solve]");
 			await push("[data-tool-confirm] [data-agree=intoRun]");
 			await push("[data-tool-confirm] [data-things-confirm-go]");
@@ -456,7 +462,7 @@ for (const look of ["opened", "moved", "phone"] as const) {
 			await push("[data-apply]");
 			await shows("[data-steps='1']");
 			if (!isPhone) {
-				await push("[data-large=editor] > header button");
+				await push("[data-large=editor] > header button:not([data-ai-side-toggle])");
 				await push(`${tile} [data-tile-undo]`);
 				await until(() => [...backend.editor.sessions.values()][0]?.steps.length === 0, "the step taken back");
 				await push(`${tile} [data-tile-redo]`);

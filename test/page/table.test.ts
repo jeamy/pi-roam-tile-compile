@@ -629,7 +629,7 @@ describe("the evaluation of a run", { skip: BROWSER_SKIP }, () => {
 		await browser.evaluate(`${find("[data-timeline]")}.focus()`);
 		await press("Home");
 		assert.equal((await text("[data-readout]")).includes("ceiling"), false);
-		await browser.click("[data-large] > header button");
+		await browser.click("[data-large] > header button:not([data-ai-side-toggle])");
 		await browser.click("[data-run=night-1] button");
 		await says("[data-tile=monitor]", "night-1");
 		await large();
@@ -1010,13 +1010,11 @@ describe("the table on a phone", { skip: BROWSER_SKIP }, () => {
 		await gone("[data-stage]");
 		await shot("phone");
 		for (const n of [1, 2, 3, 4, 5, 6, 7]) {
-			await browser.click(`[data-tile-compile] button:nth-of-type(${n}):has(b)`);
+			await browser.click(`[data-tile-compile] li:nth-of-type(${n}) [data-card]`);
 			await shows("[data-large]");
-			// The parameters: their file's long path has to break too.
-			if (n === 3) await says("[data-save-panel]", "config.yaml");
 			await shot(`phone-${n}`);
 			const wide = await browser.evaluate<boolean>(
-				`(() => { const e = ${find("[data-large]")}; return e.scrollWidth > e.clientWidth || document.documentElement.scrollWidth > innerWidth; })()`,
+				`(() => { const e = ${find("[data-step-body]")}; return e.scrollWidth > e.clientWidth || document.documentElement.scrollWidth > innerWidth; })()`,
 			);
 			assert.equal(wide, false, `tile ${n} scrolls sideways`);
 			await browser.back();

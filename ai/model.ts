@@ -1,8 +1,9 @@
 // What the AI chat shows and what can be asked of it: the shapes the server and the page share. The conversations are the
 // backend's. They cost its owner money and tell of the runs, so none of this is a part of the table everyone reads: it is
 // held apart (`own.ts`), by an Admin of the Pi alone.
-import { arr, bool, int, map, nul, num, obj, oneOf, type Static, str, union } from "@earendil-works/pi-roam/v1";
+
 import { Problem, RunRef } from "../contract.ts";
+import { arr, bool, int, map, nul, num, obj, oneOf, opt, type Static, str, union } from "../shell/objects.ts";
 
 const MaybeNumber = union([num(), nul()]);
 const MaybeText = union([str(), nul()]);
@@ -227,8 +228,8 @@ export const Subject = union([
 	/** A line of a run's log, found by its text. */
 	obj({ kind: oneOf("log"), run: RunRef, text: str({ min: 1, max: SELECTION_CHARS }) }),
 	obj({ kind: oneOf("file"), run: RunRef, path: str({ min: 1, max: 1024 }) }),
-	/** A live editor's picture, by its session. */
-	obj({ kind: oneOf("edit"), session: str({ min: 1, max: 200 }) }),
+	/** The picture open in the table's live editor, which the AI may add steps to. */
+	obj({ kind: oneOf("edit") }),
 ]);
 export type Subject = Static<typeof Subject>;
 
@@ -316,6 +317,8 @@ export const Learned = obj({
 	files: str(),
 	excluded: bool(),
 	why: str(),
+	/** Whether a small picture of its result is archived. */
+	preview: bool(),
 });
 export type Learned = Static<typeof Learned>;
 export const Snapshot = obj({ id: str(), at: str(), status: str(), stage: str(), issues: int() });
@@ -354,6 +357,8 @@ export const Settings = obj({
 	/** The backend left out the tiers it was last sent. */
 	noTiers: bool(),
 	budget: MaybeNumber,
+	/** Where an MCP client connects; `token`: whether it has to show one. */
+	mcp: opt(obj({ address: str(), token: bool() })),
 });
 export type Settings = Static<typeof Settings>;
 

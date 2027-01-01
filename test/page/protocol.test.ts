@@ -367,13 +367,14 @@ describe("the log on a phone", { skip: BROWSER_SKIP }, () => {
 		await says("[data-card=protocol] [data-ending=stopped]", "Stopped, ");
 		await shot("phone");
 		await browser.click("[data-card=protocol]");
-		await shows("[data-large=protocol] [data-step]");
-		await browser.click("[data-part=warnings]");
+		// What asks for a look comes first.
 		await browser.click("[data-group='29'] summary");
 		await browser.click("[data-case] [data-raw]");
 		await shows("[data-case] pre");
 		await shot("phone-large");
-		const wide = `(() => { const e = ${find("[data-large]")}; return e.scrollWidth > e.clientWidth || document.documentElement.scrollWidth > innerWidth; })()`;
+		const wide = `(() => { const e = ${find("[data-step-body]")}; return e.scrollWidth > e.clientWidth || document.documentElement.scrollWidth > innerWidth; })()`;
 		assert.equal(await browser.evaluate(wide), false);
+		await browser.click("[data-part=course]");
+		await shows("[data-large=protocol] [data-step]");
 	});
 });

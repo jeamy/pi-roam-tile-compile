@@ -1,0 +1,22 @@
+.note {
+	color: var(--color-text-secondary, inherit);
+	font-size: 0.875rem;
+}
+
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.list li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 0.75rem;
+	align-items: center;
+	min-block-size: 2.5rem;
+}
+
+.list code {
+	overflow-wrap: anywhere;
+}

@@ -216,7 +216,7 @@ describe("a preview", () => {
 			);
 			assert.deepEqual(backend.previews[0]?.body, {
 				...{ run_dir: run.dir, params: { poly_degree: 3, rbf_smooth: 4.5, patch_size: 35 }, view: "diagnostics" },
-				...{ exclusion_polygons: [], manual_sample_points: [] },
+				...{ exclusion_polygons: [], manual_sample_points: [], edge: 1600 },
 			});
 			const shown = (await until(table.previews!, ({ bge }) => bge !== null, within("the preview", ctx))).bge!;
 			assert.deepEqual([shown.width, shown.height, shown.channels.length, shown.points.length], [160, 100, 3, 40]);

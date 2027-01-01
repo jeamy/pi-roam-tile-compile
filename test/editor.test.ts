@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import type { Run } from "../contract.ts";
+import { Calls } from "../editor/calls.ts";
 import {
 	type Editor,
 	type KeptEditor,
@@ -266,7 +267,7 @@ describe("the editor", () => {
 		assert.deepEqual([table.steps, table.editor.redo], [["brightness"], [CONTRAST]]);
 		await table.press("redo");
 		assert.deepEqual([table.steps, table.editor.redo], [["brightness", "contrast"], []]);
-		assert.ok(table.session.picture(table.editor.picture)!.length > 500);
+		assert.ok((await table.session.picture(table.editor.picture))!.length > 500);
 		await table.press("reset");
 		assert.deepEqual([table.steps, table.editor.picture], [[], original]);
 		assert.deepEqual(table.aside, { run: "night-1", steps: [BRIGHT, CONTRAST] });
@@ -291,11 +292,50 @@ describe("the editor", () => {
 		);
 	});
 
+	it("has the picture made in the size of a page where the backend can, and serves the whole one else", async () => {
+		const table = new Table();
+		await table.open();
+		const { picture, original } = table.editor;
+		const whole = (await table.session.picture(picture))!;
+		const small = (await table.session.picture(`${picture}@480`))!;
+		assert.ok(small.length !== whole.length && small[0] === 0xff);
+		assert.deepEqual(backend.editor.sized, [480]);
+		await table.session.picture(`${picture}@480`);
+		assert.deepEqual(backend.editor.sized, [480], "once");
+		await table.apply(BRIGHT);
+		// The backend has the picture of now alone; what was made before is kept.
+		assert.equal((await table.session.picture(`${original}@480`))!.length, small.length);
+		assert.equal((await table.session.picture(`${original}@960`))!.length, whole.length);
+		assert.equal(await table.session.picture("unknown@480"), undefined);
+		const older = new Table();
+		backend.editor.sizes = false;
+		await older.open("result-1", "night-2");
+		const own = older.editor.picture;
+		const all = (await older.session.picture(own))!.length;
+		assert.equal((await older.session.picture(`${own}@480`))!.length, all);
+	});
+
+	it("has answers come without a picture where it is fetched small, and with one from an older backend", async () => {
+		for (const sizes of [true, false]) {
+			backend.editor.sizes = sizes;
+			const calls = new Calls(backend.address, 960);
+			const signal = AbortSignal.timeout(10_000);
+			const { id, dir } = backend.runs[0]!;
+			const made = await calls.create({ id, dir }, signal);
+			const changed = await calls.apply(made.session, [BRIGHT], signal);
+			const { jpeg } = await calls.state(made.session, true, signal);
+			assert.deepEqual([changed.jpeg[0], jpeg![0]], [0xff, 0xff]);
+			assert.equal(backend.posts.findLast(({ path }) => path.endsWith("/reapply"))?.body.image, false);
+			assert.deepEqual(backend.editor.sized.splice(0), sizes ? [960, 960] : []);
+			await calls.close(made.session, signal);
+		}
+	});
+
 	it("shows what a step would do without a step", async () => {
 		const table = new Table();
 		await table.open();
 		const { key } = await table.session.look(table.editor.picture, BRIGHT);
-		assert.ok(table.session.picture(key)!.length > 500);
+		assert.ok((await table.session.picture(key))!.length > 500);
 		assert.equal((await table.session.look("another picture", BRIGHT)).key, "");
 		assert.equal((await table.session.look(table.editor.picture, stepOf("contrast", { amount: 7 }))).key, "");
 		assert.deepEqual([table.steps, calls("/reapply"), backend.editor.saved.size], [[], 0, 0]);
@@ -1124,8 +1164,12 @@ it("says what the backend kept, what it could not save, and what holds its memor
 	Object.assign(backend.editor, { old: [174e6, 100e6], unsaved: 3 });
 	const table = new Table();
 	await table.open();
-	assert.deepEqual([table.editor.old, table.editor.phase], [{ count: 2, bytes: 274e6 }, "open"]);
+	const { files, ...old } = table.editor.old;
+	assert.deepEqual([old, table.editor.phase], [{ count: 2, bytes: 274e6 }, "open"]);
 	assert.deepEqual([table.editor.trouble, table.editor.words], ["unsavedElsewhere", "3"]);
+	// One of them is deleted, and the list is told anew.
+	assert.equal((await table.session.order({ kind: "deleteCopy", file: files![1]!.file }, undefined)).kind, "done");
+	assert.deepEqual([table.editor.old.count, table.editor.old.bytes], [1, 174e6]);
 	backend.editor.holds = ["night-7", "night-8"];
 	const other = new Table();
 	await other.open("result-2", "night-2");

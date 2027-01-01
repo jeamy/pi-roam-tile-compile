@@ -1,11 +1,22 @@
 // Each frame's measures, one curve below the other with one pointer over all: by mouse, touch, keys or number.
 import { Button } from "@earendil-works/elanor-react";
-import { useAction } from "@earendil-works/pi-roam/v1/web";
-import { type KeyboardEvent, memo, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+	createContext,
+	type KeyboardEvent,
+	memo,
+	type PointerEvent,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useAiWords } from "../ai/state.tsx";
 import { AskAi } from "../ai/tile.tsx";
 import { atCeiling, FWHM_CEILING, FWHM_UNSURE } from "../checks.ts";
 import type { FrameValues, Measures, RunRef } from "../contract.ts";
+import { useIsTouched } from "../mobile/shape.ts";
+import { useAction } from "../shell/page.ts";
 import type { Reading } from "../table-view.tsx";
 import { useWords } from "../words.ts";
 import { heightOf, lineOf, rangeOf, stretchesOf } from "./course.ts";
@@ -22,6 +33,9 @@ const CURVES = [
 	{ of: "correlation", title: "frameCorrelation", look: "frames", most: 1 },
 	{ of: "weight", title: "frameWeight", look: "run" },
 ] as const satisfies readonly { of: Column; title: string; look: string; log?: true; most?: number }[];
+
+/** The frame the pointer is at, for what is drawn beside it in each curve; none where a mouse points, which hides nothing. */
+const Under = createContext<number | undefined>(undefined);
 
 const [WIDTH, HEIGHT] = [1000, 74];
 /** How far the page keys go. */
@@ -115,6 +129,7 @@ function Curves({ values, run }: { readonly values: FrameValues; readonly run: R
 		const { left, width } = event.currentTarget.getBoundingClientRect();
 		goTo(Math.floor(((event.clientX - left) / width) * count));
 	};
+	const isTouched = useIsTouched();
 	const pointing = useRef(false);
 	const letGo = () => {
 		pointing.current = false;
@@ -173,7 +188,9 @@ function Curves({ values, run }: { readonly values: FrameValues; readonly run: R
 				<AskFrame at={at} run={run} state={state} values={values} />
 			</div>
 			<div className={styles.timeline}>
-				<Drawn values={values} />
+				<Under.Provider value={isTouched ? at : undefined}>
+					<Drawn values={values} />
+				</Under.Provider>
 				<i
 					aria-hidden="true"
 					className={styles.cursor}
@@ -248,6 +265,21 @@ function valueText(t: ReturnType<typeof useWords>, of: Column, value: number | n
 	return of === "fwhm" ? t("px", text) : text;
 }
 
+/** A curve's value where the finger is, beside it: the finger hides the place, and the numbers above may be out of sight. */
+function ValueUnder({ of, values }: { readonly of: Column; readonly values: FrameValues }) {
+	const t = useWords();
+	const at = useContext(Under);
+	if (at === undefined) return null;
+	const part = (at + 0.5) / values.fwhm.length;
+	const side = part > 0.5 ? { insetInlineEnd: `${(1 - part) * 100}%` } : { insetInlineStart: `${part * 100}%` };
+	return (
+		<span aria-hidden="true" className={styles.under} data-under={of} style={side}>
+			{of === "fwhm" && <small>{t("frame", at + 1)}</small>}
+			{valueText(t, of, values[of][at] ?? null)}
+		</span>
+	);
+}
+
 /** The curves alone: drawn once, however the pointer moves. */
 const Drawn = memo(function Drawn({ values }: { readonly values: FrameValues }) {
 	const t = useWords();
@@ -280,25 +312,28 @@ const Drawn = memo(function Drawn({ values }: { readonly values: FrameValues }) 
 						<NotYet />
 					</p>
 				) : (
-					<svg aria-hidden="true" data-curve={of} preserveAspectRatio="none" viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
-						{lost.map(([from, to]) => (
-							<rect
-								height={HEIGHT}
-								key={from}
-								width={((to - from + 1) / count) * WIDTH}
-								x={(from / count) * WIDTH}
-								y={0}
-							/>
-						))}
-						{ceiling && (
-							<path
-								d={`M0 ${heightOf(FWHM_UNSURE, range, HEIGHT).toFixed(1)}H${WIDTH}`}
-								data-ceiling=""
-								data-look="ceiling"
-							/>
-						)}
-						<path d={lineOf(values[of], range, WIDTH, HEIGHT, log)} data-look={look} />
-					</svg>
+					<div className={styles.plot}>
+						<svg aria-hidden="true" data-curve={of} preserveAspectRatio="none" viewBox={`0 0 ${WIDTH} ${HEIGHT}`}>
+							{lost.map(([from, to]) => (
+								<rect
+									height={HEIGHT}
+									key={from}
+									width={((to - from + 1) / count) * WIDTH}
+									x={(from / count) * WIDTH}
+									y={0}
+								/>
+							))}
+							{ceiling && (
+								<path
+									d={`M0 ${heightOf(FWHM_UNSURE, range, HEIGHT).toFixed(1)}H${WIDTH}`}
+									data-ceiling=""
+									data-look="ceiling"
+								/>
+							)}
+							<path d={lineOf(values[of], range, WIDTH, HEIGHT, log)} data-look={look} />
+						</svg>
+						<ValueUnder of={of} values={values} />
+					</div>
 				)}
 				{of === "fwhm" && range !== null && (
 					<p className={shared.quiet}>

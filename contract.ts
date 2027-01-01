@@ -3,26 +3,18 @@
 // scan of the lights, the draft saved as the backend's config, and the live editor's steps, exports and presets.
 // are, which runs it shows, the lights' form and a draft of the config. What leaves it does so on a press alone: a scan
 // of the lights, the draft saved as the backend's config, a run's resume and stop, and what the tools do.
-import {
-	arr,
-	bool,
-	editor,
-	type IdOf,
-	int,
-	map,
-	method,
-	nul,
-	num,
-	obj,
-	oneOf,
-	opt,
-	type Static,
-	str,
-	union,
-	viewer,
-} from "@earendil-works/pi-roam/v1";
+
 import { Param } from "./config/catalog.ts";
-import { Done, Order as EditOrder, Editor, PreviewArgs, Previewed, SuggestArgs, Suggested } from "./editor/model.ts";
+import {
+	Done,
+	Edge,
+	Order as EditOrder,
+	Editor,
+	PreviewArgs,
+	Previewed,
+	SuggestArgs,
+	Suggested,
+} from "./editor/model.ts";
 import {
 	ConfigChoice,
 	Deleted,
@@ -40,6 +32,24 @@ import { Previews, RenderArgs, Rendered } from "./preview/model.ts";
 import { ProgramChange } from "./programs.ts";
 import { Ending, Protocol } from "./protocol.ts";
 import { EntryName, Plan, Released, RunControl, Started, StopLook, Stopped, Unclear } from "./run-control.ts";
+import {
+	arr,
+	bool,
+	editor,
+	type IdOf,
+	int,
+	map,
+	method,
+	nul,
+	num,
+	obj,
+	oneOf,
+	opt,
+	type Static,
+	str,
+	union,
+	viewer,
+} from "./shell/objects.ts";
 import {
 	Agreed,
 	Look,
@@ -69,7 +79,17 @@ export type RunRef = Static<typeof RunRef>;
  * A run as the backend lists it. `modified`: ISO, `""` when not given. `result`: whether it has a result picture, also
  * when a later resume broke off; a backend from before 86e5d800 doesn't say.
  */
-export const Run = obj({ id: str(), dir: str(), name: str(), status: str(), modified: str(), result: opt(bool()) });
+/** What the built-in AI or an MCP client did to a run. `source`: who started it, `""` for a person. */
+export const RunOrigin = obj({
+	source: str(),
+	actions: arr(obj({ what: str(), source: str(), at: str() })),
+});
+export type RunOrigin = Static<typeof RunOrigin>;
+
+export const Run = obj({
+	...{ id: str(), dir: str(), name: str(), status: str(), modified: str() },
+	...{ result: opt(bool()), origin: opt(RunOrigin) },
+});
 export type Run = Static<typeof Run>;
 
 export const TileName = oneOf(
@@ -95,6 +115,16 @@ export const Layout = obj({
 	ai: Place,
 });
 export type Layout = Static<typeof Layout>;
+/** What kind of page a table is seen on, `sideways` a phone held so: each arranges its tiles for itself. */
+export const Device = oneOf("desktop", "tablet", "phone", "sideways");
+export type Device = Static<typeof Device>;
+/** Where tablets and phones have the tiles; null while nobody arranged them there. `Layout` alone is the desktop's. */
+export const TouchLayouts = obj({
+	tablet: union([Layout, nul()]),
+	phone: union([Layout, nul()]),
+	sideways: union([Layout, nul()]),
+});
+export type TouchLayouts = Static<typeof TouchLayouts>;
 
 /** Why an answer of the backend could not be used. */
 export const Problem = oneOf(
@@ -250,6 +280,8 @@ const PictureRef = union([obj({ key: str(), file: str() }), nul()]);
 export const Compared = obj({
 	...{ run: Run, problem: Problem, seconds: MaybeNumber, measures: union([Measures, nul()]) },
 	picture: PictureRef,
+	/** Its HTML report, if the backend made one. */
+	report: opt(PictureRef),
 });
 export type Compared = Static<typeof Compared>;
 
@@ -319,7 +351,11 @@ const FlatOf = obj({
 	path: str({ max: 4096 }),
 	pattern: str({ max: 200 }),
 });
-export const Filter = obj({ id: FilterId, name: str(), folder: str(), pattern: str(), flat: FlatOf });
+export const Filter = obj({
+	...{ id: FilterId, name: str(), folder: str(), pattern: str(), flat: FlatOf },
+	/** Switched off: kept, but neither scanned nor computed. */
+	off: opt(bool()),
+});
 export type Filter = Static<typeof Filter>;
 
 /** What a run starts from: the lights' form. The colour mode isn't here: it is the config's `data.color_mode`. */
@@ -329,13 +365,22 @@ export const Lights = obj({
 	runName: str(),
 	object: str(),
 	framesMin: int(),
-	/** For monochrome lights: a folder, or a pattern in one, per filter. */
+	/** The rows of a queue: a folder, or a pattern in one, each. For monochrome lights one per filter. */
 	filters: arr(Filter),
+	/** Lights that aren't monochrome are read from the rows too, one run per folder. */
+	several: opt(bool()),
 });
 export type Lights = Static<typeof Lights>;
 
 const Range = union([obj({ low: num(), high: num() }), nul()]);
 /** What a scan found. A null says that no file told it. */
+/** A file a scan looked at, with what its header told. */
+export const ScannedFrame = obj({
+	...{ name: str(), folder: str(), camera: str() },
+	...{ exposure: MaybeNumber, gain: MaybeNumber, temperature: MaybeNumber },
+});
+export type ScannedFrame = Static<typeof ScannedFrame>;
+
 export const ScanResult = obj({
 	at: str(),
 	ok: bool(),
@@ -357,6 +402,8 @@ export const ScanResult = obj({
 	namedGain: MaybeNumber,
 	errors: arr(str()),
 	warnings: arr(str()),
+	/** The files looked at, as many as are kept. Absent in a scan from before. */
+	list: opt(arr(ScannedFrame)),
 });
 export type ScanResult = Static<typeof ScanResult>;
 
@@ -395,6 +442,14 @@ export const Saved = obj({
 });
 export type Saved = Static<typeof Saved>;
 
+/** How keeping the draft under a name went. */
+export const Templated = obj({
+	kind: oneOf("saved", "exists", "badName", "invalid", "unconfirmed", "failed"),
+	path: str(),
+	errors: arr(str()),
+});
+export type Templated = Static<typeof Templated>;
+
 export const HelpText = obj({ label: str(), short: str(), detail: str() });
 export type HelpText = Static<typeof HelpText>;
 
@@ -413,6 +468,8 @@ const WANTED = {
 	run: RunRef,
 	paths: union([arr(str({ max: 300 }), { max: 5000 }), nul()]),
 	from: union([EntryName, nul()]),
+	/** The run's config as written by a person, in the place of chosen changes. */
+	text: opt(str({ max: 500_000 })),
 };
 
 /** A filter of the lights to compute alone, `""` for all of them. */
@@ -428,6 +485,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		/** The address asked, `""` when the default one is unusable. */
 		address: str(),
 		layout: Layout,
+		touchLayouts: TouchLayouts,
 		choice: Choice,
 		connection: Connection,
 		runs: arr(Run),
@@ -478,6 +536,17 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			/** `programs`: the keys that name a program, left out for who isn't an owner of the Pi. */
 			obj({ changed: int(), unknown: arr(str()), programs: arr(str()) }),
 		),
+		/** Writes the draft as a preset of its own; one that exists is replaced only with `replace`. */
+		saveTemplate: method(obj({ name: str({ min: 1, max: 100 }), replace: bool() }), Templated),
+		/** The versions the backend keeps of the shared config, the newest first. */
+		versions: method(undefined, arr(obj({ id: str(), at: str(), source: str() }))),
+		/**
+		 * Takes in a whole config as changes: the version `version`, or with null every default. Answers as `loadValues`.
+		 */
+		restore: method(
+			obj({ version: union([str({ max: 100 }), nul()]) }),
+			obj({ changed: int(), unknown: arr(str()), programs: arr(str()) }),
+		),
 		/** An owner's word that `value` of the program key `path` may be sent. */
 		confirmProgram: method(obj({ path: str({ max: 300 }), value: str({ max: 4096 }) })),
 		/** Begins again from the config as it is saved now, own changes kept but for those at `theirs`. */
@@ -489,6 +558,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 				runName: opt(str({ max: 200 })),
 				object: opt(str({ max: 200 })),
 				framesMin: opt(int({ min: 1, max: 1_000_000 })),
+				several: opt(bool()),
 			}),
 		),
 		addFilter: method(),
@@ -496,6 +566,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			obj({
 				...{ id: FilterId, name: opt(str({ max: 40 })), folder: opt(FolderPath), pattern: opt(str({ max: 200 })) },
 				flat: opt(FlatOf),
+				off: opt(bool()),
 			}),
 		),
 		removeFilter: method(obj({ id: FilterId })),
@@ -524,6 +595,10 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			obj({ ...WANTED, token: str({ min: 1, max: 100 }), besideRun: bool(), card: opt(CardId) }),
 			Started,
 		),
+		/** The versions the run's folder keeps of its config, the newest first. */
+		runVersions: method(obj({ run: RunRef }), arr(obj({ id: str(), at: str(), source: str() }))),
+		/** The run's config as it is, or as a version of it had it. */
+		runConfig: method(obj({ run: RunRef, version: union([str({ max: 100 }), nul()]) }), str()),
 		/** What a stop of the run would end. */
 		lookStop: method(obj({ run: RunRef }), StopLook),
 		/** Stops the run's `job`, as `lookStop` named it. */
@@ -568,7 +643,8 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		editorPreview: method(PreviewArgs, Previewed),
 		editorSuggest: method(SuggestArgs, Suggested),
 		/** An address of one of the editor's pictures for the caller's page. */
-		editorPicture: method(obj({ key: str({ min: 1, max: 100 }) }), str()),
+		/** `edge`: as large as the page shows it, where the backend makes it so; else the whole picture. */
+		editorPicture: method(obj({ key: str({ min: 1, max: 100 }), edge: opt(Edge) }), str()),
 		/** Has the backend compute a preview with values nobody took over yet. It changes neither run nor config. */
 		renderPreview: method(RenderArgs, Rendered),
 		/** An address of one of the previews' pictures for the caller's page. */
@@ -608,12 +684,21 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		reportUrl: method(obj({ key: str({ min: 1, max: 64 }) }), str()),
 		/** Every frame's values of the shown run as they are now; `measures.framesKey` tells when there are others. */
 		frames: method(undefined, FrameValues),
+		/** The files in a run's folder. They name what the machine's folders hold, so Admins only. */
+		runFiles: method(obj({ run: RunRef }), arr(obj({ path: str(), size: int() }))),
+		/** An address of one of them, to be opened or saved. */
+		runFileUrl: method(obj({ run: RunRef, path: str({ min: 1, max: 1000 }) }), str()),
+		/** Opens a run's folder on the machine; false where the backend is on another one. */
+		openRunFolder: method(obj({ run: RunRef }), bool()),
+		/** An address of a run's whole log, to be read on its own or saved. */
+		logUrl: method(obj({ run: RunRef, save: bool() }), str()),
 		/** Asks the backend again now. */
 		askAgain: method(),
-		move: method(obj({ tile: TileName, x: Position, y: Position })),
-		fold: method(obj({ tile: TileName, folded: bool() })),
+		/** `on`: whose arrangement is meant, the desktop's when it isn't said; so too for `fold` and `tidy`. */
+		move: method(obj({ tile: TileName, x: Position, y: Position, on: opt(Device) })),
+		fold: method(obj({ tile: TileName, folded: bool(), on: opt(Device) })),
 		/** Puts the tiles in order. `heights`: how high they are on the page, by name. */
-		tidy: method(obj({ heights: map(int({ min: 0, max: 5000 })) })),
+		tidy: method(obj({ heights: map(int({ min: 0, max: 5000 })), on: opt(Device) })),
 		/** Shows a run of the list, or always the newest (null). It changes nothing in the backend. */
 		watchRun: method(obj({ run: union([RunRef, nul()]) })),
 		/** Takes a run into the comparison or out of it; a third one replaces the one taken first. */
@@ -625,9 +710,19 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		read: {
 			label: messages.message("tickRead"),
 			gives: [
-				...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
+				...([
+					"address",
+					"layout",
+					"touchLayouts",
+					"choice",
+					"connection",
+					"runs",
+					"monitor",
+					"measures",
+					"comparison",
+				] as const),
 				...(["protocol", "endings", "rawEvent"] as const),
-				...(["against", "frames", "reportUrl"] as const),
+				...(["against", "frames", "reportUrl", "logUrl"] as const),
 				...(["config", "draft", "lights", "scan", "control", "launches", "catalog", "help"] as const),
 				...(["tools", "stackParams", "stackReportUrl"] as const),
 				...(["previews", "previewUrl"] as const),
@@ -640,10 +735,13 @@ export const TableKind = tileCompilePlugin.thing("table", {
 			gives: [
 				...(["read", "move", "fold", "tidy", "watchRun", "compare"] as const),
 				...(["editParams", "clearDraft", "setSituation", "loadValues", "rebase"] as const),
+				...(["versions", "restore", "saveTemplate"] as const),
 				"confirmProgram",
 				...(["setLights", "addFilter", "setFilter", "removeFilter"] as const),
 				...(["browse", "scanLights", "review", "saveConfig"] as const),
 				...(["planResume", "startResume", "lookStop", "stopRun", "lookUnclear", "releaseUnclear"] as const),
+				...(["runVersions", "runConfig"] as const),
+				...(["runFiles", "runFileUrl", "openRunFolder"] as const),
 				...(["renderPreview", "editorOrder", "editorPreview", "editorSuggest"] as const),
 				...(["setToolForm", "setToolValues", "lookTool", "planTool", "startTool", "cancelTool"] as const),
 				...(["lookUnclearTool", "releaseTool"] as const),

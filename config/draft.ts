@@ -171,6 +171,40 @@ export function withValues(
 	return { draft: next(draft, basis, edits), changed, unknown };
 }
 
+/**
+ * `draft` with the config `yaml` taken as a whole, as changes: a value it names counts, and one only the config now (or
+ * the draft) names goes back to its default, as the file it stands for didn't say it. An empty text is all defaults.
+ * `unknown`: its keys the backend has no parameter for; undefined where the text is no config.
+ */
+export function withWhole(
+	draft: StoredDraft,
+	{ params, current }: Ground,
+	yaml: string,
+	from: Origin,
+): { readonly draft: StoredDraft; readonly changed: number; readonly unknown: string[] } | undefined {
+	const values = configValues(yaml);
+	if (values === undefined) return undefined;
+	const basis = basisOf(draft, current);
+	const edits: Edits = { ...draft.edits };
+	const unknown: string[] = [];
+	let changed = 0;
+	const named = new Set([...values.keys(), ...valuesOf(basis.yaml).keys(), ...Object.keys(draft.edits)]);
+	for (const path of named) {
+		const param = params.get(path);
+		const wanted = values.get(path) ?? param?.fallback;
+		const read = param && wanted !== undefined ? readValue(param, typedJson(wanted)) : undefined;
+		if (read === undefined || !read.ok) {
+			if (values.has(path)) unknown.push(path);
+			continue;
+		}
+		if ((edits[path]?.json ?? savedValue(basis, param!)) === read.value.json) continue;
+		changed += 1;
+		if (read.value.json === savedValue(basis, param!)) delete edits[path];
+		else edits[path] = { ...read.value, from };
+	}
+	return { draft: next(draft, basis, edits), changed, unknown };
+}
+
 function typedJson(json: string): string {
 	const value: unknown = JSON.parse(json);
 	return typeof value === "string" ? value : json;

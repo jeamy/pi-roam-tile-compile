@@ -19,6 +19,8 @@ const HANDLES = [
 		[-1, 0],
 	] as const),
 ];
+/** Half of what a finger needs to hit, in the screen's pixels. */
+const FINGER = 22;
 /** A side of the frame in the picture's pixels, at least. */
 const LEAST = 8;
 
@@ -84,7 +86,10 @@ export function CropFrame(props: {
 		onPointerUp: letGo,
 	});
 	const corners = cornersOf(crop).map((corner) => corner.join(" "));
-	const turn = place(0, -h / 2 - 28 * pixel);
+	// Above the frame, or inside it where the picture ends before.
+	const above = place(0, -h / 2 - 28 * pixel);
+	const hasRoom = above.x >= 0 && above.y >= 0 && above.x <= width && above.y <= height;
+	const turn = hasRoom ? above : place(0, -h / 2 + Math.min(h / 2 - 4 * pixel, 40 * pixel));
 	const top = place(0, -h / 2);
 	return (
 		<svg
@@ -97,23 +102,33 @@ export function CropFrame(props: {
 			<path className={styles.outside} d={`M0 0H${width}V${height}H0ZM${corners.join("L")}Z`} fillRule="evenodd" />
 			<path className={styles.frame} d={`M${corners.join("L")}Z`} data-crop-frame="" {...hold("move")} />
 			<path className={styles.arm} d={`M${top.x} ${top.y}L${turn.x} ${turn.y}`} />
-			<circle className={styles.handle} cx={turn.x} cy={turn.y} data-crop-turn="" r={9 * pixel} {...hold("turn")}>
+			<circle className={styles.handle} cx={turn.x} cy={turn.y} r={9 * pixel} />
+			<circle
+				className={styles.grasp}
+				cx={turn.x}
+				cy={turn.y}
+				data-crop-turn=""
+				r={FINGER * pixel}
+				{...hold("turn")}
+			>
 				<title>{e("cropTurn")}</title>
 			</circle>
 			{HANDLES.map(([x, y]) => {
 				const spot = place((x * w) / 2, (y * h) / 2);
 				return (
-					<circle
-						className={styles.handle}
-						cx={spot.x}
-						cy={spot.y}
-						data-crop-handle={`${x},${y}`}
-						key={`${x},${y}`}
-						r={9 * pixel}
-						{...hold([x, y])}
-					>
-						<title>{e("cropCorner")}</title>
-					</circle>
+					<g key={`${x},${y}`}>
+						<circle className={styles.handle} cx={spot.x} cy={spot.y} r={9 * pixel} />
+						<circle
+							className={styles.grasp}
+							cx={spot.x}
+							cy={spot.y}
+							data-crop-handle={`${x},${y}`}
+							r={Math.max(9, Math.min(FINGER, (x === 0 ? w : y === 0 ? h : Infinity) / pixel / 6)) * pixel}
+							{...hold([x, y])}
+						>
+							<title>{e("cropCorner")}</title>
+						</circle>
+					</g>
 				);
 			})}
 		</svg>

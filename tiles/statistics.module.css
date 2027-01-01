@@ -21,8 +21,23 @@
 		font: var(--semantic-typography-ui-tertiary);
 	}
 
+	/* Both runs are seen at once, however long a name is. */
+	.figures {
+		table-layout: fixed;
+	}
+
+	.figures thead td {
+		inline-size: 42%;
+	}
+
+	.figures :is(thead th, tbody th) {
+		font: var(--semantic-typography-ui-tertiary);
+	}
+
 	.figures :is(th, td) {
 		padding-inline: 3px;
+		hyphens: auto;
+		overflow-wrap: anywhere;
 	}
 }
 
@@ -242,7 +257,7 @@
 	margin-block-end: 13px;
 }
 
-.curve > div {
+.curve > div:first-child {
 	display: flex;
 	flex-wrap: wrap;
 	justify-content: space-between;
@@ -257,6 +272,30 @@
 	inline-size: 100%;
 	block-size: 74px;
 	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.plot {
+	position: relative;
+}
+
+.under {
+	position: absolute;
+	inset-block-start: 2px;
+	margin-inline: 10px;
+	padding: 1px 7px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+.under small {
+	margin-inline-end: 8px;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
 }
 
 .curve rect {

@@ -1,7 +1,7 @@
 // The settings of one command with its preview: what is set here reaches the picture only with Apply.
 import { Button } from "@earendil-works/elanor-react";
-import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { useId, useState } from "react";
+import { useAction } from "../shell/page.ts";
 import type { Arranger } from "../table-view.tsx";
 import { useWords } from "../words.ts";
 import styles from "./editor.module.css";
@@ -174,7 +174,7 @@ export function CommandPanel(props: {
 			)}
 			{asking.error !== undefined && <p className={styles.warning}>{asking.error}</p>}
 			{step === undefined && <p className={styles.quiet}>{e("nothingToDo")}</p>}
-			<div className={styles.row}>
+			<div className={styles.decide}>
 				<Button data-apply="" disabled={busy || step === undefined} hierarchy="primary" onClick={onApply}>
 					{e("apply")}
 				</Button>

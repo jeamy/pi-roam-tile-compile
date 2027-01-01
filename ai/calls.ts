@@ -1,9 +1,11 @@
 // The calls of the backend's AI, each checked as it comes in. The key of an offer goes one way only: `writeKey` hands it
 // on, and no answer, error or value here ever holds one.
-import { createHash } from "node:crypto";
+
 import { BackendFailure } from "../backend/failure.ts";
-import { MIB } from "../backend/http.ts";
+import { getBytes, MIB } from "../backend/http.ts";
 import { type Fields, fieldsAt, isFields, listOf, numberOf, textOf } from "../backend/parse.ts";
+import { toBase64 } from "../bytes.ts";
+import { createHash } from "../shell/runtime.ts";
 import type {
 	Card,
 	Change,
@@ -68,9 +70,12 @@ function settingsOf(address: string, raw: Fields): Stored {
 			},
 		];
 	});
+	const mcp = fieldsAt(raw.mcp);
+	const address_ = textOf(mcp.adresse, 300);
 	const wahl = fieldsAt(raw.wahl);
 	const grenzen = fieldsAt(raw.grenzen);
 	const parts = {
+		...(address_ === "" ? {} : { mcp: { address: address_, token: mcp.token_noetig === true } }),
 		mode,
 		offers,
 		choice: {
@@ -385,6 +390,7 @@ export async function readLearned(address: string, signal: AbortSignal): Promise
 				files: textOf(run.artifacts_state, 40),
 				excluded: run.excluded_from_learning === true,
 				why: textOf(run.exclusion_code, 80),
+				preview: textOf(run.preview_snapshot_id, 200) !== "",
 			},
 		];
 	});
@@ -414,6 +420,26 @@ function condensed(value: unknown, depth = 0): unknown {
 		return size > MANY ? [...some, `… (${size})`] : some;
 	}
 	return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, condensed(one, depth + 1)]));
+}
+
+/** The archived picture of a run's result, as an address that holds it. */
+export async function readPreview(address: string, uid: string, signal: AbortSignal): Promise<string> {
+	const png = await getBytes(address, `${learnedPath(uid)}/preview`, { ms: 30_000, bytes: 8 * MIB }, signal);
+	return `data:image/png;base64,${toBase64(png)}`;
+}
+
+/** Tells the archive where a run's folder is now. */
+export const relink = (address: string, uid: string, dir: string, signal: AbortSignal) =>
+	ask(address, `/api/pi/run-contexts/${encodeURIComponent(uid)}/relink`, signal, {
+		method: "POST",
+		body: { confirmed: true, run_dir: dir },
+	});
+
+/** Lets an MCP client read the subject `ref` for a quarter of an hour. */
+export async function share(address: string, ref: string, signal: AbortSignal) {
+	const path = `/api/ki/bezug/${encodeURIComponent(ref)}/freigabe`;
+	const raw = await askFields(address, path, signal, { method: "POST", body: {} });
+	return { id: textOf(raw.bezug_id, 60), until: textOf(raw.laeuft_ab, 40) };
 }
 
 export const exclude = (address: string, uid: string, why: string | null, signal: AbortSignal) =>

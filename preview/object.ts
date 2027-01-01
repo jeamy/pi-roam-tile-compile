@@ -1,7 +1,6 @@
 // The previews on the server: asked for by an Admin of the Pi, computed one at a time, and shown to everyone at the table.
 // They change neither the run nor a config.
-import { createHash } from "node:crypto";
-import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+
 import { defaultAddress } from "../backend/address.ts";
 import { BackendFailure } from "../backend/failure.ts";
 import { readConfig } from "../backend/http.ts";
@@ -10,6 +9,8 @@ import { configValues } from "../config/yaml.ts";
 import { sameRun } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { AddressValue, TableDesk, TableFeed } from "../own.server.ts";
+import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "../shell/objects.ts";
+import { createHash } from "../shell/runtime.ts";
 import { type Picture, renderBackground, renderStretch } from "./calls.ts";
 import { atGate } from "./gate.ts";
 import { NO_PREVIEWS, type Previews, type RenderArgs, type Rendered, type Shown } from "./model.ts";

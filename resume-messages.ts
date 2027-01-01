@@ -96,6 +96,10 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return `This run's id stands for several folders at the backend: ${what}`;
 					case "noConfig":
 						return "The run's config.yaml can't be read as YAML.";
+					case "noText":
+						return "The text is no config.";
+					case "textUseless":
+						return `A resume can't make these changes of the text effective: ${what}. Take them out, or start a new run.`;
 					case "program":
 						return `The resume would run another program than the saved config names: ${what}`;
 					case "outputPath":
@@ -308,6 +312,10 @@ export const resumeMessages = tileCompilePlugin.messages(
 						return `Die Kennung dieses Laufs steht beim Backend für mehrere Ordner: ${what}`;
 					case "noConfig":
 						return "Die config.yaml des Laufs ist nicht als YAML lesbar.";
+					case "noText":
+						return "Der Text ist keine Config.";
+					case "textUseless":
+						return `Diese Änderungen des Textes werden beim Fortsetzen nicht wirksam: ${what}. Nimm sie heraus oder starte einen neuen Lauf.`;
 					case "program":
 						return `Die Fortsetzung würde ein anderes Programm ausführen, als die gespeicherte Config nennt: ${what}`;
 					case "outputPath":

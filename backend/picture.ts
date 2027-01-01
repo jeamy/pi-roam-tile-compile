@@ -1,8 +1,8 @@
 // Which of a run's files a page may open: its result picture, of the furthest step of the pipeline that wrote one, and
 // the HTML report the backend made of it, if someone had it make one.
 
-import { createHash } from "node:crypto";
 import type { RunRef } from "../contract.ts";
+import { createHash } from "../shell/runtime.ts";
 import type { RunFile } from "./http.ts";
 
 const RESULTS = ["stacked_rgb_hms", "stacked_rgb_pcc", "stacked_rgb_bge", "stacked_rgb", "stacked"].map(

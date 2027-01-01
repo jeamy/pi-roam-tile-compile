@@ -1,11 +1,12 @@
 // What an order would do, looked at before it is confirmed and again right before it is sent: the files there already, the
 // runs they lie in, what else is computed. It reads only.
-import { createHash, randomUUID } from "node:crypto";
-import { BackendFailure } from "../backend/failure.ts";
 
+import { BackendFailure } from "../backend/failure.ts";
 import type { Run } from "../contract.ts";
 import { editsAt } from "../editor/writing.ts";
 import { backendOf } from "../send-once.ts";
+import { uuidv7 } from "../shell/objects.ts";
+import { createHash } from "../shell/runtime.ts";
 import { filesOf, isWriting, runFoldersOf } from "../writers.ts";
 import { type BackendJob, readJobs } from "./calls.ts";
 import { Disk } from "./disk.ts";
@@ -39,7 +40,7 @@ export const noteCancel = (address: string, type: string): void =>
 /** Jobs of the tools that compute and have no run's folder. */
 const COMPUTES = [TYPES.solve, TYPES.pcc];
 /** A plan is this process's: one shown before a restart starts nothing after it. */
-const SALT = randomUUID();
+const SALT = uuidv7();
 
 export async function planOrder(ground: Ground, order: Order, runs: readonly Run[]): Promise<Looked> {
 	try {

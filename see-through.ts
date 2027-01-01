@@ -1,6 +1,6 @@
 // Work of a table's object that has to be seen through although everyone leaves the table.
-import { BACKGROUND_CONTEXT, type Ctx, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { BACKGROUND_CONTEXT, type Ctx, type PiRoamPrincipal } from "./shell/objects.ts";
+import type { ServerRuntime } from "./shell/serve.ts";
 
 /**
  * Runs what it is given with a reference of the server's own, taken by `keep`, to the object that does the work. Without

@@ -1,0 +1,45 @@
+:root {
+	--semantic-font-family-ui: var(--primitive-font-family-sans-serif);
+}
+
+html,
+body {
+	block-size: 100%;
+	margin: 0;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	/* The view has a border of its own to pull at: the page itself stays where it is. */
+	overscroll-behavior: none;
+	/* Nothing enlarges the page; pictures and the canvas are enlarged by themselves. */
+	touch-action: pan-x pan-y;
+	text-size-adjust: 100%;
+	-webkit-text-size-adjust: 100%;
+}
+
+#root {
+	display: flex;
+	flex-direction: column;
+	block-size: 100dvh;
+	overflow: hidden;
+}
+
+.tile-compile-plain {
+	box-sizing: border-box;
+	max-inline-size: 36rem;
+	margin: auto;
+	padding: 1.5rem;
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+}
+
+.tile-compile-plain h1 {
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 700;
+}
+
+/* A field with smaller text has an iPhone enlarge the page as it is pressed. */
+@media (pointer: coarse) {
+	html body :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+		font-size: 16px;
+	}
+}

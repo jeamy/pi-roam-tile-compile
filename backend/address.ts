@@ -1,5 +1,7 @@
 // The backend's address: where it is by default, and what an address may be.
 
+import { addressGiven } from "../shell/address.ts";
+
 const FALLBACK = "http://127.0.0.1:8080";
 
 /**
@@ -7,7 +9,7 @@ const FALLBACK = "http://127.0.0.1:8080";
  * default; undefined when that variable holds no address: calling another one instead would hide the mistake.
  */
 export function defaultAddress(): string | undefined {
-	const set = process.env.TILE_COMPILE_ADDRESS ?? "";
+	const set = addressGiven();
 	return set === "" ? FALLBACK : readAddress(set);
 }
 

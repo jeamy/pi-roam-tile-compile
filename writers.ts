@@ -1,9 +1,11 @@
 // Who writes into a folder, or may still: asked before anything else is done to it. A resume asks it, and so may a start, a
 // deletion and a save of the live editor. It reads only.
-import type { Context, Reference } from "@earendil-works/pi-roam/v1";
+
 import { fieldsAt, isFields, listOf, numberOf, textOf } from "./backend/parse.ts";
 import { editsAt } from "./editor/writing.ts";
-import { backendOf, type Holds } from "./send-once.ts";
+import { backendOf } from "./send-once.ts";
+import type { Context, Reference } from "./shell/objects.ts";
+import type { Holds } from "./shell/orders.ts";
 import { type BackendJob, readJobs } from "./tools/calls.ts";
 import { Disk } from "./tools/disk.ts";
 import { TYPES } from "./tools/facts.ts";

@@ -1,8 +1,9 @@
 // How the page has previews computed: values set quickly become one question, one is out at a time, and what an older one
 // answers doesn't count.
-import { useAction } from "@earendil-works/pi-roam/v1/web";
+
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { RunRef } from "../contract.ts";
+import { useAction } from "../shell/page.ts";
 import type { Arranger, Reading } from "../table-view.tsx";
 import type { PreviewKind, Rendered } from "./model.ts";
 
@@ -88,6 +89,8 @@ export function useRendering(props: {
 		[],
 	);
 	const compute = () => {
+		// What rests is computed by this press.
+		clearTimeout(rest.current);
 		setLive(true);
 		latest.current = wanted;
 		known.current = wanted;

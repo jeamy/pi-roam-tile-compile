@@ -245,6 +245,86 @@
 	color: var(--semantic-color-background-canvas);
 }
 
+/* Under a finger: search and groups stay above the list, the groups in one line. */
+.seek {
+	position: sticky;
+	inset-block-start: -14px;
+	z-index: 1;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+	margin: 0 calc(-1 * var(--edge, 14px)) 10px;
+	padding: 10px var(--edge, 14px) 8px;
+	background: var(--semantic-color-background-surface);
+}
+
+.groupLine {
+	display: flex;
+	gap: 7px;
+	margin-inline: calc(-1 * var(--edge, 14px));
+	padding: 2px var(--edge, 14px);
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	scrollbar-width: none;
+}
+
+.groupLine hr {
+	display: none;
+}
+
+.groupLine button {
+	flex: none;
+	padding: 0 14px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: 999px;
+	background: var(--semantic-color-background-canvas);
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.groupLine button span {
+	color: var(--semantic-color-text-secondary);
+}
+
+.groupLine button[aria-pressed="true"],
+.groupLine button[aria-pressed="true"] span {
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+}
+
+.helpBelow {
+	margin-block-end: 10px;
+	padding: 2px 0 10px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.more {
+	margin-block-start: 12px;
+	padding-block: 4px;
+}
+
+.more summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	cursor: pointer;
+}
+
+.more summary::after {
+	content: "+";
+	color: var(--semantic-color-text-secondary);
+	font-size: 1.3em;
+}
+
+.more[open] summary::after {
+	content: "\2212";
+}
+
+.grow {
+	flex: 1;
+}
+
 .pane:empty {
 	display: none;
 }
@@ -594,6 +674,29 @@
 	border: 0;
 }
 
+.sourceCard {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+	margin-block-end: 12px;
+	padding: 8px 14px 12px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+}
+
+.sourceCard header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-block-size: 44px;
+	padding-inline-end: 6px;
+}
+
+.sourceCard p {
+	margin: 0;
+}
+
 .source header {
 	display: flex;
 	align-items: center;
@@ -646,6 +749,85 @@
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
+/* The same over a phone's whole page */
+.folders {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+	align-content: start;
+}
+
+.folders > button {
+	justify-self: start;
+}
+
+.folders ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.folders li {
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.folders li button {
+	inline-size: 100%;
+	min-block-size: 50px;
+	padding: 6px 4px;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: var(--semantic-typography-code-secondary);
+	overflow-wrap: anywhere;
+	text-align: start;
+	cursor: pointer;
+}
+
+.crumbs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.crumbs button {
+	padding: 0 6px;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-link);
+	font: inherit;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.crumbs button[aria-current] {
+	color: inherit;
+	font-weight: 600;
+}
+
+.crumbs button + button::before {
+	content: "/";
+	margin-inline-end: 9px;
+	color: var(--semantic-color-text-secondary);
+	font-weight: 400;
+}
+
+.lately {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	min-inline-size: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.lately legend {
+	margin-block-end: 4px;
+	padding: 0;
+	color: var(--semantic-color-text-secondary);
+}
+
 .here {
 	margin: 0 0 6px;
 	font: var(--semantic-typography-code-secondary);
@@ -668,4 +850,12 @@
 	.param {
 		grid-template-columns: minmax(0, 1fr) minmax(110px, 40%);
 	}
+}
+
+.several {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+	min-block-size: 2.5rem;
+	grid-column: 1 / -1;
 }

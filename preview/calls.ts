@@ -27,7 +27,8 @@ type Ask = {
 
 const send = async ({ address, run, values, signal }: Ask, kind: PreviewKind, more: Fields = {}) => {
 	const call = kind === "bge" ? "bge-preview" : "hme-preview";
-	const body = { run_dir: run.dir, ...bodyOf(kind, values), ...more };
+	// As a JPEG in the size it is computed in anyway; a backend from before the sizes answers with a PNG.
+	const body = { run_dir: run.dir, ...bodyOf(kind, values), edge: 1600, ...more };
 	try {
 		return await postBytes(address, runPath(run, call), PREVIEW, signal, body);
 	} catch (error) {
@@ -41,7 +42,10 @@ const send = async ({ address, run, values, signal }: Ask, kind: PreviewKind, mo
 export async function renderBackground(ask: Ask, original: Picture | undefined) {
 	const { bytes } = await send(ask, "bge", { view: "diagnostics" });
 	const told = measuredOf(jsonOf(bytes));
-	const view = async (name: string) => pictureOf((await send(ask, "bge", { view: name })).bytes);
+	const view = async (name: string) => {
+		const { bytes, headers } = await send(ask, "bge", { view: name });
+		return pictureOf(bytes, aboutOf(headers));
+	};
 	const after = await view("corrected");
 	const model = await view("background");
 	return { told, after, model, before: original ?? (await view("original")) };
@@ -56,12 +60,25 @@ export async function renderStretch(ask: Ask): Promise<{ readonly picture: Pictu
 	} catch {
 		said = {};
 	}
-	return { picture: pictureOf(bytes), told: { ...NOTHING_TOLD, facts: factsOf(fieldsAt(said)) } };
+	const about = aboutOf(headers);
+	if (isFields(about.diagnostics)) said = about.diagnostics;
+	return { picture: pictureOf(bytes, about), told: { ...NOTHING_TOLD, facts: factsOf(fieldsAt(said)) } };
 }
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-/** A PNG with its size, which stands in its first part. */
-export function pictureOf(bytes: Uint8Array): Picture {
+/** What the backend tells of a picture it made in a size. */
+function aboutOf(headers: Headers): Fields {
+	try {
+		return fieldsAt(JSON.parse(headers.get("X-Preview") ?? "{}"));
+	} catch {
+		return {};
+	}
+}
+
+/** A JPEG, whose size `about` tells, or a PNG, where it stands in the first part. */
+export function pictureOf(bytes: Uint8Array, about: Fields = {}): Picture {
+	const [width, height] = [numberOf(about.width), numberOf(about.height)];
+	if (bytes[0] === 0xff && bytes[1] === 0xd8 && width !== null && height !== null) return { bytes, width, height };
 	if (bytes.byteLength < 33 || !PNG.every((byte, at) => bytes[at] === byte)) throw bad("the preview");
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	return { bytes, width: view.getUint32(16), height: view.getUint32(20) };

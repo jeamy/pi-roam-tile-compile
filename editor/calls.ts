@@ -3,10 +3,13 @@
 //
 // What they write: every change of the picture writes the run's working copy (`outputs/live_edit.fits`) and the
 // backend's list of steps; the run's own results are only read. `preview-operation` writes nothing.
+
 import { BackendFailure } from "../backend/failure.ts";
-import { json, type Limits, MIB } from "../backend/http.ts";
+import { getBytes, json, type Limits, MIB } from "../backend/http.ts";
 import { type Fields, fieldsAt, isFields, listOf, numberOf, textOf } from "../backend/parse.ts";
-import { type Choice, type Chosen, type Preset, REASONS, type Step } from "./model.ts";
+import { fromBase64 } from "../bytes.ts";
+import { PICTURE_EDGE } from "../shell/runtime.ts";
+import { type Choice, type Chosen, type OldCopies, type Preset, REASONS, type Step } from "./model.ts";
 import { stepOf } from "./operations.ts";
 
 const PATH = "/api/pi/live-image-chat";
@@ -28,7 +31,7 @@ export type Stand = {
 	/** Why the backend made the working copy anew from the steps: `unreadable`, `missing`, `interrupted`; `""` when not. */
 	readonly rebuilt: string;
 	/** The earlier working copies it kept in the run's outputs/. */
-	readonly old: { readonly count: number; readonly bytes: number };
+	readonly old: OldCopies;
 	/** Steps in another session of the run that the backend could not save, null without one. */
 	readonly unsaved: number | null;
 	/** The backend knows of what its copy is (since tile_compile 6377fa2c): of the result, or an older one that is `kept`. */
@@ -94,8 +97,8 @@ export function choiceOf(error: unknown): { readonly choice: Choice; readonly st
 function jpegOf(answer: Fields, what: string): Uint8Array {
 	const text = answer.image_base64;
 	if (typeof text !== "string") throw bad(what);
-	const bytes = Buffer.from(text, "base64");
-	if (bytes[0] !== 0xff || bytes[1] !== 0xd8) throw bad(what);
+	const bytes = fromBase64(text);
+	if (bytes === undefined || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw bad(what);
 	return bytes;
 }
 
@@ -107,10 +110,34 @@ export const stepsOf = (operations: unknown): Step[] =>
 	});
 const operationOf = ({ type, params }: Step): Fields => ({ type, params: JSON.parse(params) as unknown });
 
+function copiesOf(list: unknown): OldCopies {
+	const files = listOf(list).map((one) => {
+		const { file, bytes, in_use } = fieldsAt(one);
+		return { file: textOf(file, 300), bytes: numberOf(bytes) ?? 0, inUse: in_use === true };
+	});
+	return { count: files.length, bytes: files.reduce((sum, { bytes }) => sum + bytes, 0), files };
+}
+
 export class Calls {
 	readonly #address: string;
-	constructor(address: string) {
+	/** The size pictures come in, 0 for the whole: then they are in the answers, else each is fetched by itself. */
+	readonly edge: number;
+	constructor(address: string, edge = PICTURE_EDGE) {
 		this.#address = address;
+		this.edge = edge;
+	}
+
+	/** Said along with what answers with a picture. A backend from before the sizes doesn't read it. */
+	get #without(): Fields {
+		return this.edge === 0 ? {} : { image: false };
+	}
+
+	/** The picture `answer` came with, or the session's as it is now. */
+	async #picture(answer: Fields, session: string, what: string, signal: AbortSignal): Promise<Uint8Array> {
+		if (this.edge === 0 || typeof answer.image_base64 === "string") return jpegOf(answer, what);
+		const jpeg = await this.sized(session, this.edge, signal);
+		if (jpeg === undefined) throw bad(what);
+		return jpeg;
 	}
 
 	async #ask(path: string, limits: Limits, signal: AbortSignal, post?: Fields): Promise<Fields> {
@@ -126,6 +153,12 @@ export class Calls {
 		return { steps: stepsOf(answer.operation_history), redo: stepsOf(answer.redo_history) };
 	}
 
+	/** Deletes an earlier working copy of `run`; answers those that are left. */
+	async deleteCopy(run: { readonly id: string; readonly dir: string }, file: string, signal: AbortSignal) {
+		const post = { run_id: run.id, run_dir: run.dir, file };
+		return copiesOf((await this.#ask("/old-copies/delete", SMALL, signal, post)).old_copies);
+	}
+
 	/** Begins a session: the backend reads the result, and the working copy where there is one. */
 	async create(
 		run: { readonly id: string; readonly dir: string },
@@ -135,18 +168,18 @@ export class Calls {
 		const answer = await this.#ask("/create", PICTURE, signal, {
 			...{ run_id: run.id, run_dir: run.dir },
 			...(chosen === undefined ? {} : { choice: chosen.way, choice_token: chosen.token }),
+			...this.#without,
 		});
 		const session = textOf(answer.session_id, 200);
 		const [width, height] = [numberOf(answer.image_width), numberOf(answer.image_height)];
 		if (session === "" || width === null || height === null) throw bad("a new session");
-		const old = listOf(answer.old_copies).map((one) => numberOf(fieldsAt(one).bytes) ?? 0);
 		const unsaved = listOf(answer.warnings)
 			.map((one) => fieldsAt(one))
 			.find(({ code }) => code === "LIVE_SESSION_UNSAVED");
 		const rebuilt = warningsOf(answer).find(({ code }) => code === "LIVE_EDIT_REBUILT");
 		return {
-			...{ session, width, height, jpeg: jpegOf(answer, "a new session") },
-			old: { count: old.length, bytes: old.reduce((sum, one) => sum + one, 0) },
+			...{ session, width, height, jpeg: await this.#picture(answer, session, "a new session", signal) },
+			old: copiesOf(answer.old_copies),
 			unsaved: unsaved === undefined ? null : (numberOf(unsaved.steps) ?? 0),
 			...{ file: textOf(answer.result_file, 1000), byName: answer.result_source === "name" },
 			rebuilt: rebuilt === undefined ? "" : rebuilt.reason || "unreadable",
@@ -156,7 +189,7 @@ export class Calls {
 
 	/** What the session holds, with its picture when asked for. */
 	async state(session: string, picture: boolean, signal: AbortSignal): Promise<Held> {
-		const query = new URLSearchParams({ session_id: session, ...(picture ? { image: "1" } : {}) });
+		const query = new URLSearchParams({ session_id: session, ...(picture && this.edge === 0 ? { image: "1" } : {}) });
 		const answer = await this.#ask(`/state?${query}`, picture ? PICTURE : SMALL, signal);
 		const [width, height] = [numberOf(answer.image_width), numberOf(answer.image_height)];
 		if (!Array.isArray(answer.operations) || width === null || height === null) throw bad("a session");
@@ -164,16 +197,25 @@ export class Calls {
 			...{ steps: stepsOf(answer.operations), width, height, file: textOf(answer.result_file, 1000) },
 			bound: typeof answer.kept_copy === "boolean",
 		};
-		return picture ? { ...held, jpeg: jpegOf(answer, "a session's picture") } : held;
+		if (!picture) return held;
+		if (this.edge !== 0) {
+			const jpeg = await this.sized(session, this.edge, signal);
+			if (jpeg !== undefined) return { ...held, jpeg };
+			// From before the sizes: asked once more, for all of it.
+			const whole = new URLSearchParams({ session_id: session, image: "1" });
+			return { ...held, jpeg: jpegOf(await this.#ask(`/state?${whole}`, PICTURE, signal), "a session's picture") };
+		}
+		return { ...held, jpeg: jpegOf(answer, "a session's picture") };
 	}
 
-	async #change(path: string, post: Fields, signal: AbortSignal): Promise<Changed> {
-		const answer = await this.#ask(path, PICTURE, signal, post);
+	async #change(path: string, post: { readonly session_id: string } & Fields, signal: AbortSignal): Promise<Changed> {
+		const answer = await this.#ask(path, PICTURE, signal, { ...post, ...this.#without });
 		const saved = answer.persisted !== false;
 		const warnings = warningsOf(answer);
 		const why = warnings.find(({ code }) => UNWRITTEN.has(code)) ?? warnings.at(-1);
 		const outdated = warnings.some(({ code }) => code === "LIVE_EDIT_SOURCE_CHANGED");
-		return { jpeg: jpegOf(answer, path), saved, words: saved ? "" : (why?.words ?? ""), outdated };
+		const jpeg = await this.#picture(answer, post.session_id, path, signal);
+		return { jpeg, saved, words: saved ? "" : (why?.words ?? ""), outdated };
 	}
 
 	/** Applies steps in one go: all of them or none. */
@@ -198,9 +240,23 @@ export class Calls {
 		return this.#change("/presets/apply", { session_id: session, preset_id: id }, signal);
 	}
 
+	/** The session's picture with a longest edge of `edge`, 0 for all of it; undefined from a backend that makes none of its own sizes. */
+	async sized(session: string, edge: number, signal: AbortSignal): Promise<Uint8Array | undefined> {
+		const query = new URLSearchParams({ session_id: session, ...(edge === 0 ? {} : { edge: String(edge) }) });
+		try {
+			const bytes = await getBytes(this.#address, `${PATH}/image?${query}`, PICTURE, signal);
+			return bytes[0] === 0xff && bytes[1] === 0xd8 ? bytes : undefined;
+		} catch (error) {
+			if (error instanceof BackendFailure && error.answer?.status === 404 && !isGone(error)) return undefined;
+			throw error;
+		}
+	}
+
 	/** The picture as `step` would make it. */
-	async preview(session: string, step: Step, signal: AbortSignal): Promise<Uint8Array> {
-		const post = { session_id: session, operation: operationOf(step) };
+	async preview(session: string, step: Step, signal: AbortSignal, edge = 0): Promise<Uint8Array> {
+		// A backend from before the sizes doesn't read it, and answers with the whole picture.
+		const size = edge === 0 ? {} : { edge };
+		const post = { session_id: session, operation: operationOf(step), ...size };
 		return jpegOf(await this.#ask("/preview-operation", PICTURE, signal, post), "a preview");
 	}
 
@@ -209,7 +265,7 @@ export class Calls {
 	 * written anew, unchanged.
 	 */
 	async suggest(session: string, step: Step, mode: string, signal: AbortSignal): Promise<Step | undefined> {
-		const post = { session_id: session, operation: operationOf(step), suggest: mode };
+		const post = { session_id: session, operation: operationOf(step), suggest: mode, ...this.#without };
 		const answer = await this.#ask("", PICTURE, signal, post);
 		// Anything but a proposal would have been applied.
 		if (answer.requires_confirmation !== true) throw bad("suggested values");

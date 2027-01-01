@@ -1,8 +1,8 @@
 // A tool's button with what stands behind it: a press has the server look what the order would do, a sheet shows exactly
 // that, and only the sheet's last button sends it. And how the last one of a kind stands, with its cancel.
 import { Button } from "@earendil-works/elanor-react";
-import { ConfirmSheet, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
+import { ConfirmSheet, ErrorLine, useAction } from "../shell/page.ts";
 import type { Arranger } from "../table-view.tsx";
 import { Programs } from "../tiles/programs.tsx";
 import shared from "../tiles/resume.module.css";

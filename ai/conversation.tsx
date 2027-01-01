@@ -2,9 +2,9 @@
 // under way stands below what is stored, until the backend has it.
 
 import { Button } from "@earendil-works/elanor-react";
-import { partyKey } from "@earendil-works/pi-roam/v1";
-import { useMe } from "@earendil-works/pi-roam/v1/web";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import { partyKey } from "../shell/objects.ts";
+import { useMe } from "../shell/page.ts";
 import desk from "../tiles/desk.module.css";
 import { dayTime, useWords } from "../words.ts";
 import styles from "./ai.module.css";

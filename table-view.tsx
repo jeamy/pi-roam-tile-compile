@@ -1,34 +1,45 @@
 // The table: on a desktop the canvas with its tiles, on a phone the tiles one below the other, and on both a tile large.
 import { Button } from "@earendil-works/elanor-react";
-import {
-	ErrorLine,
-	type ThingViewProps,
-	useAction,
-	useMe,
-	useMessages,
-	useNarrowViewport,
-} from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
-import { CarriedNote, type Carrying, CarryProvider } from "./ai/acting-card.tsx";
+import { CarriedNote, type Carrying, CarryProvider, type Exporting } from "./ai/acting-card.tsx";
 import { useCarried } from "./ai/carried-store.ts";
+import { SideChat } from "./ai/side.tsx";
 import { AiProvider, useAiAt, useAiWords } from "./ai/state.tsx";
 import { AiLarge, AiTile, aiGlance, aiLinks, aiStatus } from "./ai/tile.tsx";
 import type { Connection, TableKind, TileName } from "./contract.ts";
 import { DeskProvider, useDesk, useDeskOf } from "./desk.tsx";
+import { followOf, followWord } from "./editor/follow.tsx";
 import { EditorLarge } from "./editor/large.tsx";
+import { rerunOf } from "./editor/rerun.ts";
 import { EditorTile, editorLinks, editorState, offerWord } from "./editor/tile.tsx";
 import { useEditorWords } from "./editor/words.ts";
 import { linksOf } from "./flow.ts";
+import { useDevice } from "./grid/device.ts";
+import { startOn } from "./grid/geometry.ts";
 import type { Arranging, View as StageView, Tile } from "./grid/stage.tsx";
 import { messages } from "./messages.ts";
+import { dotsOf, nextOf } from "./mobile/next.ts";
+import type { Offer } from "./mobile/phone.tsx";
+import { useIsPhone } from "./mobile/shape.ts";
 import type { PreviewKind } from "./preview/model.ts";
 import { PreviewLarge } from "./preview/view.tsx";
 import { usePreviewWords } from "./preview/words.ts";
 import { keyOf } from "./run-key.ts";
+import {
+	ErrorLine,
+	type ThingViewProps,
+	useAction,
+	useMayDelete,
+	useMe,
+	useMessages,
+	useNarrowViewport,
+	useOwnView,
+	useSheet,
+} from "./shell/page.ts";
 import styles from "./table.module.css";
 import { TableFrame, type View } from "./table-frame.tsx";
 import type { ExtraView, Shown } from "./table-route.ts";
-import { CalibrationTile, calibrationState, calibrationWords } from "./tiles/calibration.tsx";
+import { CalibrationTile, calibrationCounts, calibrationState, calibrationWords } from "./tiles/calibration.tsx";
 import { EndingNote, statusWith, useProtocolWords } from "./tiles/ending.tsx";
 import { LaunchLarge } from "./tiles/launch.tsx";
 import { type Launching, LaunchNote, LaunchProvider, NewRun, useLaunchWords } from "./tiles/launching.tsx";
@@ -47,10 +58,20 @@ import { ToolsLarge } from "./tools/large.tsx";
 import { ToolsProvider } from "./tools/state.tsx";
 import { ToolsTile, toolLinks, toolsGlance, toolsState } from "./tools/tile.tsx";
 import { useToolWords } from "./tools/words.ts";
-import { candidateName, clock, dayTime, runWord, useWords } from "./words.ts";
+import { candidateName, clock, dayTime, runWord, toneOf, useWords } from "./words.ts";
 
 export const TABLE_READ = [
-	...(["address", "layout", "choice", "connection", "runs", "monitor", "measures", "comparison"] as const),
+	...([
+		"address",
+		"layout",
+		"touchLayouts",
+		"choice",
+		"connection",
+		"runs",
+		"monitor",
+		"measures",
+		"comparison",
+	] as const),
 	...(["against", "protocol", "endings"] as const),
 	...(["config", "draft", "lights", "scan", "control", "previews", "editor", "tools", "launches"] as const),
 ] as const;
@@ -68,14 +89,29 @@ const OF_RUN: readonly Shown[] = ["monitor", "protocol", "statistics", "resume",
 
 export function TableScreen({ held, route, workspace, thing }: Props) {
 	const { t } = useMessages(messages);
-	const { address, layout, choice, connection, runs, monitor, measures, comparison, against } = held.data;
+	const {
+		address,
+		layout: ownLayout,
+		touchLayouts,
+		choice,
+		connection,
+		runs,
+		monitor,
+		measures,
+		comparison,
+		against,
+	} = held.data;
 	const { config, draft, lights, scan, protocol, endings, control, previews, editor, tools, launches } = held.data;
 	const p = useProtocolWords();
 	const e = useEditorWords();
 	const w = useToolWords();
 	const { read, arrange, manage } = held.can;
 	const narrow = useNarrowViewport();
+	const device = useDevice();
+	const layout = device === "desktop" ? ownLayout : (touchLayouts[device] ?? startOn(device));
 	const [camera, setCamera] = useState<StageView>();
+	// Where tiles are and which runs are shown may be the reader's own, where nothing else may be changed.
+	const mover = useOwnView(arrange);
 	const moving = useAction(held);
 	const picking = useAction(held);
 	const shown = route.value;
@@ -128,7 +164,15 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 
 	const a = useAiWords();
 	const ai = useAiAt(workspace, thing, desk.machine);
-	const openAi = useCallback(() => go("ai"), [go]);
+	// Beside a view the talk comes to it; from the table and from the AI's own view it is that view.
+	// A sheet of the route, so that the phone's way back shuts it like any page over the table.
+	const chat = useSheet();
+	const isChatOpen = chat.isOpen("chat");
+	const setChatOpen = (next: boolean) => (next ? chat.open("chat") : chat.close());
+	const openAi = useCallback(() => {
+		if (shown === "table" || shown === "ai") go("ai");
+		else chat.open("chat");
+	}, [go, shown, chat.open]);
 
 	// What the resume is to take over stays here: going back and forth keeps it.
 	// So does the card of the AI a look was opened from, until something else opens one.
@@ -139,6 +183,7 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 	const resumeWords = useResumeWords();
 	const previewWords = usePreviewWords();
 	const [starts, setStarts] = useState(0);
+	const [exporting, setExporting] = useState<Exporting>();
 	const carrying: Carrying = {
 		...{ runs, shown: monitor?.run ?? null, carried, drop: () => setCarried(undefined) },
 		toResume: (card) => {
@@ -150,6 +195,11 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 			setCarried(card);
 			setStarts((n) => n + 1);
 			go("start");
+		},
+		exporting,
+		toExport: (next) => {
+			setExporting(next);
+			if (next !== undefined) go("editor");
 		},
 	};
 	const controlling: Controlling = {
@@ -177,11 +227,14 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 		);
 
 	const me = useMe();
+	const owner = me?.kind === "person" && me.owner;
+	const mayDelete = useMayDelete(owner);
 	const launchWords = useLaunchWords();
 	const launching: Launching = {
 		launches,
 		arrange: desk.machine ? arrange : undefined,
-		owning: me?.kind === "person" && me.owner ? arrange : undefined,
+		owning: owner ? arrange : undefined,
+		deleting: mayDelete ? arrange : undefined,
 		online: connection.state === "online",
 		open: () => {
 			setCarried(undefined);
@@ -192,19 +245,19 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 
 	const arranging = useMemo<Arranging | undefined>(
 		() =>
-			arrange && {
-				move: (tile, x, y) => moving.overlap((ctx) => arrange.move({ tile, x, y }, ctx)),
-				fold: (tile, folded) => void moving.overlap((ctx) => arrange.fold({ tile, folded }, ctx)),
-				tidy: (heights) => moving.overlap((ctx) => arrange.tidy({ heights }, ctx)),
+			mover && {
+				move: (tile, x, y) => moving.overlap((ctx) => mover.move({ tile, x, y, on: device }, ctx)),
+				fold: (tile, folded) => void moving.overlap((ctx) => mover.fold({ tile, folded, on: device }, ctx)),
+				tidy: (heights) => moving.overlap((ctx) => mover.tidy({ heights, on: device }, ctx)),
 				error: moving.error ?? "",
 			},
-		[arrange, moving],
+		[mover, device, moving],
 	);
 	const choosing =
-		arrange &&
+		mover &&
 		({
-			watch: (run) => void picking.overlap((ctx) => arrange.watchRun({ run }, ctx)),
-			compare: (run, on) => void picking.overlap((ctx) => arrange.compare({ run, on }, ctx)),
+			watch: (run) => void picking.overlap((ctx) => mover.watchRun({ run }, ctx)),
+			compare: (run, on) => void picking.overlap((ctx) => mover.compare({ run, on }, ctx)),
 		} satisfies Choosing);
 
 	const nothingWords = t(connection.state === "online" && runs.length === 0 ? "noRuns" : "waiting");
@@ -238,28 +291,44 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 	const selected = measures?.selected ?? null;
 	const deviating = desk.deviations?.length ?? 0;
 	const edits = Object.keys(draft.edits).length;
+	const follow = followOf(editor, monitor);
+	const rerun = rerunOf(monitor, protocol, control.resume);
+	const editorWord = followWord(e, editor, monitor) ?? (offerWord(e, editor) || editorState(e, editor));
 	const tiles: Readonly<Record<TileName, Tile>> = {
 		lights: {
 			title: t("lights"),
 			status: desk.found === null ? "" : t("framesCount", t("number", desk.found.frames, 0)),
 			glance: [lights.object, lights.input].filter(Boolean).join(", ") || t("noInput"),
-			body: <LightsTile onOpen={() => go("lights")} />,
+			body: (
+				<OnlyShown>
+					<LightsTile onOpen={() => go("lights")} />
+				</OnlyShown>
+			),
 		},
 		calibration: {
 			title: t("calibration"),
 			status: desk.params.length === 0 ? "" : calibrationState(t, desk),
 			glance: calibrationWords(t, desk),
-			body: <CalibrationTile />,
+			body: (
+				<OnlyShown>
+					<CalibrationTile />
+				</OnlyShown>
+			),
 		},
 		parameters: {
 			title: t("parameters"),
 			status: desk.params.length === 0 ? "" : t("changesCount", edits),
 			glance: edits === 0 ? t("noChanges") : <ChangedNames />,
-			body: <ParametersTile onSearch={() => openParameters()} />,
+			body: (
+				<OnlyShown>
+					<ParametersTile onSearch={() => openParameters()} />
+				</OnlyShown>
+			),
 		},
 		monitor: {
 			title: t("monitor"),
 			status: known === null ? "" : runWord(t, known),
+			busy: known?.status === "running",
 			glance:
 				monitor === null ? (
 					nothingWords
@@ -334,11 +403,19 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 		},
 		editor: {
 			title: t("editor"),
-			status: offerWord(e, editor) || editorState(e, editor),
-			alert: editor.phase === "conflict",
-			glance: editor.run === null ? editorState(e, editor) : `${editor.run.name}, ${editorState(e, editor)}`,
+			status: editorWord,
+			alert: editor.phase === "conflict" && follow === "own",
+			glance: [(monitor?.run ?? editor.run)?.name, editorWord].filter(Boolean).join(", "),
 			body: (
-				<EditorTile arrange={arrange} editor={editor} monitor={monitor} onOpen={() => go("editor")} read={read} />
+				<EditorTile
+					arrange={arrange}
+					editor={editor}
+					monitor={monitor}
+					online={connection.state === "online"}
+					onOpen={() => go("editor")}
+					rerun={rerun}
+					read={read}
+				/>
 			),
 		},
 		tools: {
@@ -384,7 +461,15 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 				<ProtocolLarge
 					monitor={monitor}
 					onPart={setLogPart}
-					part={logPart ?? (protocol.errorCount > 0 ? "errors" : "course")}
+					part={
+						logPart ??
+						(protocol.errorCount > 0
+							? "errors"
+							: // A phone shows one part at a time: what asks for a look comes first.
+								narrow && protocol.warningCount > 0
+								? "warnings"
+								: "course")
+					}
 					protocol={protocol}
 					read={read}
 				/>
@@ -403,7 +488,16 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 				stopped={stopped}
 			/>
 		),
-		editor: () => <EditorLarge arrange={arrange} editor={editor} monitor={monitor} read={read} />,
+		editor: () => (
+			<EditorLarge
+				arrange={arrange}
+				editor={editor}
+				monitor={monitor}
+				online={connection.state === "online"}
+				read={read}
+				rerun={rerun}
+			/>
+		),
 		tools: () => <ToolsLarge />,
 		ai: () => (ai.refused ? <p className={styles.quiet}>{a("onlyAdmin")}</p> : <AiLarge table={thing} />),
 	};
@@ -441,27 +535,87 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 	};
 	/** Whose large view names the run it is of; what isn't here is of no run, or of the one shown. */
 	const runName =
-		shown === "editor" ? editor.run?.name : OF_RUN.some((view) => view === shown) ? monitor?.run.name : undefined;
+		shown === "editor"
+			? (monitor?.run ?? editor.run)?.name
+			: OF_RUN.some((view) => view === shown)
+				? monitor?.run.name
+				: undefined;
 
+	const online = connection.state === "online";
+	const dots = dotsOf({
+		...{ input: lights.input, scan: scan.state, foundAt: desk.found?.at ?? "", edits },
+		...calibrationCounts(desk),
+		run: known === null ? undefined : toneOf(known.status),
+		...{ errors: protocol?.errorCount ?? 0, warnings: protocol?.warningCount ?? 0, hasLog: protocol !== null },
+		...{ hasMeasures: isEvaluated(monitor, measures), hasRuns: runs.length > 0, isRunning: desk.runs === "running" },
+		editor:
+			monitor?.state === "live"
+				? "going"
+				: follow !== "own"
+					? follow === "ready"
+						? "good"
+						: "quiet"
+					: editor.phase === "conflict"
+						? "bad"
+						: editor.phase === "open"
+							? "going"
+							: "quiet",
+		isToolGoing: toolsState(t, w, tools) !== "",
+		isAnswering: ai.brief?.going === true,
+	});
+	const next = nextOf({
+		connection: connection.state,
+		isRead: desk.params.length > 0 && (monitor === null || monitor.state !== "reading"),
+		may: arrange === undefined ? "read" : desk.machine ? "start" : "edit",
+		...{ input: lights.input, scan: scan.state, foundAt: desk.found?.at ?? "", edits, monitor: known },
+		isSent: [launches.launch?.state, control.resume?.state].some(
+			(state) => state === "sending" || state === "unclear",
+		),
+		ending: protocol?.ending?.kind ?? null,
+	});
+	const offer: Offer | undefined = next && {
+		...{ ...next, run: known?.run.name ?? "", n: edits },
+		detail:
+			next.code === "live" && known !== null
+				? [known.phase, t("percent", known.progress)].filter(Boolean).join(", ")
+				: next.code === "ready" && desk.found !== null
+					? t("framesCount", t("number", desk.found.frames, 0))
+					: "",
+	};
 	const frame = (
 		<TableFrame
 			arranging={arranging}
 			camera={camera}
 			connection={connection}
+			device={device}
 			large={large}
 			links={linksOf(t, p, { measures, monitor, comparison, connection, protocol }, desk, [
-				...editorLinks(e, monitor, connection.state === "online"),
+				...editorLinks(e, monitor, online),
 				...aiLinks(a, ai),
-				...toolLinks(w, monitor, connection.state === "online"),
+				...toolLinks(w, monitor, online),
 			])}
+			dots={dots}
 			layout={layout}
 			narrow={narrow}
+			offer={offer}
 			offline={<Offline address={address} connection={connection} read={read} />}
 			onCamera={setCamera}
 			onCard={(name) => (name === "parameters" ? openParameters("") : openTile(name))}
+			onGo={(to) => (to === "start" ? launching.open() : to === "statistics" ? openStatistics("summary") : go(to))}
 			onOpen={openTile}
 			onTable={() => go("table")}
+			chat={
+				ai.where === undefined
+					? undefined
+					: {
+							label: a("chat"),
+							isOpen: isChatOpen,
+							set: setChatOpen,
+							body: (isDesk) => <SideChat isDesk={isDesk} onClose={() => setChatOpen(false)} table={thing} />,
+						}
+			}
 			runName={runName}
+			runPart={monitor?.state === "live" ? monitor.progress : undefined}
 			said={news.n > 0 ? p("newErrors", news.n) : ""}
 			shown={shown}
 			tiles={tiles}
@@ -487,6 +641,13 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 		(inside) => <RunIsOver value={isOver}>{inside}</RunIsOver>,
 	];
 	return around.reduceRight<ReactNode>((inside, wrap) => wrap(inside), frame);
+}
+
+/** On a phone a tile tells its values, and its step changes them: a finger that moves the canvas must set nothing. */
+function OnlyShown({ children }: { readonly children: ReactNode }) {
+	const desk = useDesk();
+	const isPhone = useIsPhone();
+	return isPhone ? <DeskProvider desk={{ ...desk, doing: undefined }}>{children}</DeskProvider> : children;
 }
 
 /** The names of the changed parameters. */

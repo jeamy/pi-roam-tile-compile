@@ -1,6 +1,11 @@
 // What leaves the editor for good, each with its name shown before it is written: presets, and the picture as a file.
+
 import { Button } from "@earendil-works/elanor-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { type Exporting, useCarry } from "../ai/acting-card.tsx";
+import { AiTalk } from "../ai/own.ts";
+import { useAi } from "../ai/state.tsx";
+import { useAction, useHeld } from "../shell/page.ts";
 import styles from "./editor.module.css";
 import type { Done, Editor } from "./model.ts";
 import { presetId } from "./operations.ts";
@@ -85,6 +90,8 @@ export function Presets({ editor: { presets, picture: seen, steps }, orders, bus
 
 type Asked = { readonly format: "png" | "fits"; readonly seen: string; readonly done: Done };
 
+const NONE = [] as const;
+
 export function Export({ editor: { picture: seen }, orders, busy }: Props) {
 	const e = useEditorWords();
 	const [asked, setAsked] = useState<Asked>();
@@ -97,9 +104,26 @@ export function Export({ editor: { picture: seen }, orders, busy }: Props) {
 	const write = async ({ format, done: { exists } }: Asked) => {
 		const done = await orders.give({ kind: "export", seen, format, sure: true, replace: exists });
 		setAsked(undefined);
-		if (done?.kind === "done") setSaid(e("exported", done.file));
-		else if (done?.kind === "taken") setSaid(e("exportChanged"));
+		if (done?.kind === "done") {
+			setSaid(e("exported", done.file));
+			// Done here, so it must not be done once more from the card.
+			if (card !== "" && talk.kind === "ready") void dismiss.run((ctx) => talk.held.plain.dismiss({ card }, ctx));
+		} else if (done?.kind === "taken") setSaid(e("exportChanged"));
 	};
+	// A card of the AI asks for an export: its question is the same, and only a press writes.
+	const { exporting, toExport } = useCarry();
+	const { where } = useAi();
+	const talk = useHeld(AiTalk, where, NONE);
+	const [card, setCard] = useState("");
+	const dismiss = useAction(talk.kind === "ready" ? talk.held : undefined);
+	const take = useEffectEvent(({ card, format }: Exporting) => {
+		setCard(card);
+		toExport(undefined);
+		void ask(format);
+	});
+	useEffect(() => {
+		if (exporting !== undefined && !busy) take(exporting);
+	}, [exporting, busy]);
 	// Asked of another picture, it counts no more.
 	const open = asked?.seen === seen ? asked : undefined;
 	return (
@@ -128,7 +152,13 @@ export function Export({ editor: { picture: seen }, orders, busy }: Props) {
 						<Button data-export-write="" disabled={busy} hierarchy="primary" onClick={() => void write(open)}>
 							{e(open.done.exists ? "exportReplace" : "exportNow")}
 						</Button>
-						<Button hierarchy="secondary" onClick={() => setAsked(undefined)}>
+						<Button
+							hierarchy="secondary"
+							onClick={() => {
+								setAsked(undefined);
+								setCard("");
+							}}
+						>
 							{e("cancel")}
 						</Button>
 					</div>

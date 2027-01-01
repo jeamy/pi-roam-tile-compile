@@ -1,9 +1,10 @@
 // One question over the backend's `/ws/ki`: a connection of its own, on which the question is sent once and never again.
 // A connection that breaks ends the answer: the backend takes that for a stop, and what it had asked until then is paid.
-import { WebSocket } from "@earendil-works/pi-roam/v1/server";
+
 import { type Fields, isFields, textOf } from "../backend/parse.ts";
+import { WebSocket } from "../shell/runtime.ts";
 import type { Card, End } from "./model.ts";
-import { cardOf, roundOf, toolOf, words } from "./reading.ts";
+import { cardOf, type EditorOrder, orderOf, roundOf, toolOf, words } from "./reading.ts";
 
 const OPEN_MS = 10_000;
 /** The backend says `bereit` as soon as it is connected to. */
@@ -35,6 +36,8 @@ export type Heard = {
 	readonly tool: (tool: ReturnType<typeof toolOf>) => void;
 	readonly result: (call: string, code: string, words: string) => void;
 	readonly card: (card: Card) => void;
+	/** The AI asks for a command of the live editor, which the backend leaves to the table. */
+	readonly order: (order: EditorOrder) => void;
 	readonly round: (round: ReturnType<typeof roundOf>) => void;
 };
 
@@ -149,13 +152,15 @@ export function askOnce(address: string, question: Sending, heard: Heard, { ping
 					return heard.text(words(message.text, 200_000));
 				case "werkzeug_aufruf":
 					return heard.tool(toolOf(call, message.werkzeug, message.kurz));
-				case "werkzeug_ergebnis":
-					// It may carry an order for the page (`oberflaeche`), which the AI wrote: none is carried out.
+				case "werkzeug_ergebnis": {
+					const order = message.ok === true ? orderOf(message.oberflaeche) : undefined;
+					if (order !== undefined) heard.order(order);
 					return heard.result(
 						call,
 						message.ok === true ? "OK" : words(message.code, 80),
 						words(message.kurz, 600),
 					);
+				}
 				case "karte": {
 					const card = cardOf(message);
 					return card && heard.card({ ...card, state: "waiting" });

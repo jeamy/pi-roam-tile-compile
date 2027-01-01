@@ -1,13 +1,14 @@
 // The live editor as an object of the server: the table's steps and the backend's session for them, one for everyone at
 // the table. Who may ask for what is `server.ts`'s to say.
-import type { Ctx, FacetHost, PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { checkCaller } from "../admin.ts";
+
 import { defaultAddress } from "../backend/address.ts";
 import { readActive } from "../backend/resume.ts";
 import { sameRun } from "../contract.ts";
 import { AddressValue, TableFeed } from "../own.server.ts";
-import { Holds, keeperOf } from "../send-once.ts";
-import { CLOSED, type EditedRun, type Editor, isComputed, type KeptEditor } from "./model.ts";
+import type { Ctx, FacetHost, PiRoamPrincipal } from "../shell/objects.ts";
+import { Holds, keeperOf } from "../shell/orders.ts";
+import { checkCaller } from "../shell/rights.ts";
+import { CLOSED, type EditedRun, type Editor, edgeFor, isComputed, type KeptEditor } from "./model.ts";
 import { EditorValue, TableEditor } from "./own.ts";
 import { isUnclear, sourceOf } from "./result.ts";
 import { EditorSession, type Guard, type Result, type Standing } from "./session.ts";
@@ -111,15 +112,34 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 					await started;
 					return session.order(order, "sure" in order ? await result() : undefined, () => checkCaller(caller));
 				},
-				look: async ({ args: { seen, step }, caller }) => {
+				look: async ({ args: { seen, step, edge }, caller }) => {
 					await started;
-					return session.look(seen, step, () => checkCaller(caller));
+					return session.look(seen, step, () => checkCaller(caller), edgeFor(edge ?? Number.POSITIVE_INFINITY));
 				},
 				suggest: async ({ args: { seen, command }, caller }) => {
 					await started;
 					return { step: await session.suggest(seen, command, () => checkCaller(caller)) };
 				},
-				picture: async ({ key }) => session.picture(key) ?? null,
+				session: async () => {
+					await started;
+					return session.session;
+				},
+				aiActs: async ({ acts }) => {
+					await started;
+					session.aiActs(acts);
+					return null;
+				},
+				heard: async () => {
+					await started;
+					await session.heard();
+					return null;
+				},
+				aiWants: async ({ session: of, step, command, caller }) => {
+					await started;
+					await session.aiWants(of, step === null ? { command } : { step }, () => checkCaller(caller));
+					return null;
+				},
+				picture: async ({ key }) => (await session.picture(key)) ?? null,
 			};
 		},
 		{ linger: LINGER_MS },

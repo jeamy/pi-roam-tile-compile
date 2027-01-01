@@ -78,7 +78,15 @@ describe("a card's values", () => {
 describe("a backend without a sign of life", () => {
 	const nothing = () => {};
 	const heard: Heard = {
-		...{ taken: nothing, text: nothing, tool: nothing, result: nothing, card: nothing, round: nothing },
+		...{
+			taken: nothing,
+			text: nothing,
+			tool: nothing,
+			result: nothing,
+			card: nothing,
+			round: nothing,
+			order: nothing,
+		},
 	};
 	const sending: Sending = {
 		...{ text: "What?", conversation: "", ref: "", language: "en", offer: "invented", model: "model-a" },

@@ -1,19 +1,25 @@
 // A preview large: the parameters with their help on one side, the picture before and after on the other. Values are
 // tried here alone; only a press takes them into the table's draft, from where the usual way leads to the resume.
 import { Button, SegmentedControl } from "@earendil-works/elanor-react";
-import { ErrorLine } from "@earendil-works/pi-roam/v1/web";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Param } from "../config/catalog.ts";
 import { readValue, typedOf } from "../config/values.ts";
 import { type Edit, type Monitor, sameRun } from "../contract.ts";
 import { type Desk, DeskProvider, useDesk } from "../desk.tsx";
+import editorStyles from "../editor/editor.module.css";
+import { useShare } from "../editor/share.tsx";
 import { Viewer } from "../editor/viewer.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
+import { ErrorLine } from "../shell/page.ts";
 import type { Reading } from "../table-view.tsx";
 import { ParamHelp, ParamRow } from "../tiles/param.tsx";
 import { ControlProvider, useControl } from "../tiles/run-control.tsx";
 import { useWords } from "../words.ts";
+import { type Drawing, DrawLayer, DrawTools, useDrawing } from "./draw.tsx";
+import { AREAS, PLACES } from "./drawing.ts";
+import { Histogram } from "./histogram.tsx";
 import type { PreviewKind, Previews, Shown } from "./model.ts";
-import { beyondOf, boundsOf, isWithin, pathsOf, shortOf, withoutPreview } from "./params.ts";
+import { beyondOf, boundsOf, isWithin, pathsOf, readsOf, shortOf, withoutPreview } from "./params.ts";
 import styles from "./preview.module.css";
 import { usePreviewUrl, useRendering } from "./render.ts";
 import { usePreviewWords } from "./words.ts";
@@ -34,6 +40,9 @@ export function PreviewLarge(props: Props) {
 	const t = useWords();
 	const outer = useDesk();
 	const control = useControl();
+	const isTouched = useIsTouched();
+	const share = useShare();
+	const [seen, setSeen] = useState<Seen>({ url: "", view: "" });
 	const { arrange } = control;
 	const { config, draft, byPath, runs } = outer;
 	/** The values tried here, as JSON by path. */
@@ -52,7 +61,7 @@ export function PreviewLarge(props: Props) {
 	const valueAt = (path: string) =>
 		arrange === undefined ? (last?.values[path] ?? inDraft(path)) : (tried[path] ?? inDraft(path));
 	const params = pathsOf(kind).flatMap((path) => byPath.get(path) ?? []);
-	const differing = params.filter(({ path }) => valueAt(path) !== ofRun(path)).map(({ path }) => path);
+	const differing = readsOf(kind).filter((path) => byPath.has(path) && valueAt(path) !== ofRun(path));
 	const news = Object.keys(tried).filter((path) => tried[path] !== inDraft(path) && !shared.includes(path));
 
 	const without = withoutPreview(kind, valueAt);
@@ -100,6 +109,12 @@ export function PreviewLarge(props: Props) {
 						},
 					},
 	};
+	const drawing = useDrawing({
+		areas: valueAt(AREAS),
+		places: valueAt(PLACES),
+		edit: desk.doing && ((changes) => desk.doing?.edit(changes, "hand")),
+	});
+	const canDraw = kind === "bge" && byPath.has(AREAS) && byPath.has(PLACES);
 	const take = async () => {
 		// A draft keeps no change that says what the shared config says.
 		const said = news.filter((path) => tried[path] === outer.savedOf(path));
@@ -131,115 +146,138 @@ export function PreviewLarge(props: Props) {
 	const isCurrent = last !== null && Object.keys(last.values).every((path) => last.values[path] === valueAt(path));
 	const { pending, trouble, error, live, compute } = rendering;
 	const waits = pending && previews.busy !== kind;
-	return (
+	const states = (
+		<>
+			<div className={styles.states} aria-live="polite">
+				{pending && <output data-preview-busy="">{v(waits ? "waiting" : "computing")}</output>}
+				{!pending && last !== null && last.modified !== monitor.run.modified && (
+					<output className={styles.warning}>{v("older")}</output>
+				)}
+				{!pending && last !== null && last.modified === monitor.run.modified && !isCurrent && (
+					<output className={styles.warning} data-other-values="">
+						{v("others")}
+					</output>
+				)}
+				{trouble !== undefined && (
+					<output className={styles.bad} data-preview-trouble={trouble.kind}>
+						{v("failed", trouble.kind, trouble.words)}
+					</output>
+				)}
+				{without !== undefined && <output className={styles.warning}>{v("without", without)}</output>}
+				{!isOver && <output className={styles.warning}>{v("own")}</output>}
+				{isOver && busyRun && <output className={styles.warning}>{v("beside")}</output>}
+			</div>
+			<ErrorLine text={error} />
+			{arrange === undefined ? (
+				<p className={styles.quiet} data-preview-who="">
+					{v("who")}
+				</p>
+			) : (
+				<>
+					<div className={styles.actions}>
+						<Button
+							data-compute=""
+							disabled={!possible || (live && !busyRun && isCurrent && trouble === undefined)}
+							hierarchy={last === null || busyRun ? "primary" : "secondary"}
+							onClick={compute}
+							pending={pending}
+						>
+							{v(last === null ? "compute" : "again")}
+						</Button>
+						<Button data-take="" disabled={news.length === 0} hierarchy="secondary" onClick={() => void take()}>
+							{v("take")}
+						</Button>
+						{differing.length > 0 && news.length === 0 && control.resumable && (
+							<Button
+								data-to-resume=""
+								hierarchy="secondary"
+								onClick={() => control.open({ from: null, all: false, picked: handOver() })}
+							>
+								{v("toResume", PHASE[kind])}
+							</Button>
+						)}
+					</div>
+					<p className={styles.quiet}>
+						{shared.length > 0
+							? [
+									stated.length > 0 ? v("takenShared", stated.join(", ")) : "",
+									unstated.length > 0 ? v("takenDefault", unstated.join(", ")) : "",
+								]
+									.filter(Boolean)
+									.join(" ")
+							: taken
+								? v("taken")
+								: live
+									? v(busyRun ? "notLive" : "live")
+									: ""}
+					</p>
+					<ErrorLine text={refusal} />
+				</>
+			)}
+		</>
+	);
+	const pictures =
+		last === null ? (
+			<p className={styles.empty} data-no-preview="">
+				{v("none")}
+			</p>
+		) : (
+			<Pictures drawing={canDraw ? drawing : undefined} kind={kind} onSeen={setSeen} read={read} shown={last} />
+		);
+	const measures = (
+		<>
+			{last !== null && <Measures kind={kind} shown={last} />}
+			<section className={styles.panel} data-limits="">
+				<h3>{v("limits")}</h3>
+				<ul>
+					{shortOf(kind, (path) => tried[path] ?? inDraft(path)).map((code) => (
+						<li key={code}>{v("limit", code, kind)}</li>
+					))}
+					{beyondOf(kind, valueAt).map(({ path, name, least, most }) => (
+						<li className={styles.warning} key={path}>
+							{v("beyond", name, least, most)}
+						</li>
+					))}
+				</ul>
+				<p className={styles.quiet}>{v("writes")}</p>
+			</section>
+		</>
+	);
+	const settings = (
+		<section className={styles.panel} data-preview-params="">
+			<h3>{v("parameters")}</h3>
+			<p className={styles.quiet}>{v("parametersNote")}</p>
+			{own === undefined && <p>{t("configReading")}</p>}
+			<DeskProvider desk={desk}>
+				<ControlProvider value={{ ...control, openPreview: undefined }}>
+					{params.map((param) => (
+						<Tried key={param.path} kind={kind} param={param} />
+					))}
+				</ControlProvider>
+			</DeskProvider>
+		</section>
+	);
+	// Under a finger the picture stays, and what it is made with is scrolled below it or beside it.
+	return isTouched ? (
+		<div className={editorStyles.whole} data-preview={kind} data-whole="" style={share.style}>
+			<div className={editorStyles.pictureSide}>{pictures}</div>
+			{share.edge}
+			<div className={editorStyles.rest} data-editor-rest="">
+				{last !== null && canDraw && <DrawTools drawing={drawing} />}
+				{states}
+				{settings}
+				{last !== null && <Histogram url={seen.url} view={seen.view} />}
+				{measures}
+			</div>
+		</div>
+	) : (
 		<div className={styles.preview} data-preview={kind}>
 			<div className={styles.side}>
-				<div className={styles.states} aria-live="polite">
-					{pending && <output data-preview-busy="">{v(waits ? "waiting" : "computing")}</output>}
-					{!pending && last !== null && last.modified !== monitor.run.modified && (
-						<output className={styles.warning}>{v("older")}</output>
-					)}
-					{!pending && last !== null && last.modified === monitor.run.modified && !isCurrent && (
-						<output className={styles.warning} data-other-values="">
-							{v("others")}
-						</output>
-					)}
-					{trouble !== undefined && (
-						<output className={styles.bad} data-preview-trouble={trouble.kind}>
-							{v("failed", trouble.kind, trouble.words)}
-						</output>
-					)}
-					{without !== undefined && <output className={styles.warning}>{v("without", without)}</output>}
-					{!isOver && <output className={styles.warning}>{v("own")}</output>}
-					{isOver && busyRun && <output className={styles.warning}>{v("beside")}</output>}
-				</div>
-				<ErrorLine text={error} />
-				{arrange === undefined ? (
-					<p className={styles.quiet} data-preview-who="">
-						{v("who")}
-					</p>
-				) : (
-					<>
-						<div className={styles.actions}>
-							<Button
-								data-compute=""
-								disabled={!possible || (live && !busyRun && isCurrent && trouble === undefined)}
-								hierarchy={last === null || busyRun ? "primary" : "secondary"}
-								onClick={compute}
-								pending={pending}
-							>
-								{v(last === null ? "compute" : "again")}
-							</Button>
-							<Button
-								data-take=""
-								disabled={news.length === 0}
-								hierarchy="secondary"
-								onClick={() => void take()}
-							>
-								{v("take")}
-							</Button>
-							{differing.length > 0 && news.length === 0 && control.resumable && (
-								<Button
-									data-to-resume=""
-									hierarchy="secondary"
-									onClick={() => control.open({ from: null, all: false, picked: handOver() })}
-								>
-									{v("toResume", PHASE[kind])}
-								</Button>
-							)}
-						</div>
-						<p className={styles.quiet}>
-							{shared.length > 0
-								? [
-										stated.length > 0 ? v("takenShared", stated.join(", ")) : "",
-										unstated.length > 0 ? v("takenDefault", unstated.join(", ")) : "",
-									]
-										.filter(Boolean)
-										.join(" ")
-								: taken
-									? v("taken")
-									: live
-										? v(busyRun ? "notLive" : "live")
-										: ""}
-						</p>
-						<ErrorLine text={refusal} />
-					</>
-				)}
-				{last === null ? (
-					<p className={styles.empty} data-no-preview="">
-						{v("none")}
-					</p>
-				) : (
-					<Pictures kind={kind} read={read} shown={last} />
-				)}
-				{last !== null && <Measures kind={kind} shown={last} />}
-				<section className={styles.panel} data-limits="">
-					<h3>{v("limits")}</h3>
-					<ul>
-						{shortOf(kind, (path) => tried[path] ?? inDraft(path)).map((code) => (
-							<li key={code}>{v("limit", code, kind)}</li>
-						))}
-						{beyondOf(kind, valueAt).map(({ path, name, least, most }) => (
-							<li className={styles.warning} key={path}>
-								{v("beyond", name, least, most)}
-							</li>
-						))}
-					</ul>
-					<p className={styles.quiet}>{v("writes")}</p>
-				</section>
+				{states}
+				{pictures}
+				{measures}
 			</div>
-			<section className={styles.panel} data-preview-params="">
-				<h3>{v("parameters")}</h3>
-				<p className={styles.quiet}>{v("parametersNote")}</p>
-				{own === undefined && <p>{t("configReading")}</p>}
-				<DeskProvider desk={desk}>
-					<ControlProvider value={{ ...control, openPreview: undefined }}>
-						{params.map((param) => (
-							<Tried key={param.path} kind={kind} param={param} />
-						))}
-					</ControlProvider>
-				</DeskProvider>
-			</section>
+			{settings}
 		</div>
 	);
 }
@@ -284,47 +322,60 @@ function Tried({ param, kind }: { readonly param: Param; readonly kind: PreviewK
 /** A power of ten, so that round values can be hit. */
 const stepOf = (range: number) => 10 ** Math.floor(Math.log10(range / 100));
 
+type Seen = { readonly url: string; readonly view: string };
 type View = "after" | "before" | "split" | "model";
 
 function Pictures({
 	shown,
 	kind,
 	read,
+	drawing,
+	onSeen,
 }: {
+	/** Told of the picture shown, whose histogram may stand elsewhere. */
+	readonly onSeen: (seen: Seen) => void;
+	readonly drawing: Drawing | undefined;
 	readonly shown: Shown;
 	readonly kind: PreviewKind;
 	readonly read: Reading | undefined;
 }) {
 	const v = usePreviewWords();
+	const isTouched = useIsTouched();
 	const [view, setView] = useState<View>("after");
 	const [dots, setDots] = useState(false);
 	const views = (["after", "before", "split", "model"] as const).filter(
 		(one) => one !== "model" || shown.model !== "",
 	);
 	const url = usePreviewUrl(read, view === "before" ? shown.before : view === "model" ? shown.model : shown.after);
+	const name = v(view === "split" ? "after" : view);
+	useEffect(() => onSeen({ url, view: name }), [url, name, onSeen]);
 	const other = usePreviewUrl(read, view === "split" ? shown.before : "");
 	const { width, height, points, runName } = shown;
 	const places = useMemo(() => points.map(({ x, y }) => ({ x: x * width, y: y * height })), [points, width, height]);
-	const over =
-		dots && places.length > 0
-			? (pixel: number) => (
-					<svg aria-hidden="true" className={styles.dots} data-points="" viewBox={`0 0 ${width} ${height}`}>
-						{places.map(({ x, y }) => (
-							<circle cx={x} cy={y} key={`${x} ${y}`} r={3 * pixel} />
-						))}
-					</svg>
-				)
-			: undefined;
+	const over = (pixel: number) => (
+		<>
+			{dots && places.length > 0 && (
+				<svg aria-hidden="true" className={styles.dots} data-points="" viewBox={`0 0 ${width} ${height}`}>
+					{places.map(({ x, y }) => (
+						<circle cx={x} cy={y} key={`${x} ${y}`} r={3 * pixel} />
+					))}
+				</svg>
+			)}
+			{drawing !== undefined && <DrawLayer drawing={drawing} height={height} pixel={pixel} width={width} />}
+		</>
+	);
 	return (
-		<div className={styles.pictures}>
+		<div className={styles.pictures} data-whole={isTouched ? "" : undefined}>
 			<Viewer
 				alt={v("alt", v(view), runName)}
 				height={height}
+				loose={drawing === undefined || drawing.tool === "look"}
 				split={view === "split" ? { url: other, left: v("before"), right: v("after") } : undefined}
 				url={url}
 				width={width}
-				{...(over === undefined ? {} : { children: over })}
-			/>
+			>
+				{over}
+			</Viewer>
 			<div className={styles.actions}>
 				<SegmentedControl.Root
 					aria-label={v("views")}
@@ -350,7 +401,13 @@ function Pictures({
 					</label>
 				)}
 			</div>
-			<p className={styles.quiet}>{v("beforeIs", kind)}</p>
+			{!isTouched && (
+				<>
+					<p className={styles.quiet}>{v("beforeIs", kind)}</p>
+					{drawing !== undefined && <DrawTools drawing={drawing} />}
+					<Histogram url={url} view={name} />
+				</>
+			)}
 		</div>
 	);
 }

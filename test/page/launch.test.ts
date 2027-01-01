@@ -500,7 +500,7 @@ describe("starting a run on a phone", { skip: BROWSER_SKIP }, () => {
 		const browser = await open({ viewport: PHONE, language: "de-DE", role: "owner" });
 		await browser.click("[data-card=lights]");
 		await fill("input", LIGHTS);
-		await browser.click("[data-large] > header button");
+		await browser.click("[data-large] > header button:not([data-ai-side-toggle])");
 		await browser.click("[data-card=monitor]");
 		await browser.click("[data-large=monitor] [data-new-run]");
 		await shows("[data-start=ready]");

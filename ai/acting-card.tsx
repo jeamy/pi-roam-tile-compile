@@ -1,13 +1,15 @@
 // A card that starts, resumes or stops a run, or exports a picture. A press on it opens the plugin's own look, filled in
 // from the card, and sends nothing: that is done there alone, by the same button and with the same checks as ever.
+
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { visible } from "../backend/plain.ts";
+import { rowsOf } from "../config/lights.ts";
 import { type Run, type RunRef, sameRun } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import type { Started, Stopped } from "../run-control.ts";
 import { keyOf } from "../run-key.ts";
+import { ErrorLine, useAction } from "../shell/page.ts";
 import type { Arranger } from "../table-view.tsx";
 import desk from "../tiles/desk.module.css";
 import { StopButton, useControl } from "../tiles/run-control.tsx";
@@ -17,6 +19,9 @@ import { appliedWords, Outcome, type Said, useTalk } from "./card-parts.tsx";
 import type { Card } from "./model.ts";
 import { useAi, useAiWords } from "./state.tsx";
 
+/** An export a card asks for. */
+export type Exporting = { readonly card: string; readonly format: "png" | "fits" };
+
 /** What the table keeps of the card a look was opened from. */
 export type Carrying = {
 	readonly runs: readonly Run[];
@@ -25,6 +30,9 @@ export type Carrying = {
 	readonly carried: Carried | undefined;
 	readonly toResume: (carried: Extract<Carried, { want: WantOf<"resume"> }>) => void;
 	readonly toStart: (carried: Carried) => void;
+	/** The export a card asks for: the live editor asks before it writes, and the card is dismissed once it did. */
+	readonly exporting: Exporting | undefined;
+	readonly toExport: (exporting: Exporting | undefined) => void;
 	/** From here on the look is one like any other: the card stays as it is. */
 	readonly drop: () => void;
 };
@@ -93,7 +101,8 @@ type WayProps<K extends Want["kind"]> = {
 	readonly onBusy: (busy: boolean) => void;
 };
 
-function Way({ want, ...rest }: WayProps<"resume" | "stop" | "start">) {
+function Way({ want, ...rest }: WayProps<"resume" | "stop" | "start" | "export">) {
+	if (want.kind === "export") return <ExportWay {...rest} want={want} />;
 	if (want.kind === "start") return <StartWay {...rest} want={want} />;
 	return (
 		<OfRun id={want.run}>
@@ -171,6 +180,22 @@ function StopWay({ arrange, card, run, onSaid, onBusy }: WayProps<"stop"> & { re
 	);
 }
 
+function ExportWay({ card, want }: WayProps<"export">) {
+	const a = useAiWords();
+	const { toExport } = useCarry();
+	return (
+		<div className={desk.actions}>
+			<Button
+				data-card-export=""
+				hierarchy="primary"
+				onClick={() => toExport({ card: card.id, format: want.format })}
+			>
+				{a("toExport")}
+			</Button>
+		</div>
+	);
+}
+
 function StartWay({ arrange, card, want }: WayProps<"start">) {
 	const a = useAiWords();
 	const { lights, savedOf } = useDesk();
@@ -184,8 +209,8 @@ function StartWay({ arrange, card, want }: WayProps<"start">) {
 	const against =
 		want.mode !== "" && want.mode !== mode
 			? a("cardNo", "mode", want.mode)
-			: mode === "MONO" && lights.filters.length > 0
-				? a("cardNo", "filters", String(lights.filters.length))
+			: rowsOf(lights, mode).length > 0
+				? a("cardNo", "filters", String(rowsOf(lights, mode).length))
 				: "";
 	const take = () =>
 		taking.run((ctx) =>

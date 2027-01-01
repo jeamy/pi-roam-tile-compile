@@ -123,6 +123,7 @@ const EN = {
 			"The Siril catalog is incomplete. Without stars from it the backend asks VizieR on the net.",
 		scanOnly: () => "Reads the files' headers. Nothing is written.",
 		newFolder: () => "All results go into this new folder. The raw frames are only read.",
+		checked: (what: string) => `The backend notes: ${what}`,
 		unused: (what: string) => `Set, but not used, because their switches leave them out: ${what}`,
 	},
 	started: {
@@ -250,6 +251,7 @@ const DE: typeof EN = {
 			"Der Siril-Katalog ist unvollständig. Liefert er keine Sterne, fragt das Backend VizieR im Netz.",
 		scanOnly: () => "Liest die Header der Dateien. Es wird nichts geschrieben.",
 		newFolder: () => "Alle Ergebnisse kommen in diesen neuen Ordner. Die Rohbilder werden nur gelesen.",
+		checked: (what: string) => `Das Backend merkt an: ${what}`,
 		unused: (what: string) => `Eingestellt, aber nicht verwendet, weil die Schalter sie ausschließen: ${what}`,
 	},
 	started: {
@@ -335,6 +337,7 @@ export const toolMessages = tileCompilePlugin.messages(
 
 			picture: "Picture",
 			fromRun: "From the shown run",
+			setElsewhere: "Its folder and its program are set by an owner of the Pi.",
 			dataDirHint: "Empty: the backend's own folder. Set by an owner of the Pi, as programs in it are run.",
 			astap: "ASTAP",
 			find: "Look for ASTAP",
@@ -358,6 +361,12 @@ export const toolMessages = tileCompilePlugin.messages(
 			solveHint:
 				"ASTAP writes its solution beside the picture. The backend offers no other place, and can't cancel it.",
 			solution: "Solution",
+			toolSteps: "Steps of this tool",
+			stepBack: "Back",
+			stepOn: (next: string) => `On to: ${next}`,
+			stepStart: "Start",
+			nothingChosen: "nothing chosen yet",
+			ownValues: "Changed values",
 			centre: "Centre (RA, Dec)",
 			scale: "Scale",
 			scaleValue: (n: string) => `${n} ″/px`,
@@ -495,6 +504,7 @@ export const toolMessages = tileCompilePlugin.messages(
 
 			picture: "Bild",
 			fromRun: "Aus dem gezeigten Lauf",
+			setElsewhere: "Ordner und Programm legt ein Besitzer des Pi fest.",
 			dataDirHint:
 				"Leer: der eigene Ordner des Backends. Einstellbar durch einen Besitzer des Pi, weil Programme darin ausgeführt werden.",
 			astap: "ASTAP",
@@ -519,6 +529,12 @@ export const toolMessages = tileCompilePlugin.messages(
 			solveHint:
 				"ASTAP schreibt seine Lösung neben das Bild. Das Backend bietet keinen anderen Ort und kann das Lösen nicht abbrechen.",
 			solution: "Lösung",
+			toolSteps: "Schritte dieses Werkzeugs",
+			stepBack: "Zurück",
+			stepOn: (next: string) => `Weiter: ${next}`,
+			stepStart: "Start",
+			nothingChosen: "noch nichts gewählt",
+			ownValues: "Geänderte Werte",
 			centre: "Bildmitte (RA, Dec)",
 			scale: "Maßstab",
 			scaleValue: (n: string) => `${n} ″/px`,

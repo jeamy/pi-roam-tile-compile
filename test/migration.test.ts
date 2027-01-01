@@ -508,3 +508,55 @@ describe("a layout of version 3", () => {
 		}
 	});
 });
+
+it("opens with the queue 0.6.6 stored, the flats of its filters kept", async () => {
+	const FlatOf = obj({ from: oneOf("config", "folder", "master"), path: str(), pattern: str() });
+	const SecondFilter = obj({ id: str(), name: str(), folder: str(), pattern: str(), flat: FlatOf });
+	const SecondLights = obj({
+		...{ input: str(), runsDir: str(), runName: str(), object: str(), framesMin: int(), filters: arr(SecondFilter) },
+	});
+	const Kind = tileCompilePlugin.thing("table", {
+		version: 3,
+		state: { lights: SecondLights },
+		methods: { put: method(SecondLights) },
+		ticks: { read: { label: messages.message("tickRead"), gives: ["lights", "put"], atLeast: viewer } },
+	});
+	const empty = { input: "", runsDir: "", runName: "", object: "", framesMin: 30, filters: [] };
+	const Value = tileCompilePlugin.thingValue(Kind, "lights", {
+		version: 2,
+		schema: SecondLights,
+		empty,
+		migrate: () => empty,
+	});
+	const server = defineFacet((host) => {
+		thingServer(host, Kind, {
+			values: [Value],
+			implement: ({ thing, self }) => {
+				const lights = Value.at(self, thing);
+				return {
+					lights: () => lights.value,
+					put: (next, ctx) => lights.update(() => next, ctx),
+				};
+			},
+		});
+	});
+	const k = await kindServer({ name: tileCompilePlugin.name, root: ROOT, server }, Kind, context);
+	try {
+		const ann = await k.person("Ann");
+		const table = await k.thingIn(k.pi, "Queue");
+		const flat = { from: "folder" as const, path: "/made-up/flats-l", pattern: "" };
+		const old = { ...empty, filters: [{ id: "f1", name: "L", folder: "/made-up/l", pattern: "", flat }] };
+		await k.holding(ann, k.pi, table, async (ref, ctx) => void (await ref.put!(old, ctx)));
+		await k.world.reload(tileCompilePlugin.name, context, tableServer);
+		await k.host.root(
+			async (ctx) => {
+				const ref = await ctx.get(TableKind.contract, { workspace: k.pi, thing: table as unknown as TableId });
+				assert.deepEqual(ref.lights!.value, old);
+			},
+			context,
+			{ principal: ann },
+		);
+	} finally {
+		await k.close();
+	}
+});

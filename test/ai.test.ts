@@ -77,6 +77,125 @@ const stored = (ai: Ai, ctx: C) => until(ai.answer, (answer) => answer?.stored =
 const questions = () => backend.ai.questions;
 const textOf = (ai: Ai) => (ai.answer.value?.parts ?? []).map((part) => (part.kind === "text" ? part.text : part.kind));
 
+describe("a question about the picture in the live editor", () => {
+	const apply = (type: string, params: object) => ({ kind: "apply", type, params }) as const;
+	const CONTRAST = { type: "contrast", params: { amount: 0.2 } };
+	const WARM = { type: "color_temperature", params: { amount: 0.1 } };
+	const steps = (table: Table) => table.editor!.value.steps.map(({ type, ai }) => (ai ? `ai ${type}` : type));
+	/** An open picture with one step of a person, and the AI asked about it; `acts` is what its tool does. */
+	const asked = (
+		acts: (
+			session: string,
+			call: (path: string, body?: object) => Promise<void>,
+			say: (m: Record<string, unknown>) => void,
+		) => Promise<void>,
+	) =>
+		atAi(async (ai, table, ctx) => {
+			await until(table.monitor!, (monitor) => monitor?.state === "ended", within("the run", ctx));
+			const closed = await ai.look({ subject: { kind: "edit" }, conversation: "", language: "en" }, ctx);
+			assert.deepEqual([closed.kind, closed.code], ["refused", "EDITOR_CLOSED"]);
+			assert.equal((await table.editorOrder!({ order: { kind: "open", sure: true } }, ctx)).kind, "done");
+			const { type, params } = apply("saturation", { amount: 0.3 });
+			const mine = { type, params: JSON.stringify(params) };
+			const give = (step: typeof mine) =>
+				table.editorOrder!({ order: { kind: "apply", seen: table.editor!.value.picture, step } }, ctx);
+			await give(mine);
+			await until(table.editor!, ({ steps }) => steps.length === 1, within("the person's step", ctx));
+			backend.ai.script = async ({ question, say, id }) => {
+				assert.match(String(question.bezug_id), new RegExp(`^b_${id.slice(2)}_`));
+				const session = [...backend.editor.sessions.keys()].at(-1)!;
+				const call = async (path: string, body: object = {}) => {
+					const post = { method: "POST", body: JSON.stringify({ session_id: session, ...body }) };
+					const headers = { "Content-Type": "application/json" };
+					await fetch(`${backend.address}/api/pi/live-image-chat${path}`, { ...post, headers });
+				};
+				say({ typ: "werkzeug_aufruf", aufruf_id: "call-1", werkzeug: "tc_live_editor", kurz: "setzen" });
+				await acts(session, call, say);
+				say({ typ: "text", text: "Done." });
+				say({ typ: "fertig", grund: "ende" });
+			};
+			const looked = await ai.look({ subject: { kind: "edit" }, conversation: "", language: "en" }, ctx);
+			assert.match(looked.form, /^live:.+:bild$/);
+			const about = { subject: { kind: "edit" } as const, ref: looked.ref, draft: null };
+			assert.equal((await ai.ask(question({ about }), ctx)).kind, "asked");
+			await ended(ai, ctx);
+			// What comes after the answer is in the editor's own line.
+			await until(table.editor!, settled, within("what the AI did", ctx));
+			result = {
+				table,
+				ctx,
+				steps: steps(table),
+				trouble: table.editor!.value.trouble,
+				named: table.editor!.value.named,
+			};
+			await then?.(table, ctx);
+		});
+	let result: { table: Table; ctx: C; steps: string[]; trouble: string; named: string };
+	let then: ((table: Table, ctx: C) => Promise<void>) | undefined;
+	/** Whether the editor has all of it. */
+	let settled: (editor: NonNullable<Table["editor"]>["value"]) => boolean;
+	const over = (session: string) => ({ typ: "werkzeug_ergebnis", aufruf_id: "call-1", ok: true, kurz: session && "" });
+	beforeEach(() => {
+		then = undefined;
+	});
+
+	it("has the AI's steps come in as its own, each to be taken back alone", async () => {
+		then = async (table, ctx) => {
+			const seen = () => table.editor!.value.picture;
+			assert.equal(
+				(await table.editorOrder!({ order: { kind: "remove", seen: seen(), at: 0 } }, ctx)).kind,
+				"moved",
+			);
+			assert.equal((await table.editorOrder!({ order: { kind: "remove", seen: seen(), at: 1 } }, ctx)).kind, "done");
+			await until(table.editor!, ({ steps }) => steps.length === 2, within("the step gone", ctx));
+			assert.deepEqual(steps(table), ["saturation", "ai color_temperature"]);
+			assert.deepEqual(
+				[...backend.editor.sessions.values()].at(-1)!.steps.map(({ type }) => type),
+				["saturation", "color_temperature"],
+			);
+		};
+		settled = ({ steps }) => steps.length === 3;
+		await asked(async (session, call, say) => {
+			await call("/reapply", { operations: [CONTRAST] });
+			say(over(session));
+			await call("/reapply", { operations: [WARM] });
+			say(over(session));
+		});
+		assert.deepEqual([result.steps, result.trouble], [["saturation", "ai contrast", "ai color_temperature"], "none"]);
+	});
+
+	it("puts back what the AI takes of a person's steps", async () => {
+		settled = ({ trouble }) => trouble === "aiUndid";
+		await asked(async (session, call, say) => {
+			await call("/undo");
+			await call("/reapply", { operations: [CONTRAST] });
+			say(over(session));
+		});
+		assert.deepEqual([result.steps, result.trouble], [["saturation"], "aiUndid"]);
+		assert.deepEqual(
+			[...backend.editor.sessions.values()].at(-1)!.steps.map(({ type }) => type),
+			["saturation"],
+		);
+	});
+
+	it("carries out the commands the backend leaves to the page, in this session alone and within their bounds", async () => {
+		const order = (sitzung: string, befehl: string, werte?: object) => ({
+			...over(sitzung),
+			oberflaeche: { aktion: "live_befehl", sitzung, befehl, ...(werte === undefined ? {} : { werte }) },
+		});
+		settled = ({ named }) => named !== "";
+		await asked(async (session, _, say) => {
+			say(order(session, "contrastUp", CONTRAST));
+			say(order("another", "temperatureWarm", WARM));
+			say(order(session, "reset"));
+			say(order(session, "contrastUp", { type: "contrast", params: { amount: 7 } }));
+			say(order(session, "curves"));
+		});
+		assert.deepEqual([result.steps, result.named], [["saturation", "ai contrast"], "curves"]);
+		assert.equal(backend.posts.filter(({ path }) => /export|reset/.test(path)).length, 0);
+	});
+});
+
 describe("a question", () => {
 	it("goes out once and streams its answer with the tools it called and what it cost", async () => {
 		await atAi(async (ai, _, ctx) => {
@@ -358,7 +477,6 @@ describe("what a question is about", () => {
 				{ kind: "phase", run, phase: "PCC" },
 				{ kind: "log", run, text: "an invented warning" },
 				{ kind: "file", run, path: "outputs/stacked_rgb.fits" },
-				{ kind: "edit", session: "s-1" },
 			] as const) {
 				forms.push((await ai.look({ subject, conversation: "", language: "en" }, ctx)).form);
 			}
@@ -367,7 +485,6 @@ describe("what a question is about", () => {
 				"phase:night-1:PCC",
 				"log:night-1:0",
 				"artefakt:night-1:outputs/stacked_rgb.fits",
-				"live:s-1:bild",
 			]);
 			const sent = backend.ai.calls.filter(({ call }) => call === "POST /api/ki/bezug");
 			assert.equal(sent[2]?.body.auswahl, "an invented warning");
@@ -549,6 +666,14 @@ describe("the conversations", () => {
 			assert.equal((await ai.learned(ctx))[0]?.why, "invalid_data");
 			await ai.exclude({ uid: "uid-night-1", why: null }, ctx);
 			assert.equal((await ai.learned(ctx))[0]?.excluded, false);
+			assert.equal((await ai.learned(ctx))[0]?.preview, true);
+			assert.deepEqual(await ai.share({ ref: "b_1" }, ctx), { id: "b_1", until: "2030-01-01T12:15:00Z" });
+			assert.equal(await ai.preview({ uid: "uid-night-1" }, ctx), "data:image/png;base64,iVBORw==");
+			await ai.relink({ uid: "uid-night-1", dir: "/made-up/moved" }, ctx);
+			assert.deepEqual(backend.ai.calls.at(-1), {
+				call: "POST /api/pi/run-contexts/uid-night-1/relink",
+				body: { confirmed: true, run_dir: "/made-up/moved" },
+			});
 		});
 	});
 });

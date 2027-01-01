@@ -1,17 +1,20 @@
 // The question before it is sent: its words, what goes along with it, what it is asked with and what that costs. It goes
 // out by a press on Send alone: no key sends it, and nothing is sent as the view opens or a connection comes back.
 import { Button } from "@earendil-works/elanor-react";
-import { uuidv7 } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useId, useRef, useState } from "react";
 import { useDesk } from "../desk.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
+import { uuidv7 } from "../shell/objects.ts";
+import { ErrorLine, useAction, useHeld } from "../shell/page.ts";
 import desk from "../tiles/desk.module.css";
 import { shownValue } from "../tiles/param.tsx";
 import { useWords } from "../words.ts";
 import styles from "./ai.module.css";
 import { isFree, outlookOf } from "./costs.ts";
+import { ShareSubject } from "./mcp.tsx";
 import { type Asked, QUESTION_BYTES, type Setup, type Usage } from "./model.ts";
 import { AiTalk } from "./own.ts";
+import { ReadyQuestions } from "./ready.tsx";
 import { type About, Held, useAi, useAiWords } from "./state.tsx";
 
 const READ = ["talk", "answer", "setup", "usage", "reach"] as const;
@@ -31,6 +34,7 @@ function Writing({ held }: { readonly held: HeldTalk }) {
 	const sending = useAction(held);
 	const stopping = useAction(held);
 	const id = useId();
+	const isTouched = useIsTouched();
 	// A second press in the same turn comes before the button is drawn as busy.
 	const out = useRef(false);
 	const [said, setSaid] = useState<Asked>();
@@ -110,6 +114,12 @@ function Writing({ held }: { readonly held: HeldTalk }) {
 						</Button>
 					</div>
 					<Along about={about} />
+					{about.looked?.kind === "ready" && setup.mode !== "off" && <ShareSubject subject={about.looked.ref} />}
+					{about.subject.kind === "edit" && setup.mode !== "off" && (
+						<p className={desk.quiet} data-ai-edits={setup.mode}>
+							{a(setup.mode === "write" ? "editWrites" : "editReads")}
+						</p>
+					)}
 					{(drafted || about.looked?.kind === "refused" || (!looking && about.looked === undefined)) && (
 						<p className={desk.warning}>
 							{drafted && a("draftMoved")}{" "}
@@ -121,6 +131,9 @@ function Writing({ held }: { readonly held: HeldTalk }) {
 				</div>
 			)}
 			<ErrorLine text={lookError} />
+			{about !== null && text === "" && (
+				<ReadyQuestions of={about.subject.kind} onTake={(text) => edit((now) => ({ ...now, text }))} />
+			)}
 			<label htmlFor={id}>{a("question")}</label>
 			<textarea
 				className={desk.input}
@@ -131,7 +144,9 @@ function Writing({ held }: { readonly held: HeldTalk }) {
 					edit((now) => ({ ...now, text: value }));
 				}}
 				placeholder={a("placeholder")}
-				rows={Math.min(14, Math.max(3, text.split("\n").length + 1))}
+				rows={
+					isTouched ? Math.min(6, text.split("\n").length) : Math.min(14, Math.max(3, text.split("\n").length + 1))
+				}
 				value={text}
 			/>
 			{bytes > QUESTION_BYTES && <p className={desk.error}>{a("tooLong", bytes, QUESTION_BYTES)}</p>}
@@ -156,7 +171,7 @@ function Writing({ held }: { readonly held: HeldTalk }) {
 					{a("shut", shut)}
 				</p>
 			)}
-			<div className={desk.actions}>
+			<div className={desk.actions} data-ai-decide="">
 				{going ? (
 					<Button
 						data-ai-stop=""
@@ -177,7 +192,7 @@ function Writing({ held }: { readonly held: HeldTalk }) {
 						{a(free ? "sendFree" : "send")}
 					</Button>
 				)}
-				{!going && <span className={desk.quiet}>{a("sendHow")}</span>}
+				{!going && !isTouched && <span className={desk.quiet}>{a("sendHow")}</span>}
 			</div>
 			{said !== undefined && (
 				<p className={desk.warning} data-ai-said={said.kind} role="alert">
@@ -236,15 +251,27 @@ function Before(props: {
 	const { setup, usage, free, bytes } = props;
 	const a = useAiWords();
 	const { model, effort } = setup.choice;
+	const isTouched = useIsTouched();
 	if (setup.mode === "off") return null;
 	if (free) return <p className={desk.quiet}>{a("beforeFree")}</p>;
 	const { state, left, round, rounds } = outlookOf(setup, usage, bytes);
-	return (
+	const all = (
 		<p className={state === "enough" || state === "none" ? desk.quiet : desk.warning} data-ai-outlook={state}>
 			{a("beforeWith", model, effort === "" ? "" : a("effort", effort), setup.backend)}{" "}
 			{round !== null && a("beforeRound", a("money", round), setup.limits.rounds)}{" "}
 			{left !== null && a("beforeLeft", a("money", left))}{" "}
 			{state === "nearly" && rounds !== null && a("beforeNearly", rounds)}
 		</p>
+	);
+	// Little room: the model and the price in one line, all of it on a press. What asks for a look is never folded.
+	return isTouched && (state === "enough" || state === "none") ? (
+		<details className={styles.short}>
+			<summary>
+				{a("beforeShort", model, round === null ? "" : a("money", round), left === null ? "" : a("money", left))}
+			</summary>
+			{all}
+		</details>
+	) : (
+		all
 	);
 }

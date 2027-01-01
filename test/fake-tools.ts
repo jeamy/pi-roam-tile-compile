@@ -43,6 +43,8 @@ export class FakeTools {
 	 * can't read it from, a catalog's archive counts as the catalog, and a raw stack takes a path for its picture's name.
 	 */
 	isOlder = false;
+	/** What the check of a raw stack says; null for a backend without it. */
+	issues: { key: string; message: string; blocking: boolean }[] | null = null;
 	/** What a colour calibration tells. */
 	calibration: object = {
 		...{ ok: true, source: "siril", stars_catalog: 812, stars_matched: 120, stars_used: 97, residual_rms: 0.0412 },
@@ -183,6 +185,9 @@ export class FakeTools {
 			];
 			return { value: { ok: true, sources } };
 		}
+		if (path === "/api/tools/preprocessing/check" && this.issues !== null) {
+			return { value: { ok: !this.issues.some(({ blocking }) => blocking), path_issues: this.issues } };
+		}
 		const cancelled =
 			path === "/api/tools/preprocessing/cancel"
 				? String(body.job_id)
@@ -300,4 +305,4 @@ const ORDERS: readonly (readonly [path: string, act: Act])[] = [
 
 /** What changes something on the machine: everything sent but questions. */
 export const isOrder = (path: string): boolean =>
-	/^\/api\/(tools|jobs)\//.test(path) && !/\/(detect|check-online)$/.test(path);
+	/^\/api\/(tools|jobs)\//.test(path) && !/\/(detect|check-online|check)$/.test(path);

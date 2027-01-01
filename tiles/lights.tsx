@@ -1,15 +1,21 @@
 // The lights: where they are, what a run will be called, and what a scan of them found.
+
 import { Button } from "@earendil-works/elanor-react";
 import { useState } from "react";
+import { useAiWords } from "../ai/state.tsx";
+import { AskAi } from "../ai/tile.tsx";
 import { isOwn, USE_FLAT } from "../config/flats.ts";
-import type { ScanResult } from "../contract.ts";
+import type { Scan, ScanResult } from "../contract.ts";
 import { type Doing, useDesk } from "../desk.tsx";
+import { Foot } from "../mobile/foot.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
 import { dayTime, useWords, type Words } from "../words.ts";
 import styles from "./desk.module.css";
 import { Labelled, PathField, TextField } from "./fields.tsx";
 import { FilterFlat } from "./filter-flat.tsx";
 import { ParamField } from "./param.tsx";
 import { Facts, Panel } from "./parts.tsx";
+import { ScannedFrames } from "./scanned-frames.tsx";
 
 const MODE = "data.color_mode";
 
@@ -31,45 +37,53 @@ export function LightsTile({ onOpen }: { readonly onOpen: () => void }) {
 
 export function LightsLarge() {
 	const t = useWords();
-	const { lights, doing } = useDesk();
+	const { lights, doing, machine } = useDesk();
+	const isTouched = useIsTouched();
 	const { runsDir, runName } = lights;
 	return (
-		<div className={styles.columns}>
-			<Panel title={t("lights")}>
-				<Input />
-				<Labelled hint={t("runsDirHint")} label={t("runsDir")}>
-					{(id) => (
-						<PathField
-							disabled={doing === undefined}
-							field="runsDir"
-							files={false}
-							id={id}
-							onTake={(runsDir) => take(doing, { runsDir })}
-							value={runsDir}
-						/>
-					)}
-				</Labelled>
-				<Labelled hint={t("runNameHint")} label={t("runName")}>
-					{(id, hint) => (
-						<TextField
-							disabled={doing === undefined}
-							field="runName"
-							id={id}
-							{...(hint === undefined ? {} : { describedBy: hint })}
-							onTake={(runName) => take(doing, { runName })}
-							value={runName}
-						/>
-					)}
-				</Labelled>
-				<Filters />
-				<p className={styles.quiet}>{t("scanLeavesOut")}</p>
-			</Panel>
-			<Panel title={t("scan")}>
-				<Found />
-				<ScanButton />
-				<p className={styles.quiet}>{t("scanReads")}</p>
-			</Panel>
-		</div>
+		<>
+			<div className={styles.columns}>
+				<Panel title={t("lights")}>
+					<Input />
+					<Labelled hint={t("runsDirHint")} label={t("runsDir")}>
+						{(id) => (
+							<PathField
+								disabled={doing === undefined}
+								field="runsDir"
+								files={false}
+								id={id}
+								onTake={(runsDir) => take(doing, { runsDir })}
+								value={runsDir}
+							/>
+						)}
+					</Labelled>
+					<Labelled hint={t("runNameHint")} label={t("runName")}>
+						{(id, hint) => (
+							<TextField
+								disabled={doing === undefined}
+								field="runName"
+								id={id}
+								{...(hint === undefined ? {} : { describedBy: hint })}
+								onTake={(runName) => take(doing, { runName })}
+								value={runName}
+							/>
+						)}
+					</Labelled>
+					<Filters />
+					<p className={styles.quiet}>{t("scanLeavesOut")}</p>
+				</Panel>
+				<Panel title={t("scan")}>
+					<Found />
+					{!isTouched && <ScanButton />}
+					<p className={styles.quiet}>{t("scanReads")}</p>
+				</Panel>
+			</div>
+			{isTouched && doing !== undefined && machine && (
+				<Foot>
+					<ScanButton />
+				</Foot>
+			)}
+		</>
 	);
 }
 
@@ -135,25 +149,36 @@ function Input() {
 function FilterList({ onOpen }: { readonly onOpen: () => void }) {
 	const t = useWords();
 	const { lights, doing, valueAt } = useDesk();
-	if (valueAt(MODE) !== '"MONO"') return null;
+	const mono = valueAt(MODE) === '"MONO"';
+	if (!mono && lights.several !== true) return null;
 	const { filters } = lights;
+	const title = t(mono ? "filters" : "folders");
 	const asksFlats = valueAt(USE_FLAT) === "true" && filters.length > 1;
 	return (
-		<section aria-label={t("filters")} className={styles.filters}>
+		<section aria-label={title} className={styles.filters}>
 			<header className={styles.filtersHead}>
-				<span>{t("filters")}</span>
+				<span>{title}</span>
 				<Button data-edit-filters="" density="compact" hierarchy="secondary" onClick={onOpen}>
-					{t(doing === undefined ? "filtersShow" : "filtersEdit")}
+					{t(
+						mono
+							? doing === undefined
+								? "filtersShow"
+								: "filtersEdit"
+							: doing === undefined
+								? "foldersShow"
+								: "foldersEdit",
+					)}
 				</Button>
 			</header>
 			{filters.length === 0 ? (
-				<p className={styles.quiet}>{t("filtersNone")}</p>
+				<p className={styles.quiet}>{t(mono ? "filtersNone" : "foldersNone")}</p>
 			) : (
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: it scrolls by keys
-				<ul aria-label={t("filters")} className={styles.filterList} tabIndex={0}>
-					{filters.map(({ id, name, folder, pattern, flat }) => (
-						<li data-filter-line={name} key={id}>
+				<ul aria-label={title} className={styles.filterList} tabIndex={0}>
+					{filters.map(({ id, name, folder, pattern, flat, off }) => (
+						<li data-filter-line={name} data-off={off === true ? "" : undefined} key={id}>
 							<b>{name || "–"}</b>
+							{off === true && <span className={styles.quiet}>{t("rowOff")}</span>}
 							<code>{[folder, pattern].filter(Boolean).join(": ") || t("filterInput")}</code>
 							{asksFlats && (
 								<span className={isOwn(flat) ? styles.quiet : styles.warning}>
@@ -171,17 +196,31 @@ function FilterList({ onOpen }: { readonly onOpen: () => void }) {
 function Filters() {
 	const t = useWords();
 	const { lights, doing, valueAt } = useDesk();
-	if (valueAt(MODE) !== '"MONO"') return null;
+	const mono = valueAt(MODE) === '"MONO"';
 	const disabled = doing === undefined;
+	const several = !mono && (
+		<label className={styles.several}>
+			<input
+				checked={lights.several === true}
+				data-several=""
+				disabled={disabled}
+				onChange={(event) => void take(doing, { several: event.currentTarget.checked })}
+				type="checkbox"
+			/>
+			{t("several")}
+		</label>
+	);
+	if (!mono && lights.several !== true) return several || null;
 	return (
 		<fieldset className={styles.filters}>
-			<legend>{t("filters")}</legend>
+			<legend>{t(mono ? "filters" : "folders")}</legend>
+			{several}
 			{lights.filters.map((filter) => {
 				const { id, name, folder, pattern } = filter;
 				const set = (fields: Parameters<Doing["filter"]>[1]) => doing?.filter(id, fields) ?? "";
 				return (
 					<div className={styles.filter} data-filter={name} key={id}>
-						<Labelled label={t("filterName")}>
+						<Labelled label={t(mono ? "filterName" : "folderName")}>
 							{(field) => (
 								<TextField
 									disabled={disabled}
@@ -206,19 +245,31 @@ function Filters() {
 						</Labelled>
 						<Labelled label={t("filterFolder")}>
 							{(field) => (
-								<PathField
-									disabled={disabled}
-									files={false}
-									id={field}
-									onTake={(folder) => set({ folder })}
-									value={folder}
-								/>
+								<div data-row-folder="">
+									<PathField
+										disabled={disabled}
+										files={false}
+										id={field}
+										onTake={(folder) => set({ folder })}
+										value={folder}
+									/>
+								</div>
 							)}
 						</Labelled>
 						<FilterFlat disabled={disabled} filter={filter} onTake={(flat) => set({ flat })} />
+						<label className={styles.several}>
+							<input
+								checked={filter.off !== true}
+								data-row-on=""
+								disabled={disabled}
+								onChange={(event) => void set({ off: !event.currentTarget.checked })}
+								type="checkbox"
+							/>
+							{t("rowOn")}
+						</label>
 						{doing !== undefined && (
 							<Button density="compact" hierarchy="tertiary" onClick={() => void set(null)}>
-								{t("removeFilter", name)}
+								{mono || name !== "" ? t("removeFilter", name) : t("removeFolder")}
 							</Button>
 						)}
 					</div>
@@ -226,10 +277,10 @@ function Filters() {
 			})}
 			{doing !== undefined && (
 				<Button data-add-filter="" density="compact" hierarchy="secondary" onClick={() => void doing.addFilter()}>
-					{t("addFilter")}
+					{t(mono ? "addFilter" : "addFolder")}
 				</Button>
 			)}
-			<small className={styles.quiet}>{t("filtersHint")}</small>
+			<small className={styles.quiet}>{t(mono ? "filtersHint" : "foldersHint")}</small>
 		</fieldset>
 	);
 }
@@ -321,8 +372,31 @@ function Found() {
 			<p className={styles.quiet}>
 				{dayTime(result.at)}, {headersWords(t, result)}
 			</p>
+			<AskScan result={result} />
+			{result.list !== undefined && result.list.length > 0 && (
+				<ScannedFrames frames={result.list} key={result.at} total={result.frames} />
+			)}
 		</div>
 	);
+}
+
+/** The scan's values go along as words a person may change. */
+function AskScan({ result }: { readonly result: NonNullable<Scan["result"]> }) {
+	const t = useWords();
+	const a = useAiWords();
+	const { frames, width, height, colorMode, bayer, camera, exposure, gain, temperature } = result;
+	const told = [
+		`${t("frames")}: ${frames}`,
+		exposure && `${t("exposure")}: ${rangeWords(t, exposure, (n) => t("seconds", n))}`,
+		gain && `${t("gain")}: ${rangeWords(t, gain, (n) => n)}`,
+		temperature && `${t("temperature")}: ${rangeWords(t, temperature, (n) => t("celsius", n))}`,
+		width !== null && height !== null && `${t("imageSize")}: ${width} × ${height}`,
+		colorMode && `${t("foundMode")}: ${colorMode}`,
+		bayer && `${t("bayer")}: ${bayer}`,
+		camera && `${t("camera")}: ${camera}`,
+	];
+	const text = `${told.filter(Boolean).join(", ")}\n${a("scanQuestion")}`;
+	return <AskAi label={a("askScan")} subject={null} text={text} title="Scan" />;
 }
 
 export const headersWords = (t: Words, { looked, frames }: ScanResult) =>

@@ -1,8 +1,11 @@
 // A single call of the backend's AI, as `backend/http.ts` makes the others: with a time and a size limit, never
 // followed elsewhere, and never sent twice. It knows the errors of these routes and answers without a body.
+
 import { BackendFailure } from "../backend/failure.ts";
+import { bounded } from "../backend/http.ts";
 import { type Fields, fieldsAt, isFields, textOf } from "../backend/parse.ts";
 import { plain } from "../backend/plain.ts";
+import { request } from "../shell/http.ts";
 
 const MIB = 1024 * 1024;
 const ERROR_BYTES = 64 * 1024;
@@ -23,13 +26,13 @@ export async function ask(address: string, path: string, signal: AbortSignal, ca
 	let answer: Response;
 	let text: string;
 	try {
-		answer = await fetch(new URL(path, address), {
+		answer = await request(new URL(path, address), {
 			method,
 			redirect: "error",
 			...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
 			signal: AbortSignal.any([signal, late]),
 		});
-		text = await bounded(answer, answer.ok ? bytes : ERROR_BYTES);
+		text = new TextDecoder().decode(await bounded(answer, answer.ok ? bytes : ERROR_BYTES));
 	} catch (error) {
 		if (error instanceof BackendFailure || signal.aborted) throw error;
 		if (late.aborted) throw new BackendFailure("timeout", `no answer within ${ms} ms`);
@@ -74,16 +77,4 @@ function jsonOf(text: string): unknown {
 	} catch {
 		return undefined;
 	}
-}
-
-async function bounded(answer: Response, most: number): Promise<string> {
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	// Leaving the loop by a throw cancels the stream.
-	for await (const chunk of answer.body ?? []) {
-		size += chunk.byteLength;
-		if (size > most) throw new BackendFailure("tooLarge", `an answer is larger than ${most} bytes`);
-		chunks.push(chunk);
-	}
-	return new TextDecoder().decode(Buffer.concat(chunks));
 }

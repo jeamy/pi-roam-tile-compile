@@ -1,8 +1,8 @@
 // The run's WebSocket: the backend's one source of a run's status and phases that takes the run's folder and writes
 // nothing (`http.ts` says why `/status` isn't used).
 
-import { WebSocket } from "@earendil-works/pi-roam/v1/server";
 import type { Phase, RunRef } from "../contract.ts";
+import { WebSocket } from "../shell/runtime.ts";
 import { BackendFailure } from "./failure.ts";
 import { idSegment } from "./http.ts";
 import { fieldsAt, isFields, listOf, numberOf, positiveOf, textOf } from "./parse.ts";

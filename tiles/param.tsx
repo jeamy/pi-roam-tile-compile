@@ -1,4 +1,5 @@
 // One parameter: its field by its type, its help, and the values suggested for it with where they come from.
+
 import { Button } from "@earendil-works/elanor-react";
 import { Fragment, type ReactNode } from "react";
 import { useAiWords } from "../ai/state.tsx";
@@ -14,6 +15,7 @@ import { usePreviewWords } from "../preview/words.ts";
 import { useWords, type Words } from "../words.ts";
 import styles from "./desk.module.css";
 import { PathField, Switch, TextField } from "./fields.tsx";
+import { Path } from "./path.tsx";
 import { useControl } from "./run-control.tsx";
 
 /** What a path is of, by how the parameter is called: tile_compile's schema doesn't say it. */
@@ -27,11 +29,16 @@ export function useLabel() {
 	return (path: string) => help[path]?.label || path;
 }
 
-/** A value as it can be typed again: exact, a decimal point, no separators for thousands. */
+const LONG_LIST = 80;
+/** A value as it can be typed again: exact, a decimal point, no separators for thousands. A long list is cut. */
 export function shownValue(t: Words, json: string | null | undefined): string {
 	if (json === null || json === undefined) return "–";
 	const value: unknown = JSON.parse(json);
 	if (typeof value === "boolean") return t(value ? "on" : "off");
+	// What was drawn on a picture would fill the page: its beginning tells it, and how much there is.
+	if (Array.isArray(value) && json.length > LONG_LIST) {
+		return t("longList", value.length, visible(json.slice(0, LONG_LIST)));
+	}
 	return value === "" ? t("emptyText") : visible(typedOf(json));
 }
 
@@ -96,7 +103,11 @@ export function ParamRow(props: { readonly param: Param; readonly selected: bool
 		>
 			<button aria-expanded={selected} className={styles.paramName} onClick={onSelect} type="button">
 				<b>{label}</b>
-				{label !== path && <code>{path}</code>}
+				{label !== path && (
+					<code>
+						<Path of={path} />
+					</code>
+				)}
 			</button>
 			<span className={styles.paramField}>
 				<ParamField param={param} />
@@ -178,7 +189,9 @@ export function ParamHelp({ param, detailed }: { readonly param: Param; readonly
 			{detailed && (
 				<>
 					<h3>{label}</h3>
-					<code>{path}</code>
+					<code>
+						<Path of={path} />
+					</code>
 					<h4>{t("helpShort")}</h4>
 				</>
 			)}

@@ -1,7 +1,8 @@
 // The shapes of what people do to a run: the plan of a resume as it is shown before it is confirmed, how one went that
 // was sent, and a stop.
-import { arr, bool, int, map, nul, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
+
 import { ProgramChange } from "./programs.ts";
+import { arr, bool, int, map, nul, num, obj, oneOf, opt, type Static, str, union } from "./shell/objects.ts";
 
 const MaybeNumber = union([num(), nul()]);
 const MaybeText = union([str(), nul()]);
@@ -31,6 +32,10 @@ export const Obstacle = obj({
 		"program",
 		/** An output of the config lies outside the run's folder: `what` names the parameter and the path. */
 		"outputPath",
+		/** The text written for the run is no config. */
+		"noText",
+		/** The text changes what a resume can't make effective: `what` names the values. */
+		"textUseless",
 		/** The run's config is no YAML that can be read. */
 		"noConfig",
 		/** A chosen change counts only from an earlier phase on: `what` names it. */

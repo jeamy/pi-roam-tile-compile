@@ -1,6 +1,6 @@
 // The shapes of the previews of the background extraction and of the stretch: what was computed last, for everyone at the
 // table, and what may be asked for.
-import { arr, bool, int, map, nul, num, obj, oneOf, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, map, nul, num, obj, oneOf, type Static, str, union } from "../shell/objects.ts";
 
 const MaybeNumber = union([num(), nul()]);
 export const PreviewKind = oneOf("bge", "hms");

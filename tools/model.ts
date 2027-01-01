@@ -1,7 +1,8 @@
 // The shapes of the tools: what is set for them, what one would do before it is confirmed, and how the last of each went.
-import { arr, bool, int, map, nul, num, obj, oneOf, opt, type Static, str, union } from "@earendil-works/pi-roam/v1";
+
 import { Param } from "../config/catalog.ts";
 import { ProgramChange } from "../programs.ts";
+import { arr, bool, int, map, nul, num, obj, oneOf, opt, type Static, str, union } from "../shell/objects.ts";
 
 const MaybeNumber = union([num(), nul()]);
 const FilePath = str({ max: 4096 });

@@ -1,0 +1,48 @@
+.note {
+	color: var(--color-text-secondary, inherit);
+	font-size: 0.875rem;
+}
+
+.tick {
+	display: flex;
+	gap: 0.5rem;
+	align-items: center;
+	min-block-size: 2.5rem;
+}
+
+.scroll {
+	max-block-size: 24rem;
+	overflow: auto;
+}
+
+.scroll table {
+	inline-size: 100%;
+	border-collapse: collapse;
+	font-size: 0.875rem;
+}
+
+.scroll th,
+.scroll td {
+	padding: 0.25rem 0.5rem;
+	border-block-start: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+	text-align: end;
+	white-space: nowrap;
+}
+
+.scroll thead th {
+	position: sticky;
+	inset-block-start: 0;
+	background: var(--color-surface, Canvas);
+}
+
+.scroll th:first-child {
+	text-align: start;
+	font-weight: normal;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.odd {
+	font-weight: 700;
+	background: color-mix(in srgb, orange 25%, transparent);
+}

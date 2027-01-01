@@ -40,6 +40,7 @@ const codes: Readonly<Record<"en" | "de", Texts>> = {
 		INTERNAL: "Internal error of the backend.",
 		MOVED: "The settings or the backend have changed since. Read them again.",
 		RUN_NOT_LISTED: "The backend doesn't list the run any more.",
+		EDITOR_CLOSED: "No picture is open in the live editor.",
 		RUN_ID_AMBIGUOUS:
 			"Two folders at the backend have a run with this id, and the AI knows a run by its id alone. Nothing was carried out.",
 		RUN_AMBIGUOUS:
@@ -89,6 +90,7 @@ const codes: Readonly<Record<"en" | "de", Texts>> = {
 		INTERNAL: "Interner Fehler des Backends.",
 		MOVED: "Einstellungen oder Backend haben sich geändert. Neu lesen.",
 		RUN_NOT_LISTED: "Das Backend führt den Lauf nicht mehr auf.",
+		EDITOR_CLOSED: "Im Live-Editor ist kein Bild offen.",
 		RUN_ID_AMBIGUOUS:
 			"Beim Backend haben mehrere Ordner einen Lauf mit dieser Kennung, und die KI kennt einen Lauf nur daran. Es wurde nichts ausgeführt.",
 		RUN_AMBIGUOUS:
@@ -200,6 +202,9 @@ export const aiMessages = tileCompilePlugin.messages(
 				read: "the AI reads config, runs, logs and pictures.",
 				write: "the AI also proposes changes. Each waits for a person's confirmation.",
 			}),
+			editWrites:
+				"If you ask for it, the AI applies steps to the picture itself. Each is marked as the AI's and can be taken back alone. It exports and deletes nothing, and leaves the steps of people.",
+			editReads: "The AI only looks at the picture. To apply steps it needs the mode that may also propose changes.",
 			sharedHint:
 				"Everyone who may use the AI at this table sees the same conversation. Conversations are stored in the backend and also show in tile_compile's own page.",
 
@@ -242,6 +247,30 @@ export const aiMessages = tileCompilePlugin.messages(
 			putBack: "Put the question back into the field",
 
 			question: "Question",
+			previewShow: "Show the picture",
+			previewOf: (run: string) => `Archived picture of ${run}`,
+			relink: "Link anew",
+			relinkHint: "After a run's folder was moved: name where it is now, and the archive goes on with it.",
+			relinkDir: "Folder of the run",
+			relinkText: (dir: string) => `The archive then takes this run to be in ${dir}.`,
+			relinkTitle: (run: string) => `Link ${run} anew?`,
+			relinked: "Linked.",
+			askScan: "Ask about the scan",
+			scanQuestion: "Is anything about these values of my lights unusual?",
+			askEntry: "Ask about this run",
+			share: "Let an MCP client read it",
+			shared: (until: string) => `An MCP client may read this until ${until}. Its id:`,
+			mcp: "Connect a client of your own (MCP)",
+			mcpHint: "An MCP client on the backend's machine, such as Claude Code, has the same tools as this chat.",
+			mcpEverywhere: "Enter it for all folders (--scope user)",
+			mcpCopy: "Copy the command",
+			mcpCopied: "Copied",
+			mcpToken: "This backend asks for a token. It is in the file .tile_compile_mcp_token beside the start script.",
+			mcpOff: "With the AI off, MCP can't be reached.",
+			mcpOpen:
+				"Writing is allowed and no token is asked: every program on that machine may propose changes over MCP and carry them out after its own confirmation. TILE_COMPILE_MCP_TOKEN makes MCP ask for one.",
+			chat: "AI chat",
+			chatClose: "Close",
 			placeholder: "Question about the config, a run or a result",
 			send: "Send",
 			sendFree: "Send (without a model, free)",
@@ -252,6 +281,8 @@ export const aiMessages = tileCompilePlugin.messages(
 				"Goes to no model, as the key or the model is missing, and costs nothing. tile_compile answers from its own data.",
 			beforeWith: (model: string, effort: string, backend: string) =>
 				`Goes to ${model}${effort === "" ? "" : `, effort ${effort}`}, over the backend ${backend}.`,
+			beforeShort: (model: string, round: string, left: string) =>
+				[model, round && `at least ${round} a request`, left && `${left} left`].filter(Boolean).join(", "),
 			elsewhere: (before: string, now: string) =>
 				`The question was begun for the backend ${before}. The table now asks ${now}, with other runs and costs of its own.`,
 			askHere: "Ask this backend",
@@ -345,7 +376,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			applyNow: "Save now",
 			cardNo: (why: string, what: string): string =>
 				({
-					export: "A card can't export a picture from here. The live editor's tile can.",
+					export: "This card of the live editor can't be carried out from here.",
 					yaml: "The card brings a whole config of its own, which a start or a resume from here would leave out. Its values can be entered in the parameters.",
 					revision:
 						"The card is about an earlier version of the config, which a resume from here would leave out. The values can be entered in the parameters.",
@@ -362,6 +393,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			cardOpens: "Opens the table's own check. Nothing is sent before it is confirmed there.",
 			cardShows: (run: string) => `The table then shows ${run}, for everyone at it.`,
 			toResume: (phase: string) => `Check: ${phase} and what follows`,
+			toExport: "To the export",
 			toStart: "Check the new run",
 			lightsOf: (of: string): string => ({ folder: "Folder", name: "Run name" })[of] ?? "Lights",
 			atTable: "Table",
@@ -622,6 +654,10 @@ export const aiMessages = tileCompilePlugin.messages(
 				read: "Die KI liest Config, Läufe, Protokolle und Bilder.",
 				write: "Die KI schlägt auch Änderungen vor. Jede wartet auf die Bestätigung einer Person.",
 			}),
+			editWrites:
+				"Wenn du es verlangst, wendet die KI selbst Schritte am Bild an. Jeder ist als KI-Schritt markiert und einzeln rücknehmbar. Sie exportiert und löscht nichts und lässt die Schritte von Personen stehen.",
+			editReads:
+				"Die KI sieht das Bild nur an. Um Schritte anzuwenden, braucht sie den Modus, in dem sie auch Änderungen vorschlagen darf.",
 			sharedHint:
 				"Alle, die die KI an diesem Tisch nutzen dürfen, sehen dasselbe Gespräch. Gespräche liegen im Backend und stehen auch in der Oberfläche von tile_compile.",
 
@@ -664,6 +700,33 @@ export const aiMessages = tileCompilePlugin.messages(
 			putBack: "Frage wieder ins Feld setzen",
 
 			question: "Frage",
+			previewShow: "Bild zeigen",
+			previewOf: (run: string) => `Archiviertes Bild von ${run}`,
+			relink: "Neu verknüpfen",
+			relinkHint:
+				"Nachdem ein Laufordner verschoben wurde: angeben, wo er jetzt liegt, dann führt das Archiv ihn weiter.",
+			relinkDir: "Ordner des Laufs",
+			relinkText: (dir: string) => `Das Archiv nimmt dann an, dass dieser Lauf in ${dir} liegt.`,
+			relinkTitle: (run: string) => `${run} neu verknüpfen?`,
+			relinked: "Verknüpft.",
+			askScan: "Zum Scan fragen",
+			scanQuestion: "Ist an diesen Werten meiner Lights etwas auffällig?",
+			askEntry: "Zu diesem Lauf fragen",
+			share: "Für MCP-Client freigeben",
+			shared: (until: string) => `Ein MCP-Client darf das bis ${until} lesen. Kennung:`,
+			mcp: "Einen eigenen Client verbinden (MCP)",
+			mcpHint:
+				"Ein MCP-Client auf dem Rechner des Backends, etwa Claude Code, hat dieselben Werkzeuge wie dieser Chat.",
+			mcpEverywhere: "Für alle Ordner eintragen (--scope user)",
+			mcpCopy: "Befehl kopieren",
+			mcpCopied: "Kopiert",
+			mcpToken:
+				"Dieses Backend verlangt ein Token. Es steht in der Datei .tile_compile_mcp_token neben dem Start-Skript.",
+			mcpOff: "Bei ausgeschalteter KI ist MCP nicht erreichbar.",
+			mcpOpen:
+				"Schreiben ist erlaubt und kein Token verlangt: Jedes Programm auf diesem Rechner kann über MCP Änderungen vorschlagen und nach eigener Bestätigung ausführen. Mit TILE_COMPILE_MCP_TOKEN verlangt MCP eines.",
+			chat: "KI-Chat",
+			chatClose: "Schließen",
 			placeholder: "Frage zu Config, Lauf oder Ergebnis",
 			send: "Senden",
 			sendFree: "Senden (ohne Modell, kostenlos)",
@@ -674,6 +737,8 @@ export const aiMessages = tileCompilePlugin.messages(
 				"Geht an kein Modell, weil Schlüssel oder Modell fehlt, und kostet nichts. tile_compile antwortet aus eigenen Daten.",
 			beforeWith: (model: string, effort: string, backend: string) =>
 				`Geht an ${model}${effort === "" ? "" : `, Effort ${effort}`}, über das Backend ${backend}.`,
+			beforeShort: (model: string, round: string, left: string) =>
+				[model, round && `je Anfrage ab ${round}`, left && `frei ${left}`].filter(Boolean).join(", "),
 			elsewhere: (before: string, now: string) =>
 				`Die Frage wurde für das Backend ${before} begonnen. Der Tisch fragt jetzt ${now}, mit eigenen Läufen und Kosten.`,
 			askHere: "Dieses Backend fragen",
@@ -768,7 +833,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			applyNow: "Jetzt speichern",
 			cardNo: (why: string, what: string): string =>
 				({
-					export: "Eine Karte kann von hier aus kein Bild exportieren. Das geht in der Kachel Live-Editor.",
+					export: "Diese Karte des Live-Editors lässt sich von hier nicht ausführen.",
 					yaml: "Die Karte bringt eine ganze Config mit, die ein Start oder eine Fortsetzung von hier weglassen würde. Ihre Werte lassen sich in den Parametern eintragen.",
 					revision:
 						"Die Karte bezieht sich auf einen früheren Stand der Config, den eine Fortsetzung von hier weglassen würde. Die Werte lassen sich in den Parametern eintragen.",
@@ -785,6 +850,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			cardOpens: "Öffnet die eigene Prüfung des Tisches. Gesendet wird erst, wenn es dort bestätigt ist.",
 			cardShows: (run: string) => `Der Tisch zeigt dann ${run}, für alle.`,
 			toResume: (phase: string) => `Fortsetzung ab ${phase} prüfen`,
+			toExport: "Zum Export",
 			toStart: "Neuen Lauf prüfen",
 			lightsOf: (of: string): string => ({ folder: "Ordner", name: "Name des Laufs" })[of] ?? "Lights",
 			atTable: "Tisch",

@@ -1,7 +1,7 @@
 // What has to be known before a run is deleted, all of it read from the one backend the deletion would go to: that it is
 // a run of its own, that nothing else is lost with its folder, and exactly what a person is shown. And what is left
 // afterwards: a run is gone when its folder is, not when the list lacks it.
-import { createHash } from "node:crypto";
+
 import { BackendFailure } from "./backend/failure.ts";
 import { readConfig, readFiles, readLogHead, readRuns } from "./backend/http.ts";
 import { lookInto, readGoingOn, readRoots, resolveBlocked } from "./backend/launch.ts";
@@ -16,6 +16,7 @@ import { configValues } from "./config/yaml.ts";
 import { type RunRef, sameRun } from "./contract.ts";
 import type { DeleteLook, Deletion } from "./launch.ts";
 import { busyBy } from "./send-once.ts";
+import { createHash } from "./shell/runtime.ts";
 
 /** A run written to within this time may be computed where the backend doesn't look. */
 const FRESH_MS = 120_000;

@@ -1,8 +1,9 @@
 // The raw stack: its frames, the values by group, where it goes, how far it is, and what it left.
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import { useDesk } from "../desk.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
+import { ErrorLine, useAction } from "../shell/page.ts";
 import { Labelled, PathField, TextField } from "../tiles/fields.tsx";
 import { rangeWords } from "../tiles/lights.tsx";
 import { Facts, Panel } from "../tiles/parts.tsx";
@@ -12,6 +13,7 @@ import { useFormEdit, useSetValues } from "./fields.tsx";
 import { orderOf, type Scanned, type Stacked, type StackParams, type StackPhase } from "./model.ts";
 import { JobState, OrderButton } from "./order.tsx";
 import { jobOf, useTools } from "./state.tsx";
+import { type Part, Steps } from "./steps.tsx";
 import styles from "./tools.module.css";
 import { ValueList } from "./value-list.tsx";
 import { useToolWords } from "./words.ts";
@@ -50,6 +52,7 @@ export function RawStack({ onSolve }: { readonly onSolve: () => void }) {
 	const { lights } = useDesk();
 	const { list, ask } = useStackParams();
 	const edit = useFormEdit();
+	const isTouched = useIsTouched();
 	const set = useSetValues("stack");
 	const { stack: values, stackRuns, stackName } = tools.form;
 	const byPath = new Map(list.params.map((param) => [param.path, param]));
@@ -62,79 +65,128 @@ export function RawStack({ onSolve }: { readonly onSolve: () => void }) {
 	const job = jobOf(tools, "stack");
 	const isKnown = list.params.length > 0;
 	const lightsDir = String(JSON.parse(values.lights_dir ?? '""'));
+	const inputs = (
+		<Panel title={w("inputs")}>
+			{isKnown ? (
+				<ValueList baseOf={baseOf} onSet={set} params={shownIn(FRAMES)} set={values} />
+			) : (
+				<Away onAsk={ask} />
+			)}
+			<p className={shared.note}>{w("inputsNote")}</p>
+			{isKnown && set !== undefined && lights.input !== "" && lights.input !== lightsDir && (
+				<Button
+					data-from-lights=""
+					density="compact"
+					hierarchy="tertiary"
+					onClick={() => void set([{ path: "lights_dir", typed: lights.input }])}
+				>
+					{w("fromLights")}
+				</Button>
+			)}
+			<OrderButton disabled={lightsDir === ""} label={w("scan")} order={orderOf("scan")} />
+			<JobState kind="scan" target={lightsDir} />
+			{scanned !== null && scanned.folder === lightsDir && <Found scanned={scanned} />}
+		</Panel>
+	);
+	const target = (
+		<>
+			<Labelled hint={w("runsDirHint")} label={w("runsDir")}>
+				{(id) => (
+					<PathField
+						disabled={edit.isOff}
+						field="stackRuns"
+						files={false}
+						id={id}
+						onTake={(stackRuns) => edit({ stackRuns })}
+						value={stackRuns}
+					/>
+				)}
+			</Labelled>
+			<Labelled hint={w("stackNameHint")} label={w("stackName")}>
+				{(id) => (
+					<TextField
+						disabled={edit.isOff}
+						field="stackName"
+						id={id}
+						onTake={(stackName) => edit({ stackName })}
+						value={stackName}
+					/>
+				)}
+			</Labelled>
+		</>
+	);
+	const start = (
+		<>
+			<OrderButton disabled={lightsDir === ""} label={w("startStack")} order={orderOf("stack")} primary />
+			<JobState kind="stack" />
+			{job?.state === "running" && <Phases phases={tools.progress.stack?.phases ?? []} />}
+		</>
+	);
+	const result = job?.stacked != null && <Left onSolve={onSolve} stacked={job.stacked} />;
+	const parameters = (
+		<Panel title={w("parameters")}>
+			<p className={shared.note}>{w("parametersNote")}</p>
+			{!isKnown && <Away onAsk={ask} />}
+			{groups.map(({ id, params }) => {
+				const own = params.filter(({ path }) => path in values).length;
+				return (
+					<details className={styles.values} data-group={id} key={id}>
+						<summary>
+							{w("group", id)}
+							{own > 0 && <small> {w("own", own)}</small>}
+						</summary>
+						<ValueList baseOf={baseOf} onSet={set} params={params} set={values} />
+					</details>
+				);
+			})}
+			{list.ignored.length > 0 && <p className={shared.note}>{w("ignored", list.ignored.join(", "))}</p>}
+		</Panel>
+	);
+	if (isTouched) {
+		const none = w("nothingChosen");
+		const isScanned = scanned !== null && scanned.folder === lightsDir;
+		const own = Object.keys(values).filter((path) => !FRAMES.includes(path)).length;
+		const parts: Part[] = [
+			{ id: "inputs", title: w("inputs"), isSet: lightsDir !== "", body: inputs },
+			{ id: "parameters", title: w("parameters"), isSet: true, body: parameters },
+			{
+				...{ id: "target", title: w("target"), isSet: stackRuns !== "" },
+				body: <Panel title={w("target")}>{target}</Panel>,
+			},
+			{
+				...{ id: "start", title: w("stepStart"), isSet: job?.stacked != null },
+				body: (
+					<>
+						<Panel title={w("startStack")}>
+							<Facts
+								rows={[
+									[w("inputs"), lightsDir === "" ? none : <code key="lights">{lightsDir}</code>],
+									...(isScanned ? [[w("frames"), String(scanned.frames)] as const] : []),
+									[w("ownValues"), String(own)],
+									[w("runsDir"), stackRuns === "" ? none : <code key="runs">{stackRuns}</code>],
+									[w("stackName"), stackName === "" ? none : stackName],
+								]}
+							/>
+							{start}
+						</Panel>
+						{result}
+					</>
+				),
+			},
+		];
+		return <Steps parts={parts} />;
+	}
 	return (
 		<div className={shared.columns}>
 			<div className={shared.column}>
-				<Panel title={w("inputs")}>
-					{isKnown ? (
-						<ValueList baseOf={baseOf} onSet={set} params={shownIn(FRAMES)} set={values} />
-					) : (
-						<Away onAsk={ask} />
-					)}
-					<p className={shared.note}>{w("inputsNote")}</p>
-					{isKnown && set !== undefined && lights.input !== "" && lights.input !== lightsDir && (
-						<Button
-							data-from-lights=""
-							density="compact"
-							hierarchy="tertiary"
-							onClick={() => void set([{ path: "lights_dir", typed: lights.input }])}
-						>
-							{w("fromLights")}
-						</Button>
-					)}
-					<OrderButton disabled={lightsDir === ""} label={w("scan")} order={orderOf("scan")} />
-					<JobState kind="scan" target={lightsDir} />
-					{scanned !== null && scanned.folder === lightsDir && <Found scanned={scanned} />}
-				</Panel>
+				{inputs}
 				<Panel title={w("target")}>
-					<Labelled hint={w("runsDirHint")} label={w("runsDir")}>
-						{(id) => (
-							<PathField
-								disabled={edit.isOff}
-								field="stackRuns"
-								files={false}
-								id={id}
-								onTake={(stackRuns) => edit({ stackRuns })}
-								value={stackRuns}
-							/>
-						)}
-					</Labelled>
-					<Labelled hint={w("stackNameHint")} label={w("stackName")}>
-						{(id) => (
-							<TextField
-								disabled={edit.isOff}
-								field="stackName"
-								id={id}
-								onTake={(stackName) => edit({ stackName })}
-								value={stackName}
-							/>
-						)}
-					</Labelled>
-					<OrderButton disabled={lightsDir === ""} label={w("startStack")} order={orderOf("stack")} primary />
-					<JobState kind="stack" />
-					{job?.state === "running" && <Phases phases={tools.progress.stack?.phases ?? []} />}
+					{target}
+					{start}
 				</Panel>
-				{job?.stacked != null && <Left onSolve={onSolve} stacked={job.stacked} />}
+				{result}
 			</div>
-			<div className={shared.column}>
-				<Panel title={w("parameters")}>
-					<p className={shared.note}>{w("parametersNote")}</p>
-					{!isKnown && <Away onAsk={ask} />}
-					{groups.map(({ id, params }) => {
-						const own = params.filter(({ path }) => path in values).length;
-						return (
-							<details className={styles.values} data-group={id} key={id}>
-								<summary>
-									{w("group", id)}
-									{own > 0 && <small> {w("own", own)}</small>}
-								</summary>
-								<ValueList baseOf={baseOf} onSet={set} params={params} set={values} />
-							</details>
-						);
-					})}
-					{list.ignored.length > 0 && <p className={shared.note}>{w("ignored", list.ignored.join(", "))}</p>}
-				</Panel>
-			</div>
+			<div className={shared.column}>{parameters}</div>
 		</div>
 	);
 }

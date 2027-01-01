@@ -1,7 +1,8 @@
 // Astrometry: ASTAP with its catalogs, a picture to solve, and what came of it.
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
+import { useIsTouched } from "../mobile/shape.ts";
+import { ErrorLine, useAction } from "../shell/page.ts";
 import { Labelled, PathField, TextField } from "../tiles/fields.tsx";
 import { Facts, Panel } from "../tiles/parts.tsx";
 import shared from "../tiles/resume.module.css";
@@ -12,6 +13,7 @@ import { type CatalogId, orderOf, resultJob, type Solved } from "./model.ts";
 import { JobState, OrderButton } from "./order.tsx";
 import { named, solvedFiles } from "./paths.ts";
 import { jobOf, useIsOwner, useTools } from "./state.tsx";
+import { type Part, Steps } from "./steps.tsx";
 import styles from "./tools.module.css";
 import { declination, hours, sizeWords, useToolWords } from "./words.ts";
 
@@ -19,38 +21,84 @@ export function Astrometry() {
 	const w = useToolWords();
 	const { tools, address } = useTools();
 	const edit = useFormEdit();
+	const isTouched = useIsTouched();
 	const { image, radius } = tools.form;
 	const solved = resultJob(tools.jobs, "solve", address);
+	const fields = (
+		<>
+			<PictureField field="image" label={w("picture")} onTake={(image) => edit({ image })} value={image} />
+			<Labelled hint={w("radiusHint")} label={w("radius")}>
+				{(id, hint) => (
+					<TextField
+						{...(hint === undefined ? {} : { describedBy: hint })}
+						disabled={edit.isOff}
+						field="radius"
+						id={id}
+						numeric
+						onTake={(typed) =>
+							/^\d{1,3}$/.test(typed.trim()) ? edit({ radius: Number(typed) }) : w("radiusHint")
+						}
+						value={String(radius)}
+					/>
+				)}
+			</Labelled>
+			<p className={shared.note}>{w("solveHint")}</p>
+		</>
+	);
+	const start = (
+		<>
+			{image !== "" && (
+				<p className={shared.note} data-solve-files="">
+					{w("writes")}: <code>{solvedFiles(image).join(", ")}</code>
+				</p>
+			)}
+			<OrderButton disabled={image === ""} label={w("solve")} order={orderOf("solve")} primary />
+			<JobState kind="solve" />
+		</>
+	);
+	const solution = solved?.solved != null && <Solution key={solved.at} of={solved.at} solved={solved.solved} />;
+	const { astap } = tools;
+	const isReady = astap !== null && astap.program !== "" && astap.catalogs.length > 0;
+	if (isTouched) {
+		const none = w("nothingChosen");
+		const parts: Part[] = [
+			{ id: "astap", title: w("astap"), isSet: isReady, body: <Astap /> },
+			{
+				id: "picture",
+				title: w("picture"),
+				isSet: image !== "",
+				body: <Panel title={w("picture")}>{fields}</Panel>,
+			},
+			{
+				...{ id: "start", title: w("stepStart"), isSet: solved?.solved != null },
+				body: (
+					<>
+						<Panel title={w("solve")}>
+							<Facts
+								rows={[
+									[w("picture"), image === "" ? none : <code key="image">{image}</code>],
+									[w("radius"), `${radius}°`],
+									[w("astap"), astap === null || astap.program === "" ? w("notFound") : astap.program],
+									[w("catalogs"), astap?.catalogs.map((id) => id.toUpperCase()).join(", ") || none],
+								]}
+							/>
+							{start}
+						</Panel>
+						{solution}
+					</>
+				),
+			},
+		];
+		return <Steps first={isReady ? 1 : 0} parts={parts} />;
+	}
 	return (
 		<div className={shared.columns}>
 			<div className={shared.column}>
 				<Panel title={w("solve")}>
-					<PictureField field="image" label={w("picture")} onTake={(image) => edit({ image })} value={image} />
-					<Labelled hint={w("radiusHint")} label={w("radius")}>
-						{(id, hint) => (
-							<TextField
-								{...(hint === undefined ? {} : { describedBy: hint })}
-								disabled={edit.isOff}
-								field="radius"
-								id={id}
-								numeric
-								onTake={(typed) =>
-									/^\d{1,3}$/.test(typed.trim()) ? edit({ radius: Number(typed) }) : w("radiusHint")
-								}
-								value={String(radius)}
-							/>
-						)}
-					</Labelled>
-					<p className={shared.note}>{w("solveHint")}</p>
-					{image !== "" && (
-						<p className={shared.note} data-solve-files="">
-							{w("writes")}: <code>{solvedFiles(image).join(", ")}</code>
-						</p>
-					)}
-					<OrderButton disabled={image === ""} label={w("solve")} order={orderOf("solve")} primary />
-					<JobState kind="solve" />
+					{fields}
+					{start}
 				</Panel>
-				{solved?.solved != null && <Solution key={solved.at} of={solved.at} solved={solved.solved} />}
+				{solution}
 			</div>
 			<div className={shared.column}>
 				<Astap />
@@ -70,6 +118,7 @@ function Astap() {
 	const setting = useAction(manage);
 	const [away, setAway] = useState(false);
 	const canSet = manage !== undefined && isOwner;
+	const isTouched = useIsTouched();
 	const set = async (part: { program?: string; dataDir?: string }) => {
 		if (manage === undefined) return { ok: false, error: "" } as const;
 		const result = await setting.run((ctx) => manage.setAstap(part, ctx));
@@ -102,30 +151,38 @@ function Astap() {
 				</>
 			)}
 			<ErrorLine text={looking.error || (away ? w("lookFailed") : "")} />
-			<Labelled hint={w("dataDirHint")} label={w("dataDir")}>
-				{(id) => (
-					<PathField
-						disabled={!canSet}
-						field="dataDir"
-						files={false}
-						id={id}
-						onTake={(dataDir) => set({ dataDir: dataDir.trim() })}
-						value={form.dataDir}
-					/>
-				)}
-			</Labelled>
-			<Labelled hint={w("programHint")} label={w("programPath")}>
-				{(id) => (
-					<TextField
-						disabled={!canSet}
-						field="program"
-						id={id}
-						mono
-						onTake={(program) => set({ program: program.trim() })}
-						value={form.program}
-					/>
-				)}
-			</Labelled>
+			{isTouched && !canSet ? (
+				<p className={shared.note} data-astap-elsewhere="">
+					{w("setElsewhere")}
+				</p>
+			) : (
+				<>
+					<Labelled hint={w("dataDirHint")} label={w("dataDir")}>
+						{(id) => (
+							<PathField
+								disabled={!canSet}
+								field="dataDir"
+								files={false}
+								id={id}
+								onTake={(dataDir) => set({ dataDir: dataDir.trim() })}
+								value={form.dataDir}
+							/>
+						)}
+					</Labelled>
+					<Labelled hint={w("programHint")} label={w("programPath")}>
+						{(id) => (
+							<TextField
+								disabled={!canSet}
+								field="program"
+								id={id}
+								mono
+								onTake={(program) => set({ program: program.trim() })}
+								value={form.program}
+							/>
+						)}
+					</Labelled>
+				</>
+			)}
 			{isOwner && <OrderButton label={w("install")} order={orderOf("install")} />}
 			<JobState kind="install" />
 			<h4>{w("catalogs")}</h4>

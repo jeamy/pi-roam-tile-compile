@@ -1,9 +1,11 @@
 // What the live editors of this Pi do in runs' folders, so that nothing else is done to one meanwhile, and nothing is
 // written into one that others work in. Kept in memory alone: a session is ended or found again after a restart.
-import type { Context } from "@earendil-works/pi-roam/v1";
+
 import { editorPicks } from "../backend/picture.ts";
 import type { RunRef } from "../contract.ts";
-import { backendOf, inTurn } from "../send-once.ts";
+import { backendOf } from "../send-once.ts";
+import type { Context } from "../shell/objects.ts";
+import { inTurn } from "../shell/orders.ts";
 import { bare, fold, joined, runFolder } from "../tools/paths.ts";
 import { type Asking, type Writer, writersInto } from "../writers.ts";
 import type { Taken } from "./session.ts";

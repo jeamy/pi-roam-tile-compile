@@ -1,0 +1,34 @@
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	align-items: center;
+}
+
+.list {
+	max-block-size: 24rem;
+	margin: 0;
+	padding: 0;
+	overflow: auto;
+	list-style: none;
+}
+
+.list li {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 0.75rem;
+	align-items: center;
+	justify-content: flex-end;
+	min-block-size: 2.5rem;
+	border-block-start: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.path {
+	flex: 1 1 20rem;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	font-family: ui-monospace, monospace;
+	font-size: 0.875rem;
+	-webkit-user-select: text;
+	user-select: text;
+}

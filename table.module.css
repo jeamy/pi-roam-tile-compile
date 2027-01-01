@@ -1,4 +1,8 @@
 .table {
+	/* Two fingers and two taps enlarge a picture or the canvas, never the page around them. */
+	touch-action: pan-x pan-y;
+	/* Nothing in it lies above what the page opens over it. */
+	isolation: isolate;
 	container-type: inline-size;
 	display: flex;
 	flex: 1;
@@ -29,6 +33,25 @@
 	scrollbar-width: thin;
 }
 
+/* More that way: it fades out at that edge. */
+.views[data-before] {
+	--from: 28px;
+}
+
+.views[data-after] {
+	--to: 28px;
+}
+
+.views:is([data-before], [data-after]) {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		black var(--from, 0px),
+		black calc(100% - var(--to, 0px)),
+		transparent
+	);
+}
+
 .bar button {
 	flex: none;
 	padding: 4px 9px;
@@ -49,8 +72,7 @@
 	color: var(--semantic-color-background-canvas);
 }
 
-.bar button:focus-visible,
-.card:focus-visible {
+.bar button:focus-visible {
 	outline: 2px solid var(--semantic-color-focus-ring);
 	outline-offset: 1px;
 }
@@ -116,19 +138,26 @@
 	font: var(--semantic-typography-heading-app-5);
 }
 
-.large > header > button {
+.headButtons {
+	display: flex;
+	gap: 8px;
 	margin-inline-start: auto;
+}
+
+.beside {
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+}
+
+.beside > .large {
+	min-inline-size: 0;
 }
 
 .quiet {
 	min-inline-size: 0;
 	color: var(--semantic-color-text-secondary);
 	overflow-wrap: anywhere;
-}
-
-.alert {
-	color: var(--semantic-color-text-negative);
-	font-weight: 600;
 }
 
 /* Said to a screen reader; the tile shows it. */
@@ -139,52 +168,6 @@
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
-}
-
-.phone {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	gap: 24px;
-	min-block-size: 0;
-	padding: 12px 12px calc(12px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
-	overflow: auto;
-}
-
-.card {
-	position: relative;
-	flex: none;
-	min-block-size: 58px;
-	padding: 11px 13px;
-	border: 1px solid var(--semantic-color-border-secondary);
-	border-radius: var(--semantic-dimension-radius-large);
-	background: var(--semantic-color-background-canvas);
-	color: inherit;
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-}
-
-.card[data-carries]::before {
-	content: "";
-	position: absolute;
-	inset-block: -25px auto;
-	inset-inline-start: 24px;
-	inline-size: 2px;
-	block-size: 24px;
-	background: var(--semantic-color-text-positive);
-}
-
-.card[data-carries="config"]::before {
-	background: var(--semantic-color-text-warning);
-}
-
-.card[data-carries="frames"]::before {
-	background: var(--semantic-color-text-information);
-}
-
-.card[data-carries="image"]::before {
-	background: var(--semantic-color-background-fill-data-viz-700);
 }
 
 .deviates {
@@ -201,22 +184,24 @@
 	background: var(--semantic-color-background-canvas);
 }
 
-.cardHead {
-	display: flex;
-	justify-content: space-between;
-	gap: 12px;
+/* Under a finger */
+.table:not([data-shape="desktop"]) .bar button {
+	min-inline-size: 44px;
+	min-block-size: 44px;
+	padding-inline: 11px;
 }
 
-.cardHead > b {
-	flex: none;
+/* Its parts are cards of their own there. */
+.table:not([data-shape="desktop"]) .narrowed {
+	max-inline-size: none;
+	padding: 0;
+	border: 0;
+	background: none;
 }
 
-.cardHead > span {
-	overflow-wrap: anywhere;
-	text-align: end;
-}
-
-.glance {
-	display: block;
-	overflow-wrap: anywhere;
+/* A field with smaller text has an iPhone enlarge the whole page as it is pressed. */
+@media (pointer: coarse) {
+	.table :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+		font-size: 16px;
+	}
 }

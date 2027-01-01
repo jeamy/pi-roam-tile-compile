@@ -53,7 +53,12 @@ export function CurvesEditor(props: { readonly curves: Curves; readonly onCurves
 		if (event.button !== 0) return;
 		event.currentTarget.setPointerCapture(event.pointerId);
 		const [x, y] = spot(event);
-		const near = points.findIndex((point) => Math.hypot(point[0] - x, point[1] - y) < 0.07);
+		// As near as a finger hits, and the nearest of them.
+		const { width } = drawn.current!.getBoundingClientRect();
+		const reach = event.pointerType === "mouse" ? 0.07 : Math.max(0.07, 24 / Math.max(1, width));
+		const far = points.map((point) => Math.hypot(point[0] - x, point[1] - y));
+		const closest = far.indexOf(Math.min(...far));
+		const near = far[closest]! < reach ? closest : -1;
 		dragging.current = true;
 		if (near === -1) add(x, y);
 		else choose(near);

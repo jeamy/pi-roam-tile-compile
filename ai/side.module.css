@@ -1,0 +1,65 @@
+.ready {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0 0 8px;
+	padding: 0;
+	border: 0;
+}
+
+.side {
+	display: flex;
+	flex: 0 0 clamp(20rem, 30%, 30rem);
+	flex-direction: column;
+	min-block-size: 0;
+	border-inline-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.side > header {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	justify-content: space-between;
+	padding: 8px 14px;
+}
+
+.side > header h2 {
+	margin: 0;
+	font: var(--semantic-typography-heading-app-5);
+}
+
+.talk {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	/* On a phone what holds it is no flexbox: without a height of its own it would count as a page with none. */
+	block-size: 100%;
+	min-block-size: 0;
+	min-inline-size: 0;
+	/* The chat's own rules ask for the height of what holds it. */
+	container-type: size;
+}
+
+.picture {
+	display: block;
+	max-inline-size: 100%;
+	max-block-size: 16rem;
+}
+
+.relink {
+	display: grid;
+	gap: 4px;
+	margin-block-end: 8px;
+}
+
+.command {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.tick {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	min-block-size: 2.5rem;
+}

@@ -1,6 +1,6 @@
 // The raw stack: a look at its lights, and the stack itself in a new folder.
 import { fieldsAt, textOf } from "../backend/parse.ts";
-import { lookInto, readRunsFolder, readStackBase } from "./calls.ts";
+import { checkStack, lookInto, readRunsFolder, readStackBase } from "./calls.ts";
 import { blockedBy, type Drafting, NOTHING, note, obstacle } from "./draft.ts";
 import { TYPES } from "./facts.ts";
 import type { OrderKind } from "./model.ts";
@@ -52,6 +52,10 @@ const stack: Drafting = async ({ address, form, signal, stackList, lightsRuns, p
 		const own = await lookInto(address, path, signal);
 		if (own.kind !== "listed") return blockedBy(obstacle(own.kind === "none" ? "missing" : "denied", path));
 	}
+	// The backend knows the runner's rules: what would be refused, and what would have no effect.
+	const said = await checkStack(address, config, signal);
+	const blocking = said.filter((one) => one.blocking);
+	if (blocking.length > 0) return blockedBy(...blocking.map(({ words }) => obstacle("refused", "", words)));
 	// Named here and not by the backend: so it can be shown before, and is a new folder in any case.
 	const id = freeName(form.stackName, new Date(), new Set(folder.entries.keys()));
 	return {
@@ -59,7 +63,11 @@ const stack: Drafting = async ({ address, form, signal, stackList, lightsRuns, p
 		folder: joined(runs, id),
 		computes: true,
 		programs,
-		notes: [note("newFolder"), ...(unused.length === 0 ? [] : [note("unused", unused.join(", "))])],
+		notes: [
+			note("newFolder"),
+			...(unused.length === 0 ? [] : [note("unused", unused.join(", "))]),
+			...said.map(({ words }) => note("checked", words)),
+		],
 		path: "/api/tools/preprocessing/run",
 		body: { config, lights_dir: lights, runs_dir: runs, run_id: id },
 		mark: { type: TYPES.stack, key: "run_id", value: id },

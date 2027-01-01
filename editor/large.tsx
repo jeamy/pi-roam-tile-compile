@@ -1,14 +1,19 @@
 // The live editor large: the picture to zoom, move and compare, the commands with their preview, the steps, presets and
 // the export. The picture is always the backend's: nothing is computed here.
 import { Button, SegmentedControl } from "@earendil-works/elanor-react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AskAi } from "../ai/tile.tsx";
 import { useDesk } from "../desk.tsx";
+import { Sign } from "../mobile/icons.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
 import { useWords } from "../words.ts";
 import { CropFrame } from "./crop-frame.tsx";
 import { CurvesEditor } from "./curves.tsx";
 import styles from "./editor.module.css";
-import { memoryOf, type Step } from "./model.ts";
-import { memoryWords, Notes, useStepWords } from "./notes.tsx";
+import { Computing, FollowRun, followOf } from "./follow.tsx";
+import { edgeFor, memoryOf, type Step } from "./model.ts";
+import { memoryWords, Notes, Remembered, type Rerun, useStepWords } from "./notes.tsx";
+import { OldCopyList } from "./old-copies.tsx";
 import {
 	COMMANDS,
 	type Command,
@@ -29,7 +34,8 @@ import {
 } from "./operations.ts";
 import { CommandPanel, Fields } from "./panel.tsx";
 import { Export, Presets } from "./saving.tsx";
-import { computesOwn, type EditorProps, elsewhere, useLook, useOrders, usePicture } from "./state.tsx";
+import { useShare } from "./share.tsx";
+import { computesOwn, type EditorProps, useLook, useOrders, usePicture } from "./state.tsx";
 import { Viewer } from "./viewer.tsx";
 import { useEditorWords } from "./words.ts";
 
@@ -52,7 +58,16 @@ const pixels = (key: string, max: number, min = 0): NumberField => ({
 	step: 1,
 });
 
-export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
+export function EditorLarge(props: EditorProps & { readonly online: boolean; readonly rerun: Rerun | undefined }) {
+	const { editor, monitor } = props;
+	return monitor !== null && followOf(editor, monitor) !== "own" ? (
+		<FollowRun {...props} monitor={monitor} />
+	) : (
+		<OwnLarge {...props} />
+	);
+}
+
+function OwnLarge({ editor, monitor, read, arrange, rerun }: EditorProps & { readonly rerun: Rerun | undefined }) {
 	const [e, t] = [useEditorWords(), useWords()];
 	const orders = useOrders(arrange);
 	const { runs } = useDesk();
@@ -66,22 +81,41 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 	const [setting, setSetting] = useState<Setting>();
 	const [previewing, setPreviewing] = useState(true);
 	const [asksReset, askReset] = useState(false);
+	const isTouched = useIsTouched();
+	// Small screens and slow ways get the picture as large as it is seen; zoomed in, a larger one takes its place.
+	const [seenEdge, setSeenEdge] = useState(() => edgeFor(innerWidth * devicePixelRatio));
+	const grow = useCallback((edge: number) => {
+		const next = edgeFor(edge);
+		setSeenEdge((now) => (now === 0 || (next !== 0 && next <= now) ? now : next));
+	}, []);
+	const edge = isTouched ? seenEdge : 0;
 
 	const set = (part: Partial<Setting>) => setSetting((now) => now && { ...now, ...part });
 	const open = orders !== undefined && phase === "open";
 	const step = open && setting !== undefined ? stepNow(setting, width, height) : undefined;
 	const crops = open && setting?.command.own === "crop";
-	const look = useLook(arrange, seen, previewing && !crops ? step : undefined);
+	const look = useLook(arrange, seen, previewing && !crops ? step : undefined, edge);
 
 	const known = editor[shown === "split" ? "original" : shown];
 	const at = known === "" || (shown === "split" && crops) ? "picture" : shown;
 	const isEdited = at === "picture" || at === "split";
-	const url = usePicture(read, editor[isEdited ? "picture" : at]);
-	const unedited = usePicture(read, at === "split" ? editor.original : "");
+	const url = usePicture(read, editor[isEdited ? "picture" : at], edge);
+	const unedited = usePicture(read, at === "split" ? editor.original : "", edge);
 	const previewed = step !== undefined && previewing && !crops && look.url !== "" && isEdited;
 	const choices = (["picture", "before", "original", "split"] as const).filter((one) =>
 		one === "split" ? editor.original !== "" && !crops : editor[one] !== "",
 	);
+
+	// Under a finger the commands are scrolled below the picture, and what one is set with comes above them.
+	const share = useShare();
+	const rest = useRef<HTMLDivElement>(null);
+	const command = setting?.command.id;
+	const named = COMMANDS.find(({ id }) => id === editor.named);
+	useEffect(() => {
+		if (!isTouched || command === undefined) return;
+		const panel = rest.current?.querySelector<HTMLElement>("[data-command-panel]");
+		if (rest.current && panel) rest.current.scrollTop = panel.offsetTop - 6;
+	}, [isTouched, command]);
 
 	const begin = (command: Command) => {
 		if (at !== "split") show("picture");
@@ -97,7 +131,23 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 		if (done?.kind === "done") setSetting(undefined);
 	};
 
-	const reopen = orders !== undefined && (phase === "closed" || phase === "paused") && !elsewhere(editor, monitor) && (
+	const compare = choices.length > 1 && (
+		<SegmentedControl.Root
+			aria-label={e("compare")}
+			className={styles.compare}
+			density="compact"
+			onValueChange={([next]) => next !== undefined && show(next)}
+			value={[at]}
+		>
+			{choices.map((one) => (
+				<SegmentedControl.Item data-compare={one} key={one} value={one}>
+					{e(SHOWN[one])}
+				</SegmentedControl.Item>
+			))}
+		</SegmentedControl.Root>
+	);
+
+	const reopen = orders !== undefined && (phase === "closed" || phase === "paused") && (
 		<Button
 			data-editor-open=""
 			disabled={busy || computes || monitor?.picture == null}
@@ -109,8 +159,13 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 	);
 
 	return (
-		<div className={styles.large} data-editor={phase}>
-			<div className={styles.stageSide}>
+		<div
+			className={isTouched ? styles.whole : styles.large}
+			data-editor={phase}
+			data-whole={isTouched ? "" : undefined}
+			style={isTouched ? share.style : undefined}
+		>
+			<div className={isTouched ? styles.pictureSide : styles.stageSide}>
 				{url === "" && !previewed ? (
 					<div className={styles.empty}>
 						<p>
@@ -120,7 +175,7 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 									? e("busy", "resume")
 									: phase === "closed"
 										? e(monitor?.picture == null ? "noResult" : "notBegun")
-										: e("paused", steps.length)}
+										: e("pausedHint", steps.length)}
 						</p>
 						{reopen}
 					</div>
@@ -129,6 +184,7 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 						<Viewer
 							alt={e("picture", run?.name ?? "", e("stepsCount", steps.length))}
 							height={height}
+							onEdge={grow}
 							note={
 								(previewed || editor.busy !== "") && (
 									<output className={styles.badge} data-badge="">
@@ -152,220 +208,282 @@ export function EditorLarge({ editor, monitor, read, arrange }: EditorProps) {
 									)
 								: undefined}
 						</Viewer>
-						{choices.length > 1 && (
-							<SegmentedControl.Root
-								aria-label={e("compare")}
-								className={styles.compare}
-								density="compact"
-								onValueChange={([next]) => next !== undefined && show(next)}
-								value={[at]}
-							>
-								{choices.map((one) => (
-									<SegmentedControl.Item data-compare={one} key={one} value={one}>
-										{e(SHOWN[one])}
-									</SegmentedControl.Item>
-								))}
-							</SegmentedControl.Root>
-						)}
+						{!isTouched && compare}
 					</>
 				)}
-			</div>
-			<div className={styles.notes}>
-				{url !== "" && phase === "paused" && reopen}
-				<Notes busy={busy} editor={editor} monitor={monitor} orders={orders} />
-				{orders !== undefined && runs === "running" && (
-					<p className={styles.warning} data-loads-run="">
-						{e("loadsRun")}
-					</p>
-				)}
-				{computes && (
-					<p className={styles.warning} data-computes="">
-						{e(phase === "open" ? "computesOpen" : "computes")}
-					</p>
-				)}
-			</div>
-			<div className={styles.foot}>
-				{editor.file !== "" && phase === "open" && (
-					<p className={styles.quiet} data-edited-file="">
-						{e("file", editor.file, editor.byName)}
-						{shownFile !== undefined && shownFile !== editor.file && (
-							<>
-								<br />
-								{e("otherFile", shownFile)}
-							</>
-						)}
-					</p>
-				)}
-				{editor.old.count > 0 && phase === "open" && (
-					<p className={styles.quiet} data-old-copies="">
-						{e("oldCopies", editor.old.count, memoryWords(t, editor.old.bytes))}
-					</p>
-				)}
-				{orders === undefined ? (
-					<p className={styles.quiet} data-editor-who="">
-						{e("who")}
-					</p>
-				) : (
-					<>
-						<p className={styles.quiet}>{e("writes")}</p>
-						{phase === "open" && editor.pixels > 0 && (
-							<p className={styles.quiet}>{e("memory", memoryWords(t, memoryOf(editor)), editor.most)}</p>
-						)}
-					</>
-				)}
-			</div>
-			<div className={styles.tools}>
-				{open && (
-					<div className={styles.row}>
-						<Button
-							data-undo-step=""
-							disabled={busy || steps.length === 0}
-							hierarchy="secondary"
-							onClick={() => void orders.give({ kind: "undo", seen })}
-						>
-							{e("undo")}
-						</Button>
-						<Button
-							data-redo-step=""
-							disabled={busy || redo.length === 0}
-							hierarchy="secondary"
-							onClick={() => void orders.give({ kind: "redo", seen })}
-						>
-							{e("redo")}
-						</Button>
-						<Button
-							data-reset=""
-							disabled={busy || steps.length === 0}
-							hierarchy="secondary"
-							onClick={() => askReset(true)}
-						>
-							{e("reset")}
-						</Button>
-						<Button
-							data-editor-close=""
-							disabled={busy}
-							hierarchy="tertiary"
-							onClick={() => void orders.give({ kind: "close" })}
-						>
-							{e("close")}
-						</Button>
+				{isTouched && (
+					<div className={styles.under}>
+						{open &&
+							(["undo", "redo"] as const).map((kind) => (
+								<button
+									aria-label={e(kind)}
+									data-redo-step={kind === "redo" ? "" : undefined}
+									data-undo-step={kind === "undo" ? "" : undefined}
+									disabled={busy || (kind === "undo" ? steps : redo).length === 0}
+									key={kind}
+									onClick={() => void orders.give({ kind, seen })}
+									type="button"
+								>
+									<Sign of={kind} />
+								</button>
+							))}
+						{(url !== "" || previewed) && compare}
 					</div>
 				)}
-				{open && asksReset && steps.length > 0 && (
-					<div className={styles.asked} data-reset-asked="">
-						<p>{e("resetAsk")}</p>
-						<div className={styles.row}>
-							<Button
-								data-reset-now=""
-								disabled={busy}
-								hierarchy="primary"
-								onClick={() => {
-									askReset(false);
-									void orders.give({ kind: "reset", seen });
-								}}
-							>
-								{e("resetNow")}
-							</Button>
-							<Button hierarchy="secondary" onClick={() => askReset(false)}>
-								{e("cancel")}
-							</Button>
-						</div>
-					</div>
-				)}
-				{open && setting !== undefined && (
-					<CommandPanel
-						arrange={arrange}
-						busy={busy}
-						command={setting.command}
-						look={crops ? undefined : look}
-						onApply={() => step !== undefined && void apply(step)}
-						onCancel={() => setSetting(undefined)}
-						onPreview={setPreviewing}
-						onValues={(values) =>
-							// Only the values the command has a field for.
-							set({
-								values: Object.fromEntries(
-									setting.command.fields.map(({ key, start }) => [key, values[key] ?? start]),
-								),
-							})
-						}
-						previewing={previewing}
-						seen={seen}
-						step={step}
-					>
-						{setting.command.own === "curves" ? (
-							<CurvesEditor curves={setting.curves} onCurves={(curves) => set({ curves })} />
-						) : crops ? (
-							<CropFields crop={setting.crop} height={height} onCrop={(crop) => set({ crop })} width={width} />
-						) : (
-							<Fields
-								fields={setting.command.fields}
-								onValue={(key, value) =>
-									setSetting((now) => now && { ...now, values: { ...now.values, [key]: value } })
+			</div>
+			{isTouched && share.edge}
+			<div className={styles.rest} data-editor-rest="" ref={rest}>
+				<div className={styles.notes}>
+					{url !== "" && phase === "paused" && reopen}
+					<Notes busy={busy} editor={editor} orders={orders} rerun={rerun} />
+					{orders !== undefined && runs === "running" && (
+						<p className={styles.warning} data-loads-run="">
+							{e("loadsRun")}
+						</p>
+					)}
+					{computes && monitor !== null && <Computing isPrevious={url !== ""} monitor={monitor} />}
+					{computes && (
+						<p className={styles.warning} data-computes="">
+							{e(phase === "open" ? "computesOpen" : "computes")}
+						</p>
+					)}
+				</div>
+				<div className={styles.foot}>
+					{orders === undefined && (
+						<p className={styles.quiet} data-editor-who="">
+							{e("who")}
+						</p>
+					)}
+					<details className={styles.more} data-editor-more="">
+						<summary>{e("more")}</summary>
+						{editor.file !== "" && phase === "open" && (
+							<p className={styles.quiet} data-edited-file="">
+								{e("file", editor.file, editor.byName)}
+								{shownFile !== undefined && shownFile !== editor.file && (
+									<>
+										<br />
+										{e("otherFile", shownFile)}
+									</>
+								)}
+							</p>
+						)}
+						{editor.old.count > 0 && phase === "open" && (
+							<OldCopyList
+								old={editor.old}
+								onDelete={
+									orders === undefined ? undefined : (file) => orders.give({ kind: "deleteCopy", file })
 								}
-								values={setting.values}
 							/>
 						)}
-					</CommandPanel>
-				)}
-				{open && (
-					<section className={styles.part} data-commands="">
-						<h3>{e("commands")}</h3>
-						{GROUPS.map((group) => (
-							<div className={styles.group} key={group}>
-								<span className={styles.quiet}>{e("group", group)}</span>
-								<div className={styles.chips}>
-									{COMMANDS.filter((command) => command.group === group).map((command) => (
-										<button
-											aria-pressed={setting?.command === command}
-											data-command={command.id}
-											disabled={busy}
-											key={command.id}
-											onClick={() => begin(command)}
-											type="button"
-										>
-											{e("command", command.id)}
-										</button>
-									))}
-								</div>
-							</div>
-						))}
-					</section>
-				)}
-				{phase !== "closed" && (
-					<section className={styles.part} data-steps={steps.length}>
-						<h3>{e("steps")}</h3>
-						{steps.length === 0 ? (
-							<p className={styles.quiet}>{e("noSteps")}</p>
-						) : (
-							<ol className={styles.steps}>
-								{steps.map((step, n) => (
-									// biome-ignore lint/suspicious/noArrayIndexKey: a step is its place among the others
-									<li key={n}>
-										<span>{stepWords(step)}</span>
-										{open && isStep(step) && (
-											<Button
-												aria-label={e("againOf", stepWords(step))}
-												density="compact"
-												disabled={busy}
-												hierarchy="tertiary"
-												onClick={() => void orders.give({ kind: "apply", seen, step })}
-											>
-												{e("again")}
-											</Button>
-										)}
-									</li>
-								))}
-							</ol>
+						{orders !== undefined && <p className={styles.quiet}>{e("writes")}</p>}
+						{orders !== undefined && phase === "open" && editor.pixels > 0 && (
+							<p className={styles.quiet}>{e("memory", memoryWords(t, memoryOf(editor)), editor.most)}</p>
 						)}
-					</section>
-				)}
-				{open && (
-					<>
-						<Presets busy={busy} editor={editor} orders={orders} />
-						<Export busy={busy} editor={editor} orders={orders} />
-					</>
-				)}
+					</details>
+				</div>
+				<div className={styles.tools}>
+					{open && (
+						<div className={styles.row}>
+							{!isTouched && (
+								<>
+									<Button
+										data-undo-step=""
+										disabled={busy || steps.length === 0}
+										hierarchy="secondary"
+										onClick={() => void orders.give({ kind: "undo", seen })}
+									>
+										{e("undo")}
+									</Button>
+									<Button
+										data-redo-step=""
+										disabled={busy || redo.length === 0}
+										hierarchy="secondary"
+										onClick={() => void orders.give({ kind: "redo", seen })}
+									>
+										{e("redo")}
+									</Button>
+								</>
+							)}
+							<Button
+								data-reset=""
+								disabled={busy || steps.length === 0}
+								hierarchy="secondary"
+								onClick={() => askReset(true)}
+							>
+								{e("reset")}
+							</Button>
+							<Button
+								data-editor-close=""
+								disabled={busy}
+								hierarchy="tertiary"
+								onClick={() => void orders.give({ kind: "close" })}
+							>
+								{e("close")}
+							</Button>
+						</div>
+					)}
+					{open && asksReset && steps.length > 0 && (
+						<div className={styles.asked} data-reset-asked="">
+							<p>{e("resetAsk")}</p>
+							<div className={styles.row}>
+								<Button
+									data-reset-now=""
+									disabled={busy}
+									hierarchy="primary"
+									onClick={() => {
+										askReset(false);
+										void orders.give({ kind: "reset", seen });
+									}}
+								>
+									{e("resetNow")}
+								</Button>
+								<Button hierarchy="secondary" onClick={() => askReset(false)}>
+									{e("cancel")}
+								</Button>
+							</div>
+						</div>
+					)}
+					{open && named !== undefined && setting === undefined && (
+						<div className={styles.note} data-note="named">
+							<p>{e("named", e("command", named.id))}</p>
+							<div className={styles.row}>
+								<Button data-named="" disabled={busy} hierarchy="secondary" onClick={() => begin(named)}>
+									{e("openNamed")}
+								</Button>
+							</div>
+						</div>
+					)}
+					{open && setting !== undefined && (
+						<CommandPanel
+							arrange={arrange}
+							busy={busy}
+							command={setting.command}
+							look={crops ? undefined : look}
+							onApply={() => step !== undefined && void apply(step)}
+							onCancel={() => setSetting(undefined)}
+							onPreview={setPreviewing}
+							onValues={(values) =>
+								// Only the values the command has a field for.
+								set({
+									values: Object.fromEntries(
+										setting.command.fields.map(({ key, start }) => [key, values[key] ?? start]),
+									),
+								})
+							}
+							previewing={previewing}
+							seen={seen}
+							step={step}
+						>
+							{setting.command.own === "curves" ? (
+								<CurvesEditor curves={setting.curves} onCurves={(curves) => set({ curves })} />
+							) : crops ? (
+								<CropFields
+									crop={setting.crop}
+									height={height}
+									onCrop={(crop) => set({ crop })}
+									width={width}
+								/>
+							) : (
+								<Fields
+									fields={setting.command.fields}
+									onValue={(key, value) =>
+										setSetting((now) => now && { ...now, values: { ...now.values, [key]: value } })
+									}
+									values={setting.values}
+								/>
+							)}
+						</CommandPanel>
+					)}
+					{open && (
+						<section className={styles.part} data-commands="">
+							<h3>{e("commands")}</h3>
+							{GROUPS.map((group) => (
+								<div className={styles.group} key={group}>
+									<span className={styles.quiet}>{e("group", group)}</span>
+									<div className={styles.chips}>
+										{COMMANDS.filter((command) => command.group === group).map((command) => (
+											<button
+												aria-pressed={setting?.command === command}
+												data-command={command.id}
+												disabled={busy}
+												key={command.id}
+												onClick={() => begin(command)}
+												type="button"
+											>
+												{e("command", command.id)}
+											</button>
+										))}
+									</div>
+								</div>
+							))}
+						</section>
+					)}
+					{phase !== "closed" && (
+						<section className={styles.part} data-steps={steps.length}>
+							<h3>{e("steps")}</h3>
+							{open && (
+								<div className={styles.row}>
+									<AskAi
+										label={e("askAi")}
+										subject={{ kind: "edit" }}
+										title={e("picture", run?.name ?? "", e("stepsCount", steps.length))}
+									/>
+								</div>
+							)}
+							{steps.length === 0 ? (
+								<p className={styles.quiet}>{e("noSteps")}</p>
+							) : (
+								<ol className={styles.steps}>
+									{steps.map((step, n) => (
+										// biome-ignore lint/suspicious/noArrayIndexKey: a step is its place among the others
+										<li key={n}>
+											<span>{stepWords(step)}</span>
+											{step.ai && (
+												<>
+													{" "}
+													<span className={styles.aiMark} data-by-ai="">
+														{e("byAi")}
+													</span>
+												</>
+											)}
+											{open && step.ai && (
+												<Button
+													aria-label={e("removeOf", stepWords(step))}
+													data-remove-step={n}
+													density="compact"
+													disabled={busy}
+													hierarchy="tertiary"
+													onClick={() => void orders.give({ kind: "remove", seen, at: n })}
+												>
+													{e("remove")}
+												</Button>
+											)}
+											{open && isStep(step) && (
+												<Button
+													aria-label={e("againOf", stepWords(step))}
+													density="compact"
+													disabled={busy}
+													hierarchy="tertiary"
+													onClick={() => void orders.give({ kind: "apply", seen, step })}
+												>
+													{e("again")}
+												</Button>
+											)}
+										</li>
+									))}
+								</ol>
+							)}
+							<Remembered busy={busy} editor={editor} orders={orders} />
+						</section>
+					)}
+					{phase === "closed" && <Remembered busy={busy} editor={editor} orders={orders} />}
+					{open && (
+						<>
+							<Presets busy={busy} editor={editor} orders={orders} />
+							<Export busy={busy} editor={editor} orders={orders} />
+						</>
+					)}
+				</div>
 			</div>
 		</div>
 	);

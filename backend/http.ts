@@ -4,7 +4,10 @@
 // `GET /api/runs/<id>/status` is left out on purpose: for a finished run the backend writes a file into the run's
 // folder when it answers it. The run's WebSocket (`socket.ts`) tells the same status and phases, and writes nothing.
 
+import { base64url, joined } from "../bytes.ts";
 import type { Run, RunRef } from "../contract.ts";
+import { pictureType } from "../picture-sizes.ts";
+import { request } from "../shell/http.ts";
 import { BackendFailure } from "./failure.ts";
 import { type Fields, fieldsAt, isFields, listOf, numberOf, textOf } from "./parse.ts";
 
@@ -36,13 +39,26 @@ export async function readRuns(address: string, signal: AbortSignal): Promise<Ru
 		if (id === "" || dir === "") return [];
 		const status = textOf(item.status, 40).toLowerCase();
 		const result = item.has_result_image;
+		const origin = originOf(item.ki_herkunft);
 		return [
 			{
 				...{ id, dir, name: textOf(item.name, 300) || id, status, modified: textOf(item.modified, 40) },
 				...(typeof result === "boolean" ? { result } : {}),
+				...(origin === undefined ? {} : { origin }),
 			},
 		];
 	});
+}
+
+function originOf(value: unknown): Run["origin"] {
+	if (!isFields(value)) return undefined;
+	const actions = (Array.isArray(value.aktionen) ? value.aktionen.slice(-50) : []).filter(isFields).map((one) => ({
+		what: textOf(one.aktion, 100),
+		source: textOf(one.source, 10),
+		at: textOf(one.zeit, 40),
+	}));
+	const source = textOf(value.source, 10);
+	return source === "" && actions.length === 0 ? undefined : { source, actions };
 }
 
 /** The last `most` lines of the run's event log as they are; the last one may be half written. */
@@ -90,17 +106,17 @@ export async function readConfig(address: string, run: RunRef, signal: AbortSign
 	return answer.config;
 }
 
-const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-/** A FITS file of the run as a PNG the backend renders. */
+/** A FITS file of the run as a picture the backend renders, its longest edge at most `edge`; 0 for all of it. */
 export async function readPicture(
 	address: string,
 	run: RunRef,
 	path: string,
 	signal: AbortSignal,
+	edge = 0,
 ): Promise<Uint8Array> {
-	const bytes = await body(address, runPath(run, "image-preview", { path }), PICTURE, signal);
-	if (!PNG.every((byte, at) => bytes[at] === byte)) throw bad("the picture");
+	const query = { path, ...(edge > 0 ? { edge: String(edge) } : {}) };
+	const bytes = await body(address, runPath(run, "image-preview", query), PICTURE, signal);
+	if (pictureType(bytes) === undefined) throw bad("the picture");
 	return bytes;
 }
 
@@ -108,8 +124,36 @@ export async function readPicture(
 export const readReport = (address: string, run: RunRef, path: string, signal: AbortSignal): Promise<Uint8Array> =>
 	body(address, runPath(run, `artifacts/raw/${path.split("/").map(encodeURIComponent).join("/")}`), REPORT, signal);
 
+/**
+ * A file of the run, read piece by piece as the backend sends it, so that one of any size passes through. Each call
+ * answers the next `length` bytes, fewer only at the end. `path` is one the backend listed.
+ */
+export async function streamFile(address: string, run: RunRef, path: string, signal: AbortSignal) {
+	const url = new URL(runPath(run, `artifacts/raw/${path.split("/").map(encodeURIComponent).join("/")}`), address);
+	const answer = await fetch(url, { redirect: "error", signal });
+	if (!answer.ok || answer.body === null) {
+		await answer.body?.cancel();
+		throw new BackendFailure("refused", `the backend answered ${answer.status}`);
+	}
+	const reader = answer.body.getReader();
+	let rest: Uint8Array = new Uint8Array();
+	return async (length: number): Promise<Uint8Array> => {
+		const pieces = [rest];
+		let size = rest.byteLength;
+		while (size < length) {
+			const { value } = await reader.read();
+			if (value === undefined) break;
+			pieces.push(value);
+			size += value.byteLength;
+		}
+		const all = joined(pieces);
+		rest = all.subarray(length);
+		return all.subarray(0, length);
+	};
+}
+
 /** A run's id in an address, in the backend's own encoding: an id may hold slashes. */
-export const idSegment = (id: string): string => `b64_${Buffer.from(id, "utf8").toString("base64url")}`;
+export const idSegment = (id: string): string => `b64_${base64url(id)}`;
 
 export function runPath(run: RunRef, call: string, query: Readonly<Record<string, string>> = {}): string {
 	return `/api/runs/${idSegment(run.id)}/${call}?${new URLSearchParams({ ...query, run_dir: run.dir })}`;
@@ -140,6 +184,10 @@ async function body(...args: Parameters<typeof answerOf>): Promise<Uint8Array> {
 	return (await answerOf(...args)).bytes;
 }
 
+/** The body of `GET address/path` as it is. */
+export const getBytes = (address: string, path: string, limits: Limits, signal: AbortSignal): Promise<Uint8Array> =>
+	body(address, path, limits, signal);
+
 /** What a `POST` of `post` answers, with its headers. It is sent once. */
 export const postBytes = (address: string, path: string, limits: Limits, signal: AbortSignal, post: Fields) =>
 	answerOf(address, path, limits, signal, post);
@@ -154,13 +202,8 @@ async function answerOf(
 	const late = AbortSignal.timeout(limits.ms);
 	try {
 		// Never followed elsewhere: only the address an owner set is asked.
-		const answer = await fetch(new URL(path, address), {
-			redirect: "error",
-			...(post === undefined
-				? {}
-				: { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(post) }),
-			signal: AbortSignal.any([signal, late]),
-		});
+		const init = { redirect: "error", signal: AbortSignal.any([signal, late]) } as const;
+		const answer = await request(new URL(path, address), init, post);
 		if (!answer.ok) {
 			const said = await bounded(answer, 64 * KIB).catch(() => undefined);
 			throw new BackendFailure("refused", `the backend answered ${answer.status}`, refusalOf(answer.status, said));
@@ -176,16 +219,21 @@ async function answerOf(
 }
 
 /** The whole body of `answer`, or a `tooLarge` past `most` bytes. */
-async function bounded(answer: Response, most: number): Promise<Uint8Array> {
+export async function bounded(answer: Response, most: number): Promise<Uint8Array> {
 	const chunks: Uint8Array[] = [];
+	// Read by hand: not every browser walks a stream.
+	const reader = answer.body?.getReader();
+	if (reader === undefined) return joined(chunks);
 	let size = 0;
-	// Leaving the loop by a throw cancels the stream.
-	for await (const chunk of answer.body ?? []) {
-		size += chunk.byteLength;
-		if (size > most) throw new BackendFailure("tooLarge", `an answer is larger than ${most} bytes`);
-		chunks.push(chunk);
+	for (let read = await reader.read(); !read.done; read = await reader.read()) {
+		size += read.value.byteLength;
+		if (size > most) {
+			void reader.cancel().catch(() => {});
+			throw new BackendFailure("tooLarge", `an answer is larger than ${most} bytes`);
+		}
+		chunks.push(read.value);
 	}
-	return Buffer.concat(chunks);
+	return joined(chunks);
 }
 
 /**

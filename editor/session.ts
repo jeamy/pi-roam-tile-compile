@@ -4,13 +4,14 @@
 //
 // The backend keeps one list of steps and one working copy per run, and whoever writes last wins. So before each command
 // that writes, its list is read: when it isn't what this table wrote last, nothing is sent, and people choose.
-import { createHash } from "node:crypto";
+
 import { BackendFailure, isAway, problemOf } from "../backend/failure.ts";
 import { type RunFile, readFiles } from "../backend/http.ts";
 import { fieldsAt, listOf, textOf } from "../backend/parse.ts";
 import { editorPicks, resultAmong } from "../backend/picture.ts";
 import type { Run } from "../contract.ts";
 import { backendOf } from "../send-once.ts";
+import { createHash } from "../shell/runtime.ts";
 import { Calls, type Changed, choiceOf, exportFile, isGone, isOutdated, type Stand, UNWRITTEN } from "./calls.ts";
 import {
 	type Aside,
@@ -50,6 +51,7 @@ export type Standing = {
 /** Pictures kept: the steps taken back and forth, and the looks. A picture of 14 megapixels has some MiB. */
 const PICTURES = 8;
 const LOOKS = 4;
+const SIZED = 16;
 
 /** The backend drops a session unused for this long, once it begins another one. */
 const FORGOTTEN_MS = 1_800_000;
@@ -134,6 +136,10 @@ export class EditorSession {
 	#fresh: { readonly session: string; readonly run: EditedRun } | undefined;
 	readonly #pictures = new Map<string, Uint8Array>();
 	readonly #looks = new Map<string, Uint8Array>();
+	/** Pictures in a page's own size, by their key and that. */
+	readonly #sized = new Map<string, Uint8Array>();
+	/** The backend that makes none. */
+	#unsized: string | undefined;
 	/** The run whose folder the command under way has taken. */
 	#claimed: EditedRun | undefined;
 	/** Nobody is at the table any more, and the object ends. */
@@ -142,6 +148,8 @@ export class EditorSession {
 	/** Asks for the right of who gave the order under way. */
 	#allowed: () => Promise<void> = async () => {};
 	#count = 0;
+	/** A question to the AI is under way: what changes in the session without the table is its doing. */
+	#aiActs = false;
 
 	/** `keep` stores what has to outlive this; nothing is begun again before it is done. */
 	constructor(
@@ -165,6 +173,7 @@ export class EditorSession {
 		this.#kept = kept;
 		this.#pictures.clear();
 		this.#looks.clear();
+		this.#sized.clear();
 		this.#saved = kept.saved === null ? undefined : [...kept.saved];
 		const { run, source, steps, redo, asides } = kept;
 		const phase = run === null ? "closed" : "paused";
@@ -205,9 +214,29 @@ export class EditorSession {
 		this.stop();
 	}
 
-	/** The picture with `key`, undefined when it isn't kept any more. */
-	picture(key: string): Uint8Array | undefined {
-		return this.#pictures.get(key) ?? this.#looks.get(key);
+	/** The picture `name`, a key or with a size (`sizedKey`), undefined when it isn't kept any more. */
+	async picture(name: string): Promise<Uint8Array | undefined> {
+		const [key = "", size = "0"] = name.split("@");
+		const whole = this.#pictures.get(key) ?? this.#looks.get(key);
+		const edge = Number(size);
+		if (whole === undefined || this.#unsized === this.#address) return whole;
+		// What is held is the whole picture, or as large as it was fetched.
+		const held = this.#calls?.edge ?? 0;
+		if (!(edge >= 0) || edge === held) return whole;
+		const kept = this.#sized.get(name);
+		if (kept !== undefined) return kept;
+		// The backend makes the picture of now alone, and knows steps of the AI before the table does.
+		const isNow = () => !this.#aiActs && this.#sees(key);
+		if (!isNow()) return whole;
+		try {
+			const made = await this.#calls!.sized(this.#kept.session, edge, this.#signal);
+			if (made === undefined) this.#unsized = this.#address;
+			if (made === undefined || !isNow()) return whole;
+			keepIn(this.#sized, SIZED, name, made);
+			return made;
+		} catch {
+			return whole;
+		}
 	}
 
 	/**
@@ -238,14 +267,19 @@ export class EditorSession {
 	}
 
 	/** What `step` would make of the picture `seen`: the key of a picture, or why there is none. */
-	look(seen: string, step: Step, allowed = async () => {}): Promise<{ readonly key: string; readonly words: string }> {
+	look(
+		seen: string,
+		step: Step,
+		allowed = async () => {},
+		edge = 0,
+	): Promise<{ readonly key: string; readonly words: string }> {
 		if (this.#leaving) return Promise.resolve({ key: "", words: "" });
 		return this.#next(undefined, async () => {
 			await allowed();
 			const nothing = { key: "", words: "" };
 			if (!isStep(step) || !this.#sees(seen)) return nothing;
 			try {
-				const jpeg = await this.#alive((session) => this.#calls!.preview(session, step, this.#signal));
+				const jpeg = await this.#alive((session) => this.#calls!.preview(session, step, this.#signal, edge));
 				this.#count += 1;
 				const key = `look-${this.#count}-${keyOf(this.#kept, [step])}`;
 				keepIn(this.#looks, LOOKS, key, jpeg);
@@ -279,6 +313,109 @@ export class EditorSession {
 		});
 	}
 
+	/** Says whether the AI may be at work in the session. Its steps are taken in by `heard`. */
+	aiActs(acts: boolean): void {
+		this.#aiActs = acts;
+	}
+
+	/** The backend's session while the editor is open, else `""`. */
+	get session(): string {
+		return this.#editor.phase === "open" ? this.#kept.session : "";
+	}
+
+	/** Takes in what the AI did in the session by the backend's own tool. */
+	async heard(): Promise<void> {
+		if (this.#leaving) return;
+		await this.#next(undefined, () => this.#takeAi());
+	}
+
+	/**
+	 * Carries out `step`, which the AI asked for in `session`, or names `command` to people where it left the values to
+	 * them. Only this table's open picture is reached, and only by adding to it.
+	 */
+	async aiWants(session: string, want: AiWant, allowed = async () => {}): Promise<void> {
+		if (this.#leaving) return;
+		await this.#next("ai", () =>
+			this.#as(allowed, async () => {
+				await this.#takeAi();
+				if (this.session !== session || session === "") return;
+				if ("command" in want) {
+					if (COMMANDS.some(({ id }) => id === want.command)) this.#set({ named: want.command });
+					return;
+				}
+				const { type, params } = want.step;
+				const { width, height } = this.#editor;
+				if (!isStep(want.step) || !cropFits(want.step, width, height)) this.#fail("refused");
+				else await this.#add([{ type, params, ai: true }]);
+			}),
+		);
+	}
+
+	/** Takes in steps the backend's session has and the table doesn't, each marked as the AI's. */
+	async #takeAi(): Promise<void> {
+		const { session, steps, redo, run } = this.#kept;
+		if (this.session === "") return;
+		try {
+			const calls = this.#calls!;
+			if (sameSteps((await calls.state(session, false, this.#signal)).steps, steps)) return;
+			const held = await calls.state(session, true, this.#signal);
+			const saved = await calls.saved(run!.id, this.#signal);
+			const isSaved = sameSteps(saved.steps, held.steps);
+			if (isSaved) this.#saved = held.steps;
+			let same = 0;
+			while (same < steps.length && sameSteps(held.steps.slice(same, same + 1), steps.slice(same, same + 1)))
+				same += 1;
+			const gone = steps.slice(same);
+			if (gone.some(({ ai }) => ai !== true)) {
+				// People's steps are theirs to take back.
+				await this.#claim(run!);
+				await this.#rewrite(held.steps.length - same, gone);
+				this.#set({ trouble: "aiUndid", words: "" });
+				return;
+			}
+			const added = held.steps.slice(same).map((step) => ({ ...step, ai: true }));
+			const jpeg = held.jpeg!;
+			const after = added.length > 0 ? [] : [...redo, ...gone.toReversed()];
+			await this.#changed({ jpeg, saved: isSaved, words: "", outdated: false }, { redo: after }, [
+				...steps.slice(0, same),
+				...added,
+			]);
+		} catch (error) {
+			this.#troubled(error, false);
+		}
+	}
+
+	/** Takes back the session's last `back` steps and applies `then`; without luck with them, `instead`. */
+	async #rewrite(back: number, then: readonly Step[], instead?: readonly Step[]): Promise<Done> {
+		const calls = this.#calls!;
+		const { session, steps } = this.#kept;
+		let changed: Changed | undefined;
+		for (let n = 0; n < back; n += 1) changed = await calls.undo(session, this.#signal);
+		const expected = [...steps.slice(0, steps.length - (instead ?? then).length), ...then];
+		try {
+			if (then.length > 0) changed = await calls.apply(session, then, this.#signal);
+		} catch (error) {
+			if (instead === undefined || !(error instanceof BackendFailure) || error.problem !== "refused") throw error;
+			await this.#changed(await calls.apply(session, instead, this.#signal), { redo: [] }, steps);
+			return this.#fail("refused", wordsOf(error));
+		}
+		return changed === undefined ? done("moved") : this.#changed(changed, { redo: [] }, expected);
+	}
+
+	/** Takes back the AI's step at `at`, and that alone. */
+	async #remove(at: number): Promise<Done> {
+		const { steps } = this.#kept;
+		if (steps[at]?.ai !== true) return done("moved");
+		if (at === steps.length - 1) return this.#step("undo");
+		try {
+			await this.#claim(this.#kept.run!);
+			await this.#writing((session) => this.#calls!.state(session, false, this.#signal));
+			return await this.#rewrite(steps.length - at, steps.slice(at + 1), steps.slice(at));
+		} catch (error) {
+			return this.#troubled(error, true);
+		}
+	}
+
 	get #signal(): AbortSignal {
 		return this.#life.signal;
 	}
@@ -289,7 +426,7 @@ export class EditorSession {
 		const now = this.#line.then(async () => {
 			signal.throwIfAborted();
 			const run = other ?? this.#kept.run?.id;
-			if (busy !== undefined) this.#set({ busy: busy || "resume", trouble: "none", words: "" });
+			if (busy !== undefined) this.#set({ busy: busy || "resume", trouble: "none", words: "", named: "" });
 			try {
 				const whole = async () => {
 					try {
@@ -615,8 +752,11 @@ export class EditorSession {
 		}
 		if (this.#kept.run === null) return done("moved");
 		if (order.kind === "close") return this.#close();
+		if (order.kind === "deleteCopy") return this.#deleteCopy(order.file);
 		// Its picture may be gone from the backend: the steps go onto the new result all the same.
 		if (order.kind === "restart" && this.#editor.phase === "paused") return this.#onSeen(order, result);
+		// What the AI did meanwhile is taken in first: then the picture is another one than the giver saw.
+		if (this.#aiActs) await this.#takeAi();
 		if ("seen" in order) return this.#sees(order.seen) ? this.#onSeen(order, result) : done("moved");
 		const { phase, theirs } = this.#editor;
 		// Chosen over a list that isn't the one shown by now.
@@ -633,7 +773,7 @@ export class EditorSession {
 		switch (order.kind) {
 			case "apply":
 				return isStep(order.step) && cropFits(order.step, this.#editor.width, this.#editor.height)
-					? this.#add([order.step])
+					? this.#add([{ type: order.step.type, params: order.step.params }])
 					: this.#fail("refused");
 			case "reuse": {
 				const { asides } = this.#kept;
@@ -644,6 +784,8 @@ export class EditorSession {
 			case "undo":
 			case "redo":
 				return this.#step(order.kind);
+			case "remove":
+				return this.#remove(order.at);
 			case "reset":
 				return this.#reset();
 			case "restart":
@@ -651,13 +793,23 @@ export class EditorSession {
 				if (result === undefined || result.run.id !== run.id || result.run.dir !== run.dir) {
 					return this.#fail("noResult");
 				}
-				return this.#anew(result.source, order.sure, this.#known);
+				return this.#anew(result.source, order.sure, this.#known, order.fresh === true);
 			case "applyPreset":
 				return this.#preset(order.id);
 			case "savePreset":
 				return this.#savePreset(order.name, order.replace);
 			case "export":
 				return this.#export(order.format, order.sure, order.replace);
+		}
+	}
+
+	async #deleteCopy(file: string): Promise<Done> {
+		try {
+			await this.#allowed();
+			await this.#hold({}, { old: await this.#calls!.deleteCopy(this.#kept.run!, file, this.#signal) });
+			return done();
+		} catch (error) {
+			return this.#troubled(error, false);
 		}
 	}
 
@@ -744,7 +896,8 @@ export class EditorSession {
 			const source = isOlder ? before.source : result.source;
 			const pixels = Math.max(pixelsOf(files), stand.width * stand.height);
 			const redo = saved.redo;
-			const kept = { run, source, session: stand.session, steps: stand.steps, redo, asides, pixels, unknown };
+			const steps = same ? marked(stand.steps, before.steps) : stand.steps;
+			const kept = { run, source, session: stand.session, steps, redo, asides, pixels, unknown };
 			this.#draw(stand.steps, stand.jpeg, { ...this.#kept, ...kept });
 			await this.#hold(kept, {
 				...{ phase: "open", theirs: null, width: stand.width, height: stand.height },
@@ -759,12 +912,19 @@ export class EditorSession {
 		}
 	}
 
-	/** Takes in a change the backend made: its session says what it holds now. */
-	async #changed({ jpeg, saved, words, outdated }: Changed, part: Partial<KeptEditor> = {}): Promise<Done> {
+	/**
+	 * Takes in a change the backend made: its session says what it holds now. `expected`: the steps it should hold, which
+	 * say whose each is.
+	 */
+	async #changed(
+		{ jpeg, saved, words, outdated }: Changed,
+		part: Partial<KeptEditor> = {},
+		expected: readonly Step[] = this.#kept.steps,
+	): Promise<Done> {
 		const { session } = this.#kept;
 		const held = await this.#calls!.state(session, false, this.#signal);
 		const pixels = Math.max(this.#kept.pixels, held.width * held.height);
-		const next = { ...this.#kept, ...part, steps: held.steps, pixels };
+		const next = { ...this.#kept, ...part, steps: marked(held.steps, expected, this.#aiActs), pixels };
 		if (saved) this.#saved = held.steps;
 		else this.#saved ??= this.#kept.steps;
 		this.#draw(held.steps, jpeg, next);
@@ -777,11 +937,19 @@ export class EditorSession {
 	}
 
 	/** Sends a change; without an answer the session is asked what became of it. */
-	async #send(change: (session: string) => Promise<Changed>, part?: Partial<KeptEditor>): Promise<Done> {
+	async #send(
+		change: (session: string) => Promise<Changed>,
+		part?: Partial<KeptEditor>,
+		expected?: readonly Step[],
+	): Promise<Done> {
 		try {
 			await this.#claim(this.#kept.run!);
 			await this.#unchanged();
 		} catch (error) {
+			if (error instanceof Foreign && this.#aiActs) {
+				await this.#takeAi();
+				return done("moved");
+			}
 			return this.#troubled(error, false);
 		}
 		let changed: Changed;
@@ -804,7 +972,7 @@ export class EditorSession {
 			}
 		}
 		try {
-			return await this.#changed(changed, part);
+			return await this.#changed(changed, part, expected);
 		} catch (error) {
 			return this.#troubled(error, true);
 		}
@@ -813,14 +981,18 @@ export class EditorSession {
 	#add(steps: readonly Step[], part: Partial<KeptEditor> = {}): Promise<Done> {
 		const most = stepsMost(this.#kept.pixels);
 		if (this.#kept.steps.length + steps.length > most) return Promise.resolve(this.#fail("tooMany", String(most)));
-		return this.#send((session) => this.#calls!.apply(session, steps, this.#signal), { redo: [], ...part });
+		return this.#send((session) => this.#calls!.apply(session, steps, this.#signal), { redo: [], ...part }, [
+			...this.#kept.steps,
+			...steps,
+		]);
 	}
 
 	#step(kind: "undo" | "redo"): Promise<Done> {
 		const { steps, redo } = this.#kept;
 		if ((kind === "undo" ? steps : redo).length === 0) return Promise.resolve(done("moved"));
 		const left = kind === "undo" ? [...redo, steps.at(-1)!] : redo.slice(0, -1);
-		return this.#send((session) => this.#calls![kind](session, this.#signal), { redo: left });
+		const after = kind === "undo" ? steps.slice(0, -1) : [...steps, redo.at(-1)!];
+		return this.#send((session) => this.#calls![kind](session, this.#signal), { redo: left }, after);
 	}
 
 	/** Back to the result. The steps are kept aside, as the backend forgets them. */
@@ -837,8 +1009,9 @@ export class EditorSession {
 	 * Begins from the result as it is now and applies the table's steps to it. `shown`: the backend's saved steps as people
 	 * know them. They are replaced, and kept aside where they aren't the table's; other ones by now are shown instead.
 	 */
-	async #anew(source: string, sure: boolean, shown: readonly Step[]): Promise<Done> {
-		const { run, steps } = this.#kept;
+	async #anew(source: string, sure: boolean, shown: readonly Step[], fresh = false): Promise<Done> {
+		const { run, steps: own } = this.#kept;
+		const steps = fresh ? [] : own;
 		try {
 			const files = await readFiles(this.#address, run!, this.#signal);
 			const question = sure ? undefined : await this.#question(run!, steps.length, files);
@@ -846,10 +1019,10 @@ export class EditorSession {
 			await this.#claim(run!, files);
 			await this.#stillSaved(run!, shown);
 			const known = this.#saved !== undefined && sameSteps(this.#saved, shown);
-			const others = known || sameSteps(steps, shown) ? [] : shown;
+			const others = known || sameSteps(own, shown) ? [] : shown;
 			const asides = setAside(this.#kept.asides, run, others, true);
 			// The table's own too until they are applied: whatever happens on the way, they are there.
-			await this.#hold({ asides: setAside(asides, run, steps) });
+			await this.#hold({ asides: setAside(asides, run, own) });
 			const saved = await this.#endOver(shown);
 			let stand: Begun;
 			try {
@@ -875,7 +1048,7 @@ export class EditorSession {
 				{ phase: "open", theirs: null, file: stand.file, byName: stand.byName, old: stand.old },
 			);
 			if (steps.length === 0) return await this.#changed(clean);
-			return await this.#changed(await this.#calls!.apply(stand.session, steps, this.#signal), { asides });
+			return await this.#changed(await this.#calls!.apply(stand.session, steps, this.#signal), { asides }, steps);
 		} catch (error) {
 			return this.#troubled(error, true);
 		}
@@ -967,6 +1140,7 @@ export class EditorSession {
 		await this.#release();
 		this.#pictures.clear();
 		this.#looks.clear();
+		this.#sized.clear();
 		const steps = this.#kept.steps.length > 0;
 		const { asides, left } = this.#kept;
 		await this.#hold(steps ? {} : { ...NO_EDITOR, asides, left }, {
@@ -974,6 +1148,21 @@ export class EditorSession {
 		});
 		return done();
 	}
+}
+
+/** What the AI asks of the page: a step with its values, or a command that people set. */
+export type AiWant = { readonly step: Step } | { readonly command: string };
+
+/** The backend's `steps`, which knows no giver of any, with the marks `known` has. `others`: one it lacks is the AI's. */
+function marked(steps: readonly Step[], known: readonly Step[], others = false): Step[] {
+	let at = 0;
+	return steps.map((step) => {
+		const { type, params } = step;
+		const isKnown = known[at]?.type === type && known[at]?.params === params;
+		const isAi = isKnown ? known[at]?.ai === true : others;
+		if (isKnown) at += 1;
+		return isAi ? { type, params, ai: true } : { type, params };
+	});
 }
 
 /** What everyone sees of the memory held. */

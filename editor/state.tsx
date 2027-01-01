@@ -1,8 +1,9 @@
 // What the editor's tile and its large view share: the state everyone sees, the ways to change it, and its pictures.
-import { useAction } from "@earendil-works/pi-roam/v1/web";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
+import { useAction } from "../shell/page.ts";
 import type { Arranger, Reading } from "../table-view.tsx";
 import type { Done, Editor, Order, Step } from "./model.ts";
 import { useEditorWords } from "./words.ts";
@@ -17,10 +18,6 @@ export type EditorProps = {
 /** Whether the shown run is the editor's, or the one it would begin with, and is computed now. */
 export const computesOwn = ({ run }: Editor, monitor: Monitor | null): boolean =>
 	monitor?.state === "live" && (run === null || (monitor.run.id === run.id && monitor.run.dir === run.dir));
-
-/** The run shown when it isn't the one whose steps wait here: going on needs that one in the monitor. */
-export const elsewhere = ({ phase, run }: Editor, monitor: Monitor | null): boolean =>
-	phase === "paused" && run !== null && monitor !== null && (monitor.run.id !== run.id || monitor.run.dir !== run.dir);
 
 export type Asked = { readonly order: Order; readonly done: Done };
 export type Orders = {
@@ -69,20 +66,20 @@ export function useOrders(arrange: Arranger | undefined): Orders | undefined {
 	}, [arrange, machine, run, pending, error, moved, asked, e]);
 }
 
-/** The address of the server's picture `key`, `""` until it is there. */
-export function usePicture(read: Reading | undefined, key: string): string {
+/** The address of the server's picture `key`, `""` until it is there. `edge`: how large it is seen, 0 for all of it. */
+export function usePicture(read: Reading | undefined, key: string, edge = 0): string {
 	const { overlap } = useAction(read);
 	const [found, setFound] = useState({ key: "", url: "" });
 	useEffect(() => {
 		if (read === undefined || key === "") return;
 		let over = false;
-		void overlap((ctx) => read.editorPicture({ key }, ctx)).then((result) => {
+		void overlap((ctx) => read.editorPicture({ key, ...(edge === 0 ? {} : { edge }) }, ctx)).then((result) => {
 			if (!over && result.kind === "done") setFound({ key, url: result.value });
 		});
 		return () => {
 			over = true;
 		};
-	}, [read, key, overlap]);
+	}, [read, key, edge, overlap]);
 	return found.key === key ? found.url : "";
 }
 
@@ -106,12 +103,16 @@ function isAlike(a: string, b: string): boolean {
  * What `step` would make of the picture `seen`. One ask at a time: values set meanwhile become one more with the last of
  * them, and an answer to older ones isn't shown.
  */
-export function useLook(arrange: Arranger | undefined, seen: string, step: Step | undefined): Look {
+export function useLook(arrange: Arranger | undefined, seen: string, step: Step | undefined, edge = 0): Look {
 	const { overlap } = useAction(arrange);
 	const [look, setLook] = useState<Look & { readonly of: string }>({ ...NO_LOOK, of: "" });
 	const wanted = step === undefined || seen === "" ? "" : JSON.stringify([seen, step.type, step.params]);
 	const latest = useRef("");
 	const asking = useRef(false);
+	const size = useRef(edge);
+	useEffect(() => {
+		size.current = edge;
+	});
 	useEffect(() => {
 		latest.current = wanted;
 		if (arrange === undefined || wanted === "") return;
@@ -123,7 +124,9 @@ export function useLook(arrange: Arranger | undefined, seen: string, step: Step 
 				while (latest.current !== asked && latest.current !== "") {
 					asked = latest.current;
 					const [seen, type, params] = JSON.parse(asked) as [string, string, string];
-					const result = await overlap((ctx) => arrange.editorPreview({ seen, step: { type, params } }, ctx));
+					const sized = size.current === 0 ? {} : { edge: size.current };
+					const args = { seen, step: { type, params }, ...sized };
+					const result = await overlap((ctx) => arrange.editorPreview(args, ctx));
 					if (latest.current !== asked) continue;
 					const { url, words } = result.kind === "done" ? result.value : { url: "", words: result.error };
 					setLook({ url, words, pending: false, of: asked });

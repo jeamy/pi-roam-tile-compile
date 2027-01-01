@@ -16,7 +16,7 @@ type Session = {
 	redo: Operation[];
 };
 type Saved = { steps: Operation[]; redo: Operation[] };
-type Answer = { value: object; code?: number };
+type Answer = { value: object; code?: number; jpeg?: Buffer };
 
 const error = (code: string, status: number, message = code): Answer => ({
 	value: { error: true, code, message },
@@ -140,10 +140,15 @@ export class FakeEditor {
 			return { value: { items } };
 		}
 		if (path === "/create") return this.#create(body, runs);
+		if (path === "/old-copies/delete") {
+			this.old.splice(Number(/\.(\d+)\.old$/.exec(String(body.file))?.[1]), 1);
+			return { value: { ok: true, old_copies: this.#copies() } };
+		}
 		const session = this.sessions.get(String(body.session_id ?? query.get("session_id")));
 		if (session === undefined) return GONE;
 		const changed = (more: object = {}): Answer => {
-			const shown = { ...this.#shown(session), ...more };
+			const shown: Record<string, unknown> = { ...this.#shown(session), ...more };
+			if (this.sizes && body.image === false) delete shown.image_base64;
 			// Neither the copy nor the list: they belong together.
 			if (this.full !== "") return { value: { ...shown, persisted: false, warnings: [this.#unwritten] } };
 			this.#save(session);
@@ -155,6 +160,14 @@ export class FakeEditor {
 		if (writes && this.#isOutdated(session))
 			return error("LIVE_SESSION_OUTDATED", 409, "made up: someone else was first");
 		switch (path) {
+			case "/image": {
+				if (!this.sizes) return error("NOT_FOUND", 404);
+				if (!query.has("edge")) return { value: {}, jpeg: jpegOf(this.#drawn(session)) };
+				this.sized.push(Number(query.get("edge")));
+				const { wide, high, at } = this.#drawn(session);
+				const half = { wide: wide >> 1, high: high >> 1, at: (x: number, y: number) => at(2 * x, 2 * y) };
+				return { value: {}, jpeg: jpegOf(half) };
+			}
 			case "/state": {
 				const { image_base64, ...rest } = this.#shown(session);
 				const image = query.get("image") === "1" ? { image_base64 } : {};
@@ -265,6 +278,9 @@ export class FakeEditor {
 	get #unwritten() {
 		return { code: "LIVE_EDIT_WRITE_FAILED", message: this.full };
 	}
+	#copies() {
+		return this.old.map((bytes, at) => ({ file: `outputs/live_edit.fits.${at}.old`, bytes, in_use: false }));
+	}
 	#keeps({ kept }: Session): object {
 		return this.binds ? { kept_copy: kept } : {};
 	}
@@ -275,6 +291,10 @@ export class FakeEditor {
 
 	/** Why the saved picture can't be told to have the saved steps in it, until people chose. */
 	doubt: "copy_and_steps_differ" | "other_folder" | undefined;
+
+	/** Whether it makes a picture in a wanted size, as since tile_compile 32826a6e, and those it made. */
+	sizes = true;
+	readonly sized: number[] = [];
 
 	/** Whether the command `sharpen` is refused. */
 	refuses = false;
@@ -300,11 +320,7 @@ export class FakeEditor {
 					{ steps: this.unsaved, session_id: "x" },
 				),
 			);
-		const old_copies = this.old.map((bytes, at) => ({
-			file: `outputs/live_edit.fits.${at}.old`,
-			bytes,
-			in_use: false,
-		}));
+		const old_copies = this.#copies();
 		const original = this.results.get(run.id) ?? FIELD;
 		let { steps, redo } = this.saved.get(run.id) ?? { steps: [], redo: [] };
 		const copy = this.copies.get(run.id);

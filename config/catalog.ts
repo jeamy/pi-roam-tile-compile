@@ -1,6 +1,6 @@
 // The parameters of a config, read from the backend's schema as it is now: nothing here knows how many there are or
 // what they are called. Shared by the server, which checks with it, and the page, which draws with it.
-import { arr, bool, nul, num, obj, oneOf, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, nul, num, obj, oneOf, type Static, str, union } from "../shell/objects.ts";
 
 const MaybeNumber = union([num(), nul()]);
 

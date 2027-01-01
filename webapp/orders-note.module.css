@@ -1,0 +1,45 @@
+.note {
+	margin: 0;
+	padding: 0.5rem 1rem;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.note summary {
+	color: var(--semantic-color-text-warning);
+	cursor: pointer;
+}
+
+.note p {
+	margin-block: 0.5rem;
+}
+
+.note ul {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	max-block-size: 40dvh;
+	margin: 0;
+	padding: 0;
+	overflow: auto;
+	list-style: none;
+}
+
+.note li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+}
+
+.note li span {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.note small {
+	display: block;
+	color: var(--semantic-color-text-secondary);
+}

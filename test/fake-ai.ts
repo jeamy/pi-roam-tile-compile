@@ -53,6 +53,9 @@ export const usualScript: Script = ({ say }) => {
 	say({ typ: "fertig", grund: "ende" });
 };
 
+/** The first bytes of a PNG, which is all that is looked at here. */
+const PICTURE = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+
 export class FakeAi {
 	/** Every question that reached `/ws/ki`. */
 	readonly questions: Fields[] = [];
@@ -74,6 +77,7 @@ export class FakeAi {
 		modus: "schreiben",
 		modus_wirksam: "schreiben",
 		obergrenze: "schreiben",
+		mcp: { adresse: "http://127.0.0.1:8080/mcp", token_noetig: false, container: false },
 		angebote: [
 			{
 				...{ kennung: "invented", umsetzung: "anthropic", name: "Invented", adresse: "https://ai.example" },
@@ -261,6 +265,11 @@ export class FakeAi {
 		if (this.isOff) return no(404, "NOT_FOUND");
 		const path = url.pathname.replace(/^\/api\//, "");
 		const [, what = "", id = "", act = ""] = path.split("/").map(decodeURIComponent);
+		if (path.startsWith("pi/run-learning") && path.endsWith("/preview")) {
+			response.writeHead(200, { "Content-Type": "image/png" });
+			return response.end(PICTURE);
+		}
+		if (path.startsWith("pi/run-contexts/")) return json({ ok: true });
 		if (path.startsWith("pi/run-learning")) return this.#learning(path, body, json, no);
 		switch (what) {
 			case "einstellungen": {
@@ -300,6 +309,7 @@ export class FakeAi {
 			case "gespraeche":
 				return this.#talks(method, id, url, json, no, response);
 			case "bezug": {
+				if (act === "freigabe") return json({ bezug_id: id, laeuft_ab: "2030-01-01T12:15:00Z" });
 				if (String(body.form).includes("nowhere")) return no(404, "BEZUG_UNBEKANNT");
 				const talk = String(body.gespraech_id ?? talkId(0xf000 + this.#made));
 				const ref = `b_${talk.slice(2)}_${hex(++this.#made, 16)}`;
@@ -408,7 +418,7 @@ export class FakeAi {
 			const items = this.runs.map((run, n) => {
 				const code = this.excluded.get(`uid-${run}`);
 				const mark = { excluded_from_learning: code !== undefined, exclusion_code: code ?? "" };
-				return { ...facts(run, n), artifacts_state: "available", ...mark };
+				return { ...facts(run, n), artifacts_state: "available", preview_snapshot_id: `snapshot_${n}`, ...mark };
 			});
 			return json({ items });
 		}

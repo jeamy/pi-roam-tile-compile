@@ -1,6 +1,6 @@
-import type { RouteShape } from "@earendil-works/pi-roam/v1/web";
 import type { TileName } from "./contract.ts";
 import { TILE_NAMES } from "./grid/geometry.ts";
+import type { RouteShape } from "./shell/page.ts";
 
 /** Large views that are no tile's, with their addresses. One opens a question alone: a reload starts nothing. */
 const VIEWS = {

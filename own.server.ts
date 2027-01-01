@@ -1,19 +1,5 @@
 // What the server's files share: the table's stored values and the feed's object.
-import {
-	arr,
-	bool,
-	bytes,
-	int,
-	map,
-	method,
-	nul,
-	obj,
-	oneOf,
-	opt,
-	type Static,
-	str,
-	union,
-} from "@earendil-works/pi-roam/v1";
+
 import { Param } from "./config/catalog.ts";
 import { NO_FLAT } from "./config/flats.ts";
 import {
@@ -39,6 +25,8 @@ import {
 	Scan,
 	TableId,
 	TableKind,
+	Templated,
+	TouchLayouts,
 } from "./contract.ts";
 import { layoutOf, START_LAYOUT } from "./grid/geometry.ts";
 import {
@@ -65,8 +53,9 @@ import {
 	Stopped,
 	Unclear,
 } from "./run-control.ts";
+import { arr, bool, bytes, int, map, method, nul, obj, oneOf, opt, type Static, str, union } from "./shell/objects.ts";
 
-const WANTED = { run: RunRef, paths: union([arr(str()), nul()]), from: union([EntryName, nul()]) };
+const WANTED = { run: RunRef, paths: union([arr(str()), nul()]), from: union([EntryName, nul()]), text: opt(str()) };
 
 /** The address an owner set, `""` for the default. */
 export const AddressValue = tileCompilePlugin.thingValue(TableKind, "address", {
@@ -83,6 +72,15 @@ export const LayoutValue = tileCompilePlugin.thingValue(TableKind, "layout", {
 	schema: Layout,
 	empty: START_LAYOUT,
 	migrate: (old, from) => layoutOf(old, from),
+});
+/**
+ * The arrangements of tablets and phones, apart from the desktop's: a table made before them has none, and its own stays
+ * as it is.
+ */
+export const TouchLayoutsValue = tileCompilePlugin.thingValue(TableKind, "touch-layouts", {
+	version: 1,
+	schema: TouchLayouts,
+	empty: { tablet: null, phone: null, sideways: null },
 });
 export const ChoiceValue = tileCompilePlugin.thingValue(TableKind, "choice", {
 	version: 1,
@@ -109,21 +107,24 @@ export const DraftValue = tileCompilePlugin.thingValue(TableKind, "draft", {
 	migrate: (old, from) => (from >= 2 ? (old as KeptDraft) : { ...(old as Omit<KeptDraft, "sent">), sent: null }),
 });
 export const LightsValue = tileCompilePlugin.thingValue(TableKind, "lights", {
-	version: 2,
+	version: 3,
 	schema: Lights,
 	empty: { input: "", runsDir: "", runName: "", object: "", framesMin: 30, filters: [] },
-	// Version 1 had no flats of a filter's own.
-	migrate: (old) => {
+	// Version 1 had no flats of a filter's own, version 2 no rows switched off and none for other lights.
+	migrate: (old, from) => {
 		const lights = old as Lights;
+		if (from >= 2) return lights;
 		return { ...lights, filters: lights.filters.map((filter) => ({ ...filter, flat: NO_FLAT })) };
 	},
 });
 export const NO_SCAN: Scan = { state: "none", folders: [], startedAt: "", message: "", result: null };
 /** The table's last scan with its job at the backend, `""` without one. */
 export const ScanValue = tileCompilePlugin.thingValue(TableKind, "scan", {
-	version: 1,
+	version: 2,
 	schema: obj({ job: str(), scan: Scan }),
 	empty: { job: "", scan: NO_SCAN },
+	// Version 1 didn't list the files looked at.
+	migrate: (old) => old as { job: string; scan: Scan },
 });
 
 /** The table's last resume and its last stop, written down before they are sent. */
@@ -154,6 +155,8 @@ export const TableControl = tileCompilePlugin.local("runs-control", {
 		plan: method(obj(WANTED), Plan),
 		/** `caller`: the name its right is asked for again by (`admin.ts`). */
 		start: method(obj({ ...WANTED, token: str(), besideRun: bool(), card: opt(str()), caller: str() }), Started),
+		versions: method(obj({ run: RunRef }), arr(obj({ id: str(), at: str(), source: str() }))),
+		config: method(obj({ run: RunRef, version: union([str(), nul()]) }), str()),
 		lookStop: method(obj({ run: RunRef }), StopLook),
 		stop: method(obj({ run: RunRef, job: str(), card: opt(str()), caller: str() }), Stopped),
 		lookUnclear: method(obj({ run: RunRef }), Unclear),
@@ -209,6 +212,12 @@ export const TableDesk = tileCompilePlugin.local("desk", {
 		editParams: method(
 			obj({ changes: arr(obj({ path: str(), typed: union([str(), nul()]) })), from: Origin, owner: bool() }),
 		),
+		saveTemplate: method(obj({ name: str(), replace: bool() }), Templated),
+		versions: method(undefined, arr(obj({ id: str(), at: str(), source: str() }))),
+		restore: method(
+			obj({ version: union([str(), nul()]), owner: bool() }),
+			obj({ changed: int(), unknown: arr(str()), programs: arr(str()) }),
+		),
 		/** Lets `value` of a program key be sent; the caller was found to be an owner. */
 		confirmProgram: method(obj({ path: str(), value: str() })),
 		clearDraft: method(),
@@ -245,5 +254,10 @@ export const TableFeed = tileCompilePlugin.local("feed", {
 		listed: method(obj({ run: RunRef })),
 		/** The bytes of the picture or the report with `key`, null when another one is shown by now. */
 		file: method(obj({ of: oneOf("picture", "report"), key: str() }), union([bytes(), nul()])),
+		/** A listed run's files; see `run-files.ts` for these four. */
+		runFiles: method(obj({ run: RunRef }), arr(obj({ path: str(), size: int() }))),
+		runFileAt: method(obj({ run: RunRef, path: str() }), union([obj({ address: str(), size: int() }), nul()])),
+		runLog: method(obj({ run: RunRef }), union([str(), nul()])),
+		openFolder: method(obj({ run: RunRef }), bool()),
 	},
 });

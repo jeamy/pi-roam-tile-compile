@@ -1,5 +1,5 @@
 // The canvas's geometry, without a page: where tiles start, where the wires between them run, and the camera.
-import type { Layout, Place, TileName } from "../contract.ts";
+import type { Device, Layout, Place, TileName } from "../contract.ts";
 
 type Row = {
 	readonly width: number;
@@ -152,7 +152,12 @@ const APART = 120;
  * `layout` tidied: in columns along the work, each row below the highest tile of the one above. `heights`: how high the
  * tiles are, where a page measured them. A folded tile stays folded.
  */
-export function tidied(layout: Layout, heights: Readonly<Partial<Record<TileName, number>>> = {}): Layout {
+export function tidied(
+	layout: Layout,
+	heights: Readonly<Partial<Record<TileName, number>>> = {},
+	device: Device = "desktop",
+): Layout {
+	if (device !== "desktop") return stacked(layout, heights, COLUMNS[device]);
 	const dropOf = (name: TileName) => TILES[name].drop ?? 0;
 	const highOf = (name: TileName) => {
 		if (layout[name].folded) return dropOf(name) + (heights[name] ?? FOLDED);
@@ -179,31 +184,136 @@ export function tidied(layout: Layout, heights: Readonly<Partial<Record<TileName
 	) as Layout;
 }
 
+/**
+ * The columns of the tiles where there is less width: on a phone what is prepared, what runs, and what comes of it; on a
+ * tablet one more. A phone held sideways has little height: two tiles below each other.
+ */
+const COLUMNS: Readonly<Record<Exclude<Device, "desktop">, readonly (readonly TileName[])[]>> = {
+	phone: [
+		["lights", "calibration", "parameters"],
+		["monitor", "protocol", "runs"],
+		["statistics", "editor", "tools", "ai"],
+	],
+	sideways: [
+		["lights", "calibration"],
+		["parameters", "tools"],
+		["monitor", "protocol"],
+		["statistics", "runs"],
+		["editor", "ai"],
+	],
+	tablet: [
+		["lights", "calibration", "ai"],
+		["parameters", "runs"],
+		["monitor", "protocol"],
+		["statistics", "editor", "tools"],
+	],
+};
+/** Between stacked tiles: room for a wire and its name. */
+const BELOW = 70;
+
+function stacked(
+	layout: Layout,
+	heights: Readonly<Partial<Record<TileName, number>>>,
+	columns: readonly (readonly TileName[])[],
+): Layout {
+	const places: Partial<Record<TileName, Place>> = {};
+	let x = 0;
+	for (const column of columns) {
+		let y = 0;
+		for (const name of column) {
+			const { folded } = layout[name];
+			places[name] = { x, y, folded };
+			const high = folded ? (heights[name] ?? FOLDED) : Math.max(heights[name] ?? HEIGHTS[name], TILE_ROOM[name]);
+			y = Math.ceil((y + high + BELOW) / STEP) * STEP;
+		}
+		x += Math.max(...column.map((name) => TILE_WIDTH[name])) + 90;
+	}
+	return { ...layout, ...places };
+}
+
 /** The steps a tile moves in. */
 export const STEP = 10;
 export const snap = (at: number) => Math.max(-20_000, Math.min(20_000, Math.round(at / STEP) * STEP));
+
+/** From afar a tile is small by itself: there none is folded to begin with. */
+const unfolded = each(({ start: [x, y] }) => at(x, y)) as Layout;
+const START = {
+	desktop: START_LAYOUT,
+	tablet: tidied(unfolded, {}, "tablet"),
+	phone: tidied(unfolded, {}, "phone"),
+	sideways: tidied(unfolded, {}, "sideways"),
+} satisfies Record<Device, Layout>;
+/** Where the tiles stand on such a page until someone moves them. */
+export const startOn = (device: Device): Layout => START[device];
 
 export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 export type Camera = { readonly x: number; readonly y: number; readonly zoom: number };
 type Size = { readonly width: number; readonly height: number };
 
 const MIN_ZOOM = 0.2;
+/** On a phone all tiles are shown, however small. */
+const MIN_ZOOM_TOUCH = 0.14;
 const MAX_ZOOM = 2;
 
+/**
+ * Kept free around the tiles: `foot` and `side` are for the buttons below and, on a phone held sideways, beside them,
+ * `head` for the choice of the view that a phone has above them.
+ */
+type Margins = {
+	readonly sides: number;
+	readonly ends: number;
+	readonly foot: number;
+	readonly side: number;
+	readonly head: number;
+	readonly top: number;
+};
+const MARGINS: Readonly<Record<Device, Margins>> = {
+	desktop: { sides: 70, ends: 90, foot: 45, side: 0, head: 0, top: 18 },
+	tablet: { sides: 20, ends: 84, foot: 64, side: 0, head: 0, top: 10 },
+	phone: { sides: 20, ends: 142, foot: 68, side: 0, head: 58, top: 66 },
+	sideways: { sides: 108, ends: 20, foot: 0, side: 92, head: 0, top: 10 },
+};
+
 /** The camera that shows every box in a stage of `size`, never larger than life. */
-export function fit(boxes: readonly Box[], { width, height }: Size): Camera {
+export function fit(boxes: readonly Box[], { width, height }: Size, device: Device = "desktop"): Camera {
+	const { sides, ends, foot, side, head, top: above } = MARGINS[device];
 	if (boxes.length === 0 || width === 0 || height === 0) return { x: 0, y: 0, zoom: 1 };
 	const left = Math.min(...boxes.map((box) => box.x));
 	const top = Math.min(...boxes.map((box) => box.y));
 	const wide = Math.max(...boxes.map((box) => box.x + box.width)) - left;
 	const high = Math.max(...boxes.map((box) => box.y + box.height)) - top;
-	const zoom = Math.max(MIN_ZOOM, Math.min(1, (width - 70) / wide, (height - 90) / high));
+	const least = device === "desktop" ? MIN_ZOOM : MIN_ZOOM_TOUCH;
+	const zoom = Math.max(least, Math.min(1, (width - sides) / wide, (height - ends) / high));
 	return {
 		zoom,
-		x: (width - wide * zoom) / 2 - left * zoom,
-		y: Math.max(18, (height - 45 - high * zoom) / 2) - top * zoom,
+		x: (width - side - wide * zoom) / 2 - left * zoom,
+		y: Math.max(above, (height + head - foot - high * zoom) / 2) - top * zoom,
 	};
 }
+
+/** So much of the table, in pixels, stays in sight however far a finger pushes it. */
+const STAYS = 70;
+/** `camera` with some of `boxes` in a stage of `size`. */
+export function kept(camera: Camera, boxes: readonly Box[], size: Size): Camera {
+	const { zoom } = camera;
+	const within = (at: number, low: number, high: number, room: number) =>
+		Math.max(STAYS - high * zoom, Math.min(room - STAYS - low * zoom, at));
+	return {
+		zoom,
+		x: within(camera.x, Math.min(...boxes.map((b) => b.x)), Math.max(...boxes.map((b) => b.x + b.width)), size.width),
+		y: within(
+			camera.y,
+			Math.min(...boxes.map((b) => b.y)),
+			Math.max(...boxes.map((b) => b.y + b.height)),
+			size.height,
+		),
+	};
+}
+
+/** Farther than this a tile shows its name, its state and one figure. */
+const FAR: Readonly<Record<Device, number>> = { desktop: 0.3, tablet: 0.6, phone: 0.6, sideways: 0.6 };
+/** Whether tiles are seen from afar at `zoom`. `was`: how it is now; it changes back only well beyond the border. */
+export const isFar = (zoom: number, device: Device, was: boolean) => zoom < FAR[device] * (was ? 1.12 : 1);
 
 /** Smaller than this a tile's text can't be read. */
 const READABLE = 0.7;
@@ -212,9 +322,10 @@ const READABLE = 0.7;
  * The camera a table opens with: all of it where its text can be read then, else the middle of the work, which is setting
  * parameters and following the run.
  */
-export function opening(boxes: Readonly<Record<TileName, Box>>, size: Size): Camera {
-	const all = fit(Object.values(boxes), size);
-	if (size.width === 0 || all.zoom >= READABLE) return all;
+export function opening(boxes: Readonly<Record<TileName, Box>>, size: Size, device: Device = "desktop"): Camera {
+	const all = fit(Object.values(boxes), size, device);
+	// Fingers begin with the whole table: a tap opens what is meant.
+	if (device !== "desktop" || size.width === 0 || all.zoom >= READABLE) return all;
 	const { parameters, monitor } = boxes;
 	const [left, top] = [Math.min(parameters.x, monitor.x), Math.min(parameters.y, monitor.y)];
 	const right = Math.max(parameters.x + parameters.width, monitor.x + monitor.width);
@@ -227,7 +338,7 @@ export function opening(boxes: Readonly<Record<TileName, Box>>, size: Size): Cam
 
 /** `camera` zoomed to `zoom` with the stage's point `x`, `y` staying where it is. */
 export function zoomed(camera: Camera, zoom: number, x: number, y: number): Camera {
-	const next = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+	const next = Math.min(MAX_ZOOM, Math.max(Math.min(MIN_ZOOM, camera.zoom), zoom));
 	const by = next / camera.zoom;
 	return { zoom: next, x: x - (x - camera.x) * by, y: y - (y - camera.y) * by };
 }
@@ -239,6 +350,11 @@ const BACK = 54;
 /** How far right of the middle a wire that runs up a column is. */
 const BESIDE = 100;
 
+type Spot = { readonly x: number; readonly y: number };
+/** Whether `one` stands in the column of `a` and `b`, below the upper and above the lower. */
+const isBetween = (one: Box, a: Box, b: Box) =>
+	one !== a && one !== b && Math.abs(one.x - a.x) < 160 && one.y > Math.min(a.y, b.y) && one.y < Math.max(a.y, b.y);
+
 export type Wire = {
 	readonly path: string;
 	readonly label: { readonly x: number; readonly y: number };
@@ -246,8 +362,20 @@ export type Wire = {
 	readonly ends: readonly { readonly x: number; readonly y: number }[];
 };
 
-/** The wire from tile `a` to tile `b`: from side to side, or down from one to the other where they stand in a column. */
-export function wire(a: Box, b: Box): Wire {
+/**
+ * The wire from tile `a` to tile `b`: from side to side, or down from one to the other where they stand in a column. In
+ * a column it goes around those of `others` that stand between the two.
+ */
+export function wire(a: Box, b: Box, others: readonly Box[] = []): Wire {
+	if (Math.abs(a.x - b.x) < 160 && others.some((one) => isBetween(one, a, b))) {
+		const [from, to] = [a, b].map((box) => ({ x: box.x, y: box.y + BACK })) as [Spot, Spot];
+		const out = Math.min(from.x, to.x) - 62;
+		return {
+			path: `M${from.x} ${from.y}C${out} ${from.y} ${out} ${to.y} ${to.x} ${to.y}`,
+			label: { x: out + 16, y: (from.y + to.y) / 2 },
+			ends: [from, to],
+		};
+	}
 	if (Math.abs(a.x - b.x) < 160) {
 		const up = b.y < a.y;
 		// Beside the wire that may come down between the same two.

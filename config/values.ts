@@ -19,7 +19,8 @@ const yes = (value: unknown, source = JSON.stringify(value)): Read => ({
 const NUMBER = /^[-+]?(\d+(\.\d*)?|\.\d+)([eE][-+]?\d+)?$/;
 /** One group of thousands or three decimals: `1,000`, `12,500`, `1.000`. `2.125` is how the file writes decimals. */
 const AMBIGUOUS = /^[-+]?[1-9]\d{0,2}(,\d{3}|\.000)$/;
-const LONGEST = 4000;
+/** A text's or a list's, in characters. */
+export const LONGEST = 4000;
 
 /** `typed` as a value of `param`, or why it is none. A list is JSON (`[-3, 3]`). */
 export function readValue(param: Param, typed: string): Read {

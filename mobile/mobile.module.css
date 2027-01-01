@@ -1,0 +1,770 @@
+/* The phone and the tablet. Elanor's tokens; the colour of a line says what flows, as on the canvas. */
+.phone {
+	--inset-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+	--inset-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+	--inset-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.main,
+.home,
+.step,
+.board {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.phone [data-carries="run"] {
+	--flows: var(--semantic-color-text-positive);
+}
+
+.phone [data-carries="config"] {
+	--flows: var(--semantic-color-text-warning);
+}
+
+.phone [data-carries="frames"] {
+	--flows: var(--semantic-color-text-information);
+}
+
+.phone [data-carries="image"] {
+	--flows: var(--semantic-color-background-fill-data-viz-700);
+}
+
+/* The groups at the bottom */
+.bar {
+	display: flex;
+	flex: none;
+	justify-content: space-between;
+	padding: 0 var(--inset-right) var(--inset-bottom) var(--inset-left);
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+}
+
+.bar button {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 1px;
+	flex: 1 1 auto;
+	min-inline-size: 48px;
+	min-block-size: 54px;
+	padding: 0 2px;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.barName {
+	max-inline-size: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bar button[aria-current] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.bar button[aria-current]::before {
+	content: "";
+	position: absolute;
+	inset-block-start: -1px;
+	inset-inline: 20%;
+	block-size: 3px;
+	background: var(--semantic-color-text-primary);
+}
+
+.barDot {
+	position: absolute;
+	inset-block-start: 7px;
+	inset-inline-start: calc(50% + 11px);
+}
+
+.bar button:focus-visible,
+.tabs button:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -3px;
+}
+
+/* The overview */
+.homeHead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 14px;
+}
+
+.homeHead h2 {
+	margin: 0;
+	font: var(--semantic-typography-heading-app-5);
+}
+
+/* Over the canvas, which takes all the room there is. */
+.home[data-home-view="board"] {
+	position: relative;
+}
+
+.home[data-home-view="board"] .homeHead {
+	position: absolute;
+	inset: 0 0 auto;
+	z-index: 1;
+	justify-content: flex-end;
+	padding-inline-end: 8px;
+	pointer-events: none;
+}
+
+.home[data-home-view="board"] .homeHead h2 {
+	display: none;
+}
+
+.switch {
+	display: flex;
+	margin: 0;
+	padding: 2px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-border-secondary);
+}
+
+.switch legend,
+.hidden {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.home[data-home-view="board"] .switch {
+	pointer-events: auto;
+}
+
+.switch button {
+	min-block-size: 44px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.switch button[aria-pressed="true"] {
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+	font-weight: 600;
+}
+
+.flow {
+	flex: 1;
+	min-block-size: 0;
+	padding: 2px 14px 16px;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+}
+
+.flow ol {
+	max-inline-size: 46rem;
+	margin: 0 auto;
+	padding: 0;
+	list-style: none;
+}
+
+.flow li {
+	position: relative;
+	padding: 0 0 10px 28px;
+}
+
+/* From each knot down to the next one, in the colour of what the next one gets. */
+.flow li[data-below]::before {
+	content: "";
+	position: absolute;
+	inset-block: 30px -20px;
+	inset-inline-start: 8px;
+	inline-size: 3px;
+	background: var(--runs);
+}
+
+.flow li[data-below="run"] {
+	--runs: var(--semantic-color-text-positive);
+}
+
+.flow li[data-below="config"] {
+	--runs: var(--semantic-color-text-warning);
+}
+
+.flow li[data-below="frames"] {
+	--runs: var(--semantic-color-text-information);
+}
+
+.flow li[data-below="image"] {
+	--runs: var(--semantic-color-background-fill-data-viz-700);
+}
+
+.flow li::after {
+	content: "";
+	position: absolute;
+	inset-block-start: 19px;
+	inset-inline-start: 2px;
+	inline-size: 9px;
+	block-size: 9px;
+	border: 3px solid var(--flows);
+	border-radius: 50%;
+	background: var(--semantic-color-background-canvas);
+}
+
+.card {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 22px;
+	gap: 1px 8px;
+	align-items: center;
+	inline-size: 100%;
+	min-block-size: 58px;
+	padding: 9px 10px 9px 13px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.card > span {
+	grid-column: 1;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.card > svg {
+	grid-row: 1 / span 3;
+	grid-column: 2;
+	color: var(--semantic-color-text-secondary);
+}
+
+.cardHead {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+}
+
+.glance {
+	display: -webkit-box;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.alert {
+	color: var(--semantic-color-text-negative);
+	font-weight: 600;
+}
+
+.card:focus-visible,
+.sign:focus-visible,
+.next button:focus-visible,
+.switch button:focus-visible,
+.grip:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.dot {
+	flex: none;
+	inline-size: 9px;
+	block-size: 9px;
+	border-radius: 50%;
+	background: var(--semantic-color-border-primary);
+}
+
+.dot[data-dot="good"] {
+	background: var(--semantic-color-text-positive);
+}
+
+.dot[data-dot="going"] {
+	background: var(--semantic-color-text-information);
+}
+
+.dot[data-dot="warn"] {
+	background: var(--semantic-color-text-warning);
+}
+
+.dot[data-dot="bad"] {
+	background: var(--semantic-color-text-negative);
+}
+
+.next {
+	max-inline-size: 46rem;
+	margin: 0 auto 14px;
+	padding: 12px 13px 13px;
+	border: 1px solid var(--semantic-color-text-primary);
+	border-radius: var(--semantic-dimension-radius-large);
+	background: var(--semantic-color-background-canvas);
+}
+
+.next h3 {
+	margin: 0;
+	font: inherit;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.next p {
+	margin: 2px 0 0;
+	color: var(--semantic-color-text-secondary);
+	overflow-wrap: anywhere;
+}
+
+.next button {
+	min-block-size: 44px;
+	margin-block-start: 10px;
+	padding: 0 16px;
+	border: 1px solid transparent;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-canvas);
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	max-inline-size: 46rem;
+	margin: 4px auto 0;
+	padding-inline-start: 28px;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.legend span::before {
+	content: "";
+	display: inline-block;
+	inline-size: 14px;
+	block-size: 3px;
+	margin-inline-end: 6px;
+	background: var(--flows);
+	vertical-align: middle;
+}
+
+/* A step */
+.stepHead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 2px;
+	min-block-size: 50px;
+	padding: 2px 6px;
+	background: var(--semantic-color-background-canvas);
+}
+
+.stepHead > div {
+	flex: 1;
+	min-inline-size: 0;
+	padding-inline: 6px;
+}
+
+.stepHead h2 {
+	margin: 0;
+	font: inherit;
+	font-weight: 600;
+}
+
+.stepHead p {
+	margin: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sign {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 44px;
+	block-size: 44px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.tabs {
+	display: flex;
+	flex: none;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	overflow-x: auto;
+	background: var(--semantic-color-background-canvas);
+	scrollbar-width: none;
+}
+
+/* More that way: it fades out at that edge. */
+.tabs[data-before] {
+	--from: 28px;
+}
+
+.tabs[data-after] {
+	--to: 28px;
+}
+
+.tabs:is([data-before], [data-after]) {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		black var(--from, 0px),
+		black calc(100% - var(--to, 0px)),
+		transparent
+	);
+}
+
+.tabs button {
+	flex: 1 0 auto;
+	min-inline-size: 48px;
+	min-block-size: 44px;
+	padding: 0 12px;
+	border: 0;
+	border-block-end: 3px solid transparent;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+
+.tabs button[aria-current] {
+	border-color: var(--semantic-color-text-primary);
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.body {
+	--edge: 14px;
+	container-type: inline-size;
+	flex: 1;
+	min-block-size: 0;
+	min-inline-size: 0;
+	padding: 14px var(--edge) 18px;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+}
+
+/* Over the whole page by its place in it alone: a question asked from here comes later, and lies above. */
+.full {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	padding-block-start: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.full:focus {
+	outline: none;
+}
+
+.full .stepHead {
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.fullFoot {
+	display: flex;
+	flex: none;
+	gap: 8px;
+	padding: 8px 14px calc(8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+}
+
+.fullFoot > button {
+	flex: 1;
+	min-block-size: 44px;
+}
+
+/* At the lower edge of what is scrolled, over its padding. */
+.foot {
+	position: sticky;
+	inset-block-end: -18px;
+	z-index: 2;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 12px calc(-1 * var(--edge)) -18px;
+	padding: 8px var(--edge);
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+}
+
+/* A short step has it at the lower edge as well. */
+.body:has(> .foot) {
+	display: flex;
+	flex-direction: column;
+}
+
+/* What a key or the page brings into view stops above it, not below. */
+.body:has(.foot) {
+	scroll-padding-block-end: 8rem;
+}
+
+.body:has(> .foot) > * {
+	flex: none;
+}
+
+.body > .foot {
+	margin-block-start: auto;
+}
+
+.foot > :is(button, div) {
+	flex: 1 1 auto;
+	margin: 0;
+}
+
+.foot > div > button {
+	inline-size: 100%;
+}
+
+/* A tablet: the canvas stays. */
+.tablet {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.side {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	inline-size: clamp(360px, 46%, 520px);
+	min-block-size: 0;
+	border-inline-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-surface);
+}
+
+.side .stepHead {
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.sheet {
+	position: absolute;
+	inset-block-end: 0;
+	inset-inline: 0;
+	z-index: 2;
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-block-end: 0;
+	border-radius: 14px 14px 0 0;
+	background: var(--semantic-color-background-surface);
+	box-shadow: 0 -8px 28px rgb(0 0 0 / 0.16);
+	overflow: clip;
+	transition: block-size 200ms;
+}
+
+.sheet[data-pulled] {
+	transition: none;
+}
+
+.pull {
+	flex: none;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+	cursor: ns-resize;
+	touch-action: none;
+	user-select: none;
+}
+
+.grip {
+	display: grid;
+	place-items: center;
+	block-size: 20px;
+}
+
+.grip::before {
+	content: "";
+	inline-size: 46px;
+	block-size: 5px;
+	border-radius: 3px;
+	background: var(--semantic-color-border-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.sheet {
+		transition: none;
+	}
+}
+
+.phone[data-low] {
+	flex-direction: row-reverse;
+}
+
+.phone[data-low] .bar {
+	flex-direction: column;
+	inline-size: 74px;
+	box-sizing: content-box;
+	padding: 0 0 var(--inset-bottom) var(--inset-left);
+	border-block-start: 0;
+	border-inline-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.phone[data-low] .bar button {
+	min-block-size: 44px;
+}
+
+.phone[data-low] .bar button[aria-current]::before {
+	inset-block: 15%;
+	inset-inline: auto -1px;
+	block-size: auto;
+	inline-size: 3px;
+}
+
+/* Lying on its side a phone has no height to spare: head and tabs share a line. */
+.phone[data-low] .step {
+	display: grid;
+	grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
+}
+
+.phone[data-low] .stepHead {
+	min-block-size: 46px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.phone[data-low] .stepHead:nth-last-child(2) {
+	grid-column: 1 / -1;
+}
+
+.phone[data-low] .tabs button {
+	flex: none;
+}
+
+.phone[data-low] .body {
+	grid-column: 1 / -1;
+}
+
+.body[data-whole] {
+	container-type: size;
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	overflow: hidden;
+}
+
+/* Above the canvas's own buttons, in one column with them. */
+.phone[data-low] .home[data-home-view="board"] .switch {
+	flex-direction: column;
+}
+
+.phone[data-low] .main {
+	padding-inline-end: var(--inset-right);
+}
+
+/* Where the page has an edge of its own, a second one would take a tenth of the width. */
+.phone[data-inset] .homeHead,
+.phone[data-inset] .flow {
+	padding-inline: 0;
+}
+
+/* What reaches over its own edge, as the mark around a focused line, still has room. */
+.phone[data-inset] .body {
+	--edge: 6px;
+}
+
+/* Two fingers and two taps enlarge a picture or the canvas, never the page. */
+.phone,
+.tablet,
+.full {
+	touch-action: pan-x pan-y;
+}
+
+/* Every control of a step is as large as a finger needs it, and its text no smaller than what a phone zooms in on. */
+.body :is(button, select, textarea, summary, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+	min-inline-size: 44px;
+	max-inline-size: 100%;
+	min-block-size: 44px;
+	touch-action: manipulation;
+}
+
+/* A long name breaks instead of leaving the page. */
+.body button {
+	white-space: normal;
+}
+
+/* As high as a finger needs them, they have room beside their words too. */
+.body button[data-density][data-hierarchy] {
+	padding-inline: 12px;
+}
+
+/* While someone types, what stands at the edges gives its room to what is typed. */
+.phone[data-typing] :is(.tabs, .foot),
+.phone[data-typing][data-low] .step > .stepHead {
+	display: none;
+}
+
+.phone[data-typing] .body:has(.foot) {
+	scroll-padding-block-end: 0;
+}
+
+.body :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+	font-size: 16px;
+}
+
+.body input[type="range"]:not([data-timeline]) {
+	block-size: 44px;
+	margin-block: 0;
+	touch-action: pan-y;
+}
+
+.body label:has(> input:is([type="checkbox"], [type="radio"])) {
+	min-inline-size: 44px;
+	min-block-size: 44px;
+}
+
+.body input:is([type="checkbox"], [type="radio"]):not([role="switch"]) {
+	inline-size: 22px;
+	block-size: 22px;
+}
+
+/* A switch stays as large as it is and takes the finger beside it. */
+.body input[role="switch"]::before {
+	content: "";
+	position: absolute;
+	inset: -13px -6px;
+}
+
+/* A link in a sentence doesn't push its lines apart. */
+.body p button {
+	min-inline-size: 0;
+	min-block-size: 0;
+	margin-block: -12px;
+	padding-block: 12px;
+}

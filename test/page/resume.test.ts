@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { type TableId, TableKind } from "../../contract.ts";
 import { TableDesk } from "../../own.server.ts";
-import { Holds, keeperOf, LOST_MS } from "../../send-once.ts";
+import { Holds, keeperOf, LOST_MS } from "../../shell/orders.ts";
 import { FakeBackend, type FakeRun, finishedRun } from "../fake-backend.ts";
 import { CONFIG, RESUME_SCHEMA } from "../fake-config.ts";
 import { installed } from "./installed.ts";

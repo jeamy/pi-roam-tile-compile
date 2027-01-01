@@ -2,7 +2,7 @@
 // started: `/api/scan/latest` tells the last scan of anyone at the backend.
 
 import { namedIn } from "../config/named.ts";
-import type { Listing, ScanResult } from "../contract.ts";
+import type { Listing, ScannedFrame, ScanResult } from "../contract.ts";
 import { BackendFailure } from "./failure.ts";
 import { json, type Limits, MIB } from "./http.ts";
 import { type Fields, fieldsAt, isFields, listOf, numberOf, positiveOf, textOf } from "./parse.ts";
@@ -125,6 +125,21 @@ export function resultOf(result: Fields): ScanResult {
 		namedGain: agreed(names.map((name) => namedIn(name).gain)),
 		errors: listOf(result.errors).map(message).filter(Boolean).slice(0, 50),
 		warnings: listOf(result.warnings).map(message).filter(Boolean).slice(0, 50),
+		list: frames.slice(0, LISTED).map(frameOf),
+	};
+}
+
+/** The backend's answer holds the first ones of many; more than these are not kept at the table. */
+const LISTED = 500;
+
+function frameOf({ file_name, abs_path, camera, exposure_seconds, gain, temperature_c }: Fields): ScannedFrame {
+	return {
+		name: textOf(file_name, 300),
+		folder: textOf(abs_path, 4096).split("/").slice(0, -1).at(-1) ?? "",
+		camera: textOf(camera, 120),
+		exposure: positiveOf(exposure_seconds),
+		gain: numberOf(gain),
+		temperature: numberOf(temperature_c),
 	};
 }
 

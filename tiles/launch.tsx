@@ -1,14 +1,16 @@
 // A new run, large: over which lights, with which config, where to, and what speaks against it. The server plans it anew
 // with each change; only the last button of the confirmation starts anything, and with exactly what is shown.
 import { Button } from "@earendil-works/elanor-react";
-import { ConfirmSheet, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type Difference, startChanges, startDiffers } from "../ai/acting.ts";
 import { CarriedNote, Differences, useCardNote, useCarry } from "../ai/acting-card.tsx";
 import { useAiWords } from "../ai/state.tsx";
 import { useDesk } from "../desk.tsx";
 import type { ConfigChoice, StartPlan } from "../launch.ts";
+import { Foot } from "../mobile/foot.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
 import type { Started } from "../run-control.ts";
+import { ConfirmSheet, ErrorLine, useAction } from "../shell/page.ts";
 import type { Arranger } from "../table-view.tsx";
 import { dayTime, useWords } from "../words.ts";
 import styles from "./launch.module.css";
@@ -74,6 +76,17 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 		};
 	}, [choice, filter, tried, stamp, launches.launch?.state]);
 	const ready = plan !== undefined && plan.kind === "ready" && !busy;
+	const isTouched = useIsTouched();
+	const deciding = (
+		<>
+			<Button data-start-go="" disabled={!ready} hierarchy="primary" onClick={() => setAsking(true)}>
+				{l("go")}
+			</Button>
+			<Button data-start-again="" disabled={busy} hierarchy="tertiary" onClick={() => setTried((n) => n + 1)}>
+				{l("again")}
+			</Button>
+		</>
+	);
 	return (
 		<div className={styles.start} data-start={busy ? "busy" : (plan?.kind ?? "none")}>
 			{went !== undefined && (
@@ -104,22 +117,11 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 						) : (
 							<Verdict arrange={arrange} onFreed={() => setTried((n) => n + 1)} plan={plan} />
 						)}
-						<div className={styles.actions}>
-							<Button data-start-go="" disabled={!ready} hierarchy="primary" onClick={() => setAsking(true)}>
-								{l("go")}
-							</Button>
-							<Button
-								data-start-again=""
-								disabled={busy}
-								hierarchy="tertiary"
-								onClick={() => setTried((n) => n + 1)}
-							>
-								{l("again")}
-							</Button>
-						</div>
+						{!isTouched && <div className={styles.actions}>{deciding}</div>}
 					</Panel>
 				</div>
 			</div>
+			{isTouched && <Foot>{deciding}</Foot>}
 			{asking && plan !== undefined && (
 				<Confirm
 					arrange={arrange}
@@ -185,7 +187,7 @@ function Confirm(props: {
 				{items.map(({ filter, folder, pattern }, at) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: two filters may be alike in all
 					<li key={at}>
-						{queue && `${l("filter", filter || String(at + 1))}: `}
+						{queue && `${l(plan.mode === "MONO" ? "filter" : "folderRun", filter || String(at + 1))}: `}
 						<code>{pattern === "" ? folder : `${folder}: ${pattern}`}</code>
 					</li>
 				))}
@@ -225,7 +227,7 @@ function Lights(props: {
 		<Panel title={l("what")}>
 			{filters.length > 0 && (
 				<fieldset className={styles.choices} data-start-filter={filter}>
-					<legend>{l("filters")}</legend>
+					<legend>{l(mode === "MONO" ? "filters" : "folders")}</legend>
 					{[{ id: "", name: "" }, ...filters].map(({ id, name }) => (
 						<label className={styles.tick} key={id}>
 							<input
@@ -235,7 +237,9 @@ function Lights(props: {
 								type="radio"
 								value={id === "" ? "all" : name}
 							/>
-							{id === "" ? l("filtersAll", filters.length) : l("filterAlone", name)}
+							{id === ""
+								? l(mode === "MONO" ? "filtersAll" : "foldersAll", filters.length)
+								: l(mode === "MONO" ? "filterAlone" : "folderAlone", name)}
 						</label>
 					))}
 				</fieldset>
@@ -243,7 +247,7 @@ function Lights(props: {
 			{items.map(({ filter, folder, pattern, files: n, flat }, at) => (
 				// biome-ignore lint/suspicious/noArrayIndexKey: two filters may be alike in all
 				<div data-start-item={filter} key={at}>
-					{queue && <h4>{l("filter", filter || String(at + 1))}</h4>}
+					{queue && <h4>{l(mode === "MONO" ? "filter" : "folderRun", filter || String(at + 1))}</h4>}
 					<Facts
 						rows={[
 							[l("folder"), <code key="folder">{folder || "–"}</code>],

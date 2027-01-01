@@ -1,7 +1,8 @@
 // What the AI's server files share: what a table keeps of it, and the one object that talks to the backend's AI.
-import { arr, bool, method, nul, obj, str, union } from "@earendil-works/pi-roam/v1";
+
 import { TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
+import { arr, bool, method, nul, obj, str, union } from "../shell/objects.ts";
 import {
 	Answer,
 	Applied,
@@ -48,7 +49,8 @@ export const TableAi = tileCompilePlugin.local("ai-desk", {
 		/** Reads the settings, the usage and the open cards again. */
 		poll: method(),
 		look: method(obj({ subject: Subject, conversation: str(), language: Language }), Looked),
-		ask: method(obj({ question: Question, by: str(), ...Caller }), Asked),
+		/** `page`: as `caller`, for as long as the page of who asks is there. */
+		ask: method(obj({ question: Question, by: str(), ...Caller, page: str() }), Asked),
 		stop: method(),
 		settle: method(),
 		find: method(obj({ query: str(), from: str() }), Found),

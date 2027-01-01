@@ -1,5 +1,6 @@
 // The way back to the backend: what would change, what its check says, and only then the save. When someone else saved
 // meanwhile, both versions are shown and nothing is saved until a person said how to go on.
+
 import { Button } from "@earendil-works/elanor-react";
 import { useState } from "react";
 import { useAiWords } from "../ai/state.tsx";
@@ -9,6 +10,7 @@ import { useDesk } from "../desk.tsx";
 import { useWords } from "../words.ts";
 import styles from "./desk.module.css";
 import { shownValue, useLabel } from "./param.tsx";
+import { Path } from "./path.tsx";
 import { Programs } from "./programs.tsx";
 import { ApplyToRun } from "./run-control.tsx";
 
@@ -183,7 +185,11 @@ function Changes({ changes }: { readonly changes: readonly ConfigChange[] }) {
 			{changes.map(({ key, before, after }) => (
 				<li data-change={key} key={key}>
 					<span>{label(key)}</span>
-					{label(key) !== key && <code>{key}</code>}
+					{label(key) !== key && (
+						<code>
+							<Path of={key} />
+						</code>
+					)}
 					<span>
 						{shownValue(t, before)} → <b>{shownValue(t, after)}</b>
 					</span>

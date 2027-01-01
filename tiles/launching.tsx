@@ -1,16 +1,18 @@
 // What the tiles offer of new runs, reports, deletions and folders: how the last start went, a queue run by run, and the
 // questions before each. An Admin of the Pi is offered starts and reports, an owner deletions and folders; the server
 // decides it again.
+
 import { Button } from "@earendil-works/elanor-react";
-import { ConfirmSheet, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useId, useState } from "react";
 import type { Monitor, RunRef } from "../contract.ts";
 import { sameRun } from "../contract.ts";
 import type { Deleted, DeleteLook, GrantLook, Launch, Launches } from "../launch.ts";
 import { launchMessages } from "../launch-messages.ts";
+import { ConfirmSheet, ErrorLine, useAction, useMessages } from "../shell/page.ts";
 import type { Arranger } from "../table-view.tsx";
 import { clock, useWords } from "../words.ts";
 import styles from "./launch.module.css";
+import { Path } from "./path.tsx";
 
 export const useLaunchWords = () => useMessages(launchMessages).t;
 
@@ -20,6 +22,8 @@ export type Launching = {
 	readonly arrange: Arranger | undefined;
 	/** Undefined for who isn't an owner of the Pi. */
 	readonly owning: Arranger | undefined;
+	/** Undefined for who may not delete runs. */
+	readonly deleting: Arranger | undefined;
 	readonly online: boolean;
 	/** Opens the question before a start. */
 	readonly open: () => void;
@@ -213,16 +217,16 @@ export function MakeReport({ monitor }: { readonly monitor: Monitor }) {
 /** Deletes the shown run, one at a time and by its name. */
 export function DeleteRun({ monitor }: { readonly monitor: Monitor }) {
 	const l = useLaunchWords();
-	const { owning, launches } = useLaunching();
-	const action = useAction(owning);
+	const { deleting, launches } = useLaunching();
+	const action = useAction(deleting);
 	const [look, setLook] = useState<DeleteLook>();
 	const [said, setSaid] = useState("");
 	const { id, dir } = monitor.run;
 	const last = launches.deletion;
-	if (owning === undefined) return null;
+	if (deleting === undefined) return null;
 	const ask = async () => {
 		setSaid("");
-		const result = await action.run((ctx) => owning.lookDelete({ run: { id, dir } }, ctx));
+		const result = await action.run((ctx) => deleting.lookDelete({ run: { id, dir } }, ctx));
 		if (result.kind !== "done") return;
 		if (result.value.kind === "ready") setLook(result.value);
 		else setSaid(l("deleteLook", result.value.kind, result.value.what, result.value.words));
@@ -254,7 +258,7 @@ export function DeleteRun({ monitor }: { readonly monitor: Monitor }) {
 			)}
 			<ErrorLine text={action.error} />
 			{look !== undefined && (
-				<ConfirmDelete look={look} onClose={() => setLook(undefined)} owning={owning} run={{ id, dir }} />
+				<ConfirmDelete look={look} onClose={() => setLook(undefined)} deleting={deleting} run={{ id, dir }} />
 			)}
 		</div>
 	);
@@ -263,10 +267,10 @@ export function DeleteRun({ monitor }: { readonly monitor: Monitor }) {
 function ConfirmDelete(props: {
 	readonly run: RunRef;
 	readonly look: DeleteLook;
-	readonly owning: Arranger;
+	readonly deleting: Arranger;
 	readonly onClose: () => void;
 }) {
-	const { run, look, owning, onClose } = props;
+	const { run, look, deleting, onClose } = props;
 	const { id } = run;
 	const l = useLaunchWords();
 	const t = useWords();
@@ -284,7 +288,7 @@ function ConfirmDelete(props: {
 				if (typed !== id) throw new Error(l("deleted", "mistyped", ""));
 				if (missing !== undefined && !anyway) throw new Error(l("deleted", "incomplete", ""));
 				const incomplete = missing?.token ?? "";
-				const went = await owning.deleteRun({ run, typed, token: look.token, incomplete }, ctx);
+				const went = await deleting.deleteRun({ run, typed, token: look.token, incomplete }, ctx);
 				if (went.kind === "deleted" || went.kind === "unclear") return;
 				setMissing(went.kind === "incomplete" ? went : undefined);
 				setAnyway(false);
@@ -324,7 +328,10 @@ function ConfirmDelete(props: {
 					<ul className={styles.list} lang="en">
 						{missing.issues.map(({ path, reason }) => (
 							<li key={`${path} ${reason}`}>
-								<code>{path}</code>: {reason}
+								<code>
+									<Path of={path} />
+								</code>
+								: {reason}
 							</li>
 						))}
 					</ul>
@@ -372,7 +379,9 @@ function Named(props: {
 			<ul className={styles.list}>
 				{list.map((path) => (
 					<li key={path}>
-						<code>{path}</code>
+						<code>
+							<Path of={path} />
+						</code>
 					</li>
 				))}
 				{more !== "" && <li>{more}</li>}

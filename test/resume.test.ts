@@ -15,8 +15,9 @@ import type { Entry } from "../config/resume.ts";
 import { type TableId, TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import type { Plan } from "../run-control.ts";
-import { Holds, keeperOf, LOST_MS, startOf } from "../send-once.ts";
+import { startOf } from "../send-once.ts";
 import tableServer from "../server.ts";
+import { Holds, keeperOf, LOST_MS } from "../shell/orders.ts";
 import { FakeBackend, type FakeRun, finishedRun, runningRun } from "./fake-backend.ts";
 import { RESUME_SCHEMA } from "./fake-config.ts";
 

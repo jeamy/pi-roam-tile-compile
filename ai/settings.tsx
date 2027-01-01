@@ -1,15 +1,17 @@
 // The AI's settings in the backend, for an owner of the Pi: each part is saved by itself, and not over what someone
 // else saved meanwhile. A key is held by its field alone while it is typed; once sent the field is empty, and only
 // whether there is one is ever shown.
+
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
 import { isLocal } from "../backend/address.ts";
 import { visible } from "../backend/plain.ts";
 import type { TableId } from "../contract.ts";
+import { ErrorLine, useAction, useHeld } from "../shell/page.ts";
 import desk from "../tiles/desk.module.css";
 import { Labelled } from "../tiles/fields.tsx";
 import styles from "./ai.module.css";
+import { McpPart } from "./mcp.tsx";
 import type { Changed, Limits, Mode, Models, Offer, Seen, Settings } from "./model.ts";
 import { AiSettings } from "./own.ts";
 import { useOwner } from "./panels.tsx";
@@ -87,6 +89,7 @@ function Parts({ held }: { readonly held: HeldSettings }) {
 			<BudgetPart key={`budget ${stamp}`} save={save} settings={settings} />
 			<PricesPart key={`prices ${stamp}`} save={save} settings={settings} />
 			<LimitsPart key={`limits ${stamp}`} save={save} settings={settings} />
+			<McpPart settings={settings} />
 		</div>
 	);
 }

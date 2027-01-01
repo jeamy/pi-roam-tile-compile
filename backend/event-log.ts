@@ -1,7 +1,8 @@
 // A run's event log as it grows. The first read takes the whole log, later ones only its end, joined where the last one
 // stopped. Of a phase's progress only the last word is kept: a run tells it hundreds of times.
-import { createHash } from "node:crypto";
+
 import type { RunRef } from "../contract.ts";
+import { createHash } from "../shell/runtime.ts";
 import { BackendFailure } from "./failure.ts";
 import { readLines } from "./http.ts";
 import { type Fields, isFields, phaseOf, textOf } from "./parse.ts";

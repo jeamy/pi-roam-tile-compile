@@ -1,8 +1,9 @@
 // The backend's words as people read them, and times as their page writes them.
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
+
 import type { Monitor } from "./contract.ts";
 import { secondsOf } from "./durations.ts";
 import { messages } from "./messages.ts";
+import { useMessages } from "./shell/page.ts";
 
 export const useWords = () => useMessages(messages).t;
 export type Words = ReturnType<typeof useWords>;
@@ -72,3 +73,4 @@ const written = (at: string, format: Intl.DateTimeFormatOptions): string => {
 };
 export const dayTime = (at: string) => written(at, { dateStyle: "medium", timeStyle: "short" });
 export const clock = (at: string) => written(at, { timeStyle: "medium" });
+export const dayAndTime = (at: string) => written(at, { dateStyle: "medium", timeStyle: "short" });

@@ -1,8 +1,9 @@
 // Colour calibration with catalog stars: the picture with its solution, the star catalogs, the values, and the result.
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import { useDesk } from "../desk.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
+import { ErrorLine, useAction } from "../shell/page.ts";
 import { Labelled, PathField, TextField } from "../tiles/fields.tsx";
 import { Facts, Panel } from "../tiles/parts.tsx";
 import shared from "../tiles/resume.module.css";
@@ -13,6 +14,7 @@ import { type Calibrated, type Look, orderOf, resultJob } from "./model.ts";
 import { JobState, OrderButton } from "./order.tsx";
 import { calibratedFiles, named, wcsOf } from "./paths.ts";
 import { jobOf, useTools } from "./state.tsx";
+import { type Part, Steps } from "./steps.tsx";
 import styles from "./tools.module.css";
 import { ValueList } from "./value-list.tsx";
 import { pccParams } from "./values.ts";
@@ -24,6 +26,7 @@ export function Pcc() {
 	const w = useToolWords();
 	const { tools, address } = useTools();
 	const edit = useFormEdit();
+	const isTouched = useIsTouched();
 	const { pccImage, wcs, output } = tools.form;
 	const solved = resultJob(tools.jobs, "solve", address)?.solved ?? null;
 	// One that failed shows how far it got, with nothing to save.
@@ -32,56 +35,100 @@ export function Pcc() {
 	/** With the solution's usual name, and one for the result that no run has: a run goes on with its `_pcc`. */
 	const choose = (image: string, solution = wcsOf(image)) =>
 		edit({ pccImage: image, wcs: solution, output: named(image, "_pcc_tool") });
+	const fields = (
+		<>
+			<p className={shared.note}>{w("calibrateHint")}</p>
+			<PictureField field="pccImage" label={w("picture")} onTake={(path) => choose(path)} value={pccImage} />
+			{solved !== null && solved.image !== pccImage && !edit.isOff && (
+				<Button
+					data-take-solved=""
+					density="compact"
+					hierarchy="secondary"
+					onClick={() => void choose(solved.image, solved.wcs)}
+				>
+					{w("takeSolved")}
+				</Button>
+			)}
+			<Labelled label={w("wcs")}>
+				{(id) => (
+					<PathField
+						accept={SOLUTION}
+						disabled={edit.isOff}
+						field="wcs"
+						files
+						id={id}
+						onTake={(wcs) => edit({ wcs })}
+						value={wcs}
+					/>
+				)}
+			</Labelled>
+			<Labelled hint={w("outputHint")} label={w("output")}>
+				{(id) => (
+					<TextField
+						disabled={edit.isOff}
+						field="output"
+						id={id}
+						mono
+						onTake={(output) => edit({ output })}
+						value={output}
+					/>
+				)}
+			</Labelled>
+		</>
+	);
+	const start = (
+		<>
+			{output !== "" && (
+				<p className={shared.note} data-pcc-files="">
+					{w("writes")}: <code>{calibratedFiles(output).join(", ")}</code>
+				</p>
+			)}
+			<OrderButton disabled={pccImage === ""} label={w("calibrate")} order={orderOf("pcc")} primary />
+			<JobState kind="pcc" />
+		</>
+	);
+	const result = job?.calibrated != null && <Result key={job.at} made={job.calibrated} of={job.at} />;
+	if (isTouched) {
+		const none = w("nothingChosen");
+		const { siril } = tools;
+		const have = siril === null ? none : w("sirilHave", siril.total - siril.missing.length, siril.total);
+		const parts: Part[] = [
+			{
+				...{ id: "picture", title: w("picture"), isSet: pccImage !== "" && wcs !== "" },
+				body: <Panel title={w("picture")}>{fields}</Panel>,
+			},
+			{ id: "catalogs", title: w("catalogs"), isSet: siril?.missing.length === 0, body: <Catalogs /> },
+			{ id: "values", title: w("values"), isSet: true, body: <Values /> },
+			{
+				...{ id: "start", title: w("stepStart"), isSet: job?.calibrated != null },
+				body: (
+					<>
+						<Panel title={w("calibrate")}>
+							<Facts
+								rows={[
+									[w("picture"), pccImage === "" ? none : <code key="image">{pccImage}</code>],
+									[w("wcs"), wcs === "" ? none : <code key="wcs">{wcs}</code>],
+									[w("siril"), have],
+									[w("ownValues"), String(Object.keys(tools.form.pcc).length)],
+								]}
+							/>
+							{start}
+						</Panel>
+						{result}
+					</>
+				),
+			},
+		];
+		return <Steps parts={parts} />;
+	}
 	return (
 		<div className={shared.columns}>
 			<div className={shared.column}>
 				<Panel title={w("calibrate")}>
-					<p className={shared.note}>{w("calibrateHint")}</p>
-					<PictureField field="pccImage" label={w("picture")} onTake={(path) => choose(path)} value={pccImage} />
-					{solved !== null && solved.image !== pccImage && !edit.isOff && (
-						<Button
-							data-take-solved=""
-							density="compact"
-							hierarchy="secondary"
-							onClick={() => void choose(solved.image, solved.wcs)}
-						>
-							{w("takeSolved")}
-						</Button>
-					)}
-					<Labelled label={w("wcs")}>
-						{(id) => (
-							<PathField
-								accept={SOLUTION}
-								disabled={edit.isOff}
-								field="wcs"
-								files
-								id={id}
-								onTake={(wcs) => edit({ wcs })}
-								value={wcs}
-							/>
-						)}
-					</Labelled>
-					<Labelled hint={w("outputHint")} label={w("output")}>
-						{(id) => (
-							<TextField
-								disabled={edit.isOff}
-								field="output"
-								id={id}
-								mono
-								onTake={(output) => edit({ output })}
-								value={output}
-							/>
-						)}
-					</Labelled>
-					{output !== "" && (
-						<p className={shared.note} data-pcc-files="">
-							{w("writes")}: <code>{calibratedFiles(output).join(", ")}</code>
-						</p>
-					)}
-					<OrderButton disabled={pccImage === ""} label={w("calibrate")} order={orderOf("pcc")} primary />
-					<JobState kind="pcc" />
+					{fields}
+					{start}
 				</Panel>
-				{job?.calibrated != null && <Result key={job.at} made={job.calibrated} of={job.at} />}
+				{result}
 			</div>
 			<div className={shared.column}>
 				<Catalogs />

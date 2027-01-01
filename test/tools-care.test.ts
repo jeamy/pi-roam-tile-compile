@@ -20,8 +20,8 @@ import { type KindServer, kindServer, type PagePerson, within } from "@earendil-
 import { type TableId, TableKind } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { tileCompilePlugin } from "../plugin.ts";
-import { Holds, keeperOf, LOST_MS } from "../send-once.ts";
 import tableServer from "../server.ts";
+import { Holds, keeperOf, LOST_MS } from "../shell/orders.ts";
 import { type Order, orderOf, resultJob, type ToolJob, type ToolPlan } from "../tools/model.ts";
 import { cleaned } from "../tools/paths.ts";
 import { holdOfFiles } from "../writers.ts";

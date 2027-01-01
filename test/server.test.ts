@@ -6,6 +6,7 @@ import { BACKGROUND_CONTEXT as context, memberNames, until } from "@earendil-wor
 import { ids, type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { defaultAddress, readAddress } from "../backend/address.ts";
 import { type TableId, TableKind } from "../contract.ts";
+import { START_LAYOUT, startOn } from "../grid/geometry.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import tableServer from "../server.ts";
 import { FakeBackend, finishedRun, runningRun } from "./fake-backend.ts";
@@ -63,6 +64,27 @@ it("lets an Editor arrange and choose, but not set the address", async () => {
 		const { monitor, runs, lights, editor } = ref.layout!.value;
 		assert.ok(lights.x < monitor.x && monitor.x < editor.x, "along the work");
 		assert.deepEqual([runs.x, runs.folded, runs.y > 700], [monitor.x, true, true]);
+	});
+});
+
+it("arranges a phone and a tablet for themselves, and the desktop's tiles stay", async () => {
+	const { ann, table } = await tableWith("editor");
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		await until(ref.touchLayouts!, ({ phone }) => phone === null, within("nobody's arrangement", ctx));
+		await ref.move!({ tile: "runs", x: 700, y: -30, on: "phone" }, ctx);
+		await until(ref.touchLayouts!, ({ phone }) => phone?.runs.x === 700, within("the phone's", ctx));
+		const { phone, tablet } = ref.touchLayouts!.value;
+		assert.deepEqual(phone, { ...startOn("phone"), runs: { ...startOn("phone").runs, x: 700, y: -30 } });
+		assert.equal(tablet, null);
+		await ref.fold!({ tile: "monitor", folded: true, on: "tablet" }, ctx);
+		await until(ref.touchLayouts!, ({ tablet }) => tablet?.monitor.folded === true, within("the tablet's", ctx));
+		await ref.tidy!({ heights: { lights: 900 }, on: "phone" }, ctx);
+		await until(ref.touchLayouts!, ({ phone }) => phone!.runs.x !== 700, within("the tidied one", ctx));
+		const { lights, calibration, parameters, monitor } = ref.touchLayouts!.value.phone!;
+		assert.ok(calibration.y >= 900 && parameters.y > calibration.y, "below each other");
+		assert.deepEqual([calibration.x, parameters.x, monitor.y], [lights.x, lights.x, 0]);
+		assert.equal(ref.touchLayouts!.value.tablet?.monitor.folded, true);
+		assert.deepEqual(ref.layout!.value, START_LAYOUT);
 	});
 });
 

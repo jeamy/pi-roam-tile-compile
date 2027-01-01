@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.7.0] - 2027-01-01
+
+- The same table can be built as a web page of its own, without a Pi, which a tile_compile backend serves at `/v4/`
+  (`npm run build:web`).
+- On a phone the table opens on the flow of the work: each step with how it stands, and what comes next. Five groups at the
+  lower edge lead to the steps; a switch shows the canvas instead, and the choice stays on the phone.
+- On a tablet the open step stands beside the table, or is a sheet over its lower part that a finger pulls up or closes.
+- Under a finger the steps are built for it: folders and the check of changes over the whole page, the step's main button at
+  the lower edge, the computed phase large, why a run ended at the top, and each curve's value beside the finger.
+- In the live editor and the previews a finger pulls the picture's part larger, undo stays in sight, and the tools go one part
+  at a time, with all of it in short before the start.
+- The AI can add steps in the live editor: marked as its own and taken back one by one, people's steps left as they are.
+- The live editor and its tile follow the run shown: while it is computed they say so instead of showing a picture of before,
+  and its result comes by itself. An edit of another run stays as it was, one press away.
+- When a run was computed anew while its picture was edited, one note says when and from which phase on, with three ways to
+  go on. Steps from before are remembered, folded up below the list.
+- On a phone and a tablet all steps stand in one line to push sideways. Two fingers or two taps never enlarge the page, only a
+  picture or the canvas; the result picture opens over the whole page.
+- The run monitor stands out in every menu and on the canvas in the colour of its wires, with a dot for how the run stands, and
+  its percentage while it is computed.
+- The phases have a short German or English name below the technical one.
+- The result picture is loaded in the size the page shows, if the backend makes such sizes.
+- On the preview of the background extraction, exclusion areas and own sample points are drawn by mouse, finger or keys: set,
+  dragged, deleted, each step taken back. They go into the preview, the draft and the resume like every other value.
+- The previews show a histogram of the picture per colour channel, with the shares of black and white and the median.
+- Fixed: `bge.autobge.exclusion_polygons` and `bge.autobge.user_sample_points` changed in the draft were left out of the
+  preview and weren't handed on to the resume.
+- Fixed: a preview asked for right after its view opened was computed twice.
+- A long list as a parameter's value is shown with its beginning and the number of its entries.
+- The AI's settings show where a client of one's own connects over MCP, with the command to copy, and warn where writing is
+  allowed without a token. What a question is about can be given to such a client to read for a quarter of an hour.
+- The AI's card for an export of the live editor's picture opens that export, which asks before it writes.
+- The AI's talk comes beside the view it is asked from: a column at a desk, a page of its own on a phone or tablet. Ready
+  questions stand above the empty question, and the scan, a run's files and the archive's runs can be asked about too.
+- In the learning archive a run's archived picture can be shown, and a moved run folder linked anew.
+- The earlier pictures the live editor kept in a run are listed, each to be deleted after a confirmation.
+- A raw stack is looked at by the backend's own check before it is started: what it refuses is not started, what it notes is
+  named in the confirmation.
+- After a scan the files it looked at can be listed, each with camera, exposure, gain and temperature; the ones out of line
+  are marked.
+- Lights that aren't monochrome can be a list of folders too, computed one after the other without filters, each as a run of
+  its own with its own flats if wanted.
+- A row of the queue can be switched off without removing it.
+- A run the built-in AI or an MCP client started or changed is marked in the list of runs, with what it did in the run's
+  statistics.
+- The comparison of two runs shows the state of each and opens the HTML report of each.
+- A run's files are listed in its statistics, each to open or to save, up to the 512 MB the backend hands out, for Admins. Where browser and backend
+  are on one machine, the run's folder can be opened there.
+- A run's log can be read line by line and saved as a file.
+- Older versions of the shared config can be loaded as changes, and all values reset to their defaults. Needs a backend that
+  keeps these versions.
+- The open draft can be saved as a preset under a name of one's own. Replacing one needs a confirmation. Admins only.
+- A resume can be given the run's config as text, written from the run's own or from one of its versions. It is checked and
+  shown as what it changes; it is refused where a change would not take effect, and other program paths need an owner's
+  confirmation.
+
 ## [0.6.6] - 2026-12-31
 
 - The place of the result picture is kept free from the first moment. The button that deletes a run no longer moves down as the

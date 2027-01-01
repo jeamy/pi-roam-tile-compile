@@ -188,6 +188,7 @@ export async function startRun(
 	address: string,
 	{ id, yaml, runsDir, items, queue }: Start,
 	signal: AbortSignal,
+	claim: Fields = {},
 ): Promise<{ readonly job: string; readonly run: string; readonly dir: string }> {
 	// No `color_mode`: the config has it, and the backend would write the text anew to put it there.
 	const what = queue
@@ -203,6 +204,7 @@ export async function startRun(
 		run_id: id,
 		config_yaml: yaml,
 		...(runsDir === "" ? {} : { runs_dir: runsDir }),
+		...claim,
 	});
 	const job = isFields(answer) ? textOf(answer.job_id, 200) : "";
 	const run = isFields(answer) ? textOf(answer.run_id, 1024) : "";
@@ -220,10 +222,17 @@ export async function makeReport(address: string, run: RunRef, signal: AbortSign
 }
 
 /** Removes the run's folder for good. `incomplete`: although not all of it could be archived. */
-export async function deleteRun(address: string, run: RunRef, incomplete: boolean, signal: AbortSignal): Promise<void> {
+export async function deleteRun(
+	address: string,
+	run: RunRef,
+	incomplete: boolean,
+	signal: AbortSignal,
+	claim: Fields = {},
+): Promise<void> {
 	const answer = await json(address, `/api/runs/${idSegment(run.id)}/delete`, REMOVE, signal, {
 		run_dir: run.dir,
 		...(incomplete ? { allow_incomplete_snapshot: true } : {}),
+		...claim,
 	});
 	if (!isFields(answer) || answer.ok !== true) throw bad("the deletion");
 }

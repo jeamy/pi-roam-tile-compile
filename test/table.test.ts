@@ -5,7 +5,19 @@ import { configChanges } from "../backend/config-changes.ts";
 import { seriesOf } from "../backend/measures.ts";
 import type { TileName } from "../contract.ts";
 import { partOf, secondsOf } from "../durations.ts";
-import { type Box, fit, opening, START_LAYOUT, TILE_NAMES, TILE_WIDTH, wire, zoomed } from "../grid/geometry.ts";
+import {
+	type Box,
+	fit,
+	isFar,
+	opening,
+	START_LAYOUT,
+	startOn,
+	TILE_NAMES,
+	TILE_ROOM,
+	TILE_WIDTH,
+	wire,
+	zoomed,
+} from "../grid/geometry.ts";
 import { messages } from "../messages.ts";
 import { TableRoute } from "../table-route.ts";
 
@@ -20,6 +32,52 @@ describe("the canvas", () => {
 			assert.ok(one.y * zoom + y >= 0 && (one.y + one.height) * zoom + y <= 600);
 		}
 		assert.equal(fit([box(0, 0)], { width: 4000, height: 4000 }).zoom, 1);
+	});
+
+	it("shows content or not without flickering at the border between", () => {
+		// Fingers never rest quite: a zoom that trembles around the border changes the tiles once.
+		let [far, changes] = [false, 0];
+		for (const zoom of [0.62, 0.598, 0.603, 0.597, 0.61, 0.599, 0.64]) {
+			const now = isFar(zoom, "phone", far);
+			if (now !== far) changes += 1;
+			far = now;
+		}
+		assert.deepEqual([far, changes], [true, 1]);
+		assert.equal(isFar(0.7, "phone", far), false);
+	});
+
+	it("starts a phone, a tablet and a phone held sideways with all tiles in sight, none over another", () => {
+		const stages = { phone: [360, 560], sideways: [780, 270], tablet: [740, 900] } as const;
+		for (const device of ["phone", "sideways", "tablet"] as const) {
+			const layout = startOn(device);
+			const boxes = TILE_NAMES.map((name) => ({
+				...layout[name],
+				width: TILE_WIDTH[name],
+				height: TILE_ROOM[name],
+			}));
+			for (const [n, a] of boxes.entries()) {
+				for (const b of boxes.slice(n + 1)) {
+					const isApart =
+						a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+					assert.ok(isApart, device);
+				}
+			}
+			const [width, height] = stages[device];
+			const { x, y, zoom } = fit(boxes, { width, height }, device);
+			for (const one of boxes) {
+				assert.ok(one.x * zoom + x >= 0 && (one.x + one.width) * zoom + x <= width, device);
+				assert.ok(one.y * zoom + y >= 0 && (one.y + one.height) * zoom + y <= height, device);
+				assert.ok(one.width * zoom >= 44 && one.height * zoom >= 44, `${device}: a finger hits it`);
+			}
+		}
+	});
+
+	it("leads a wire around a tile that stands between its two", () => {
+		const column = [box(0, 0), box(0, 400), box(0, 800)] as const;
+		const around = wire(column[0], column[2], column);
+		assert.ok(around.label.x < 0);
+		assert.equal(wire(column[0], column[2]).label.x, 200);
+		assert.deepEqual(wire(column[0], column[1], column), wire(column[0], column[1]));
 	});
 
 	it("opens at a size its text can be read in, on the parameters and the run", () => {

@@ -19,6 +19,9 @@ export async function isOwner(caller: Caller, ctx: Ctx<PiRoamPrincipal>): Promis
 	return (await ctx.get(OwnerAccess, { callerKey: callerKeyOf(caller) })).owner.value;
 }
 
+/** Whether the caller may delete a run for good: in a Pi an owner's, like all that can't be taken back. */
+export const mayDelete = isOwner;
+
 /**
  * Refuses a caller who isn't an Admin of the Pi itself. A scan, a look through folders, a save, a resume and a stop
  * reach the machine and everyone's runs, so they follow the role at the Pi's root: whoever makes a session is an Admin
@@ -70,6 +73,17 @@ export async function asChecked<T>(check: () => Promise<void>, act: (caller: str
 	} finally {
 		callers.delete(caller);
 	}
+}
+
+/**
+ * As `asPiAdmin`, for what comes after the call: a name that stands for whoever's page `ctx` is, until `ctx` ends. Their
+ * right is asked for anew each time.
+ */
+export function pageAdmin(ctx: Ctx<PiRoamPrincipal>): string {
+	const caller = uuidv7();
+	callers.set(caller, () => checkPiAdmin(ctx));
+	ctx.abortSignal?.addEventListener("abort", () => callers.delete(caller), { once: true });
+	return caller;
 }
 
 /** Refuses unless `caller` is still under way and still has the right it came with. */

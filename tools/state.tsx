@@ -1,7 +1,8 @@
 // What the tools' parts on the page share: how the tools stand, and what the reader may do with them.
-import { useMe } from "@earendil-works/pi-roam/v1/web";
+
 import { createContext, useContext } from "react";
 import type { Monitor } from "../contract.ts";
+import { useMe } from "../shell/page.ts";
 import type { Arranger, Manager, Reading } from "../table-view.tsx";
 import { jobsOf, type OrderKind, type ToolJob, type Tools } from "./model.ts";
 

@@ -1,9 +1,12 @@
 // The backend's runs: a press on one shows it on the table, a tick takes it into the comparison.
+
 import { Button, Tooltip } from "@earendil-works/elanor-react";
 import { type Choice, type Monitor, type Run, type RunRef, sameRun } from "../contract.ts";
 import type { Ending } from "../protocol.ts";
 import { dayTime, statusWord, toneOf, useWords } from "../words.ts";
 import { EndingBrief, endingLine, statusWith, useProtocolWords } from "./ending.tsx";
+import { OriginMark } from "./origin.tsx";
+import { Path } from "./path.tsx";
 import styles from "./tiles.module.css";
 
 /** How many runs the small tile lists. */
@@ -33,7 +36,7 @@ export function Runs(props: {
 		<>
 			<ul className={styles.runs}>
 				{listed.map((run) => {
-					const { id, dir, name, modified, result } = run;
+					const { id, dir, name, modified, result, origin } = run;
 					const shown = sameRun(monitor?.run ?? null, run);
 					const compared = choice.compared.some((one) => sameRun(one, run));
 					const ending = endings.find((one) => sameRun(one.run, run));
@@ -43,6 +46,7 @@ export function Runs(props: {
 					const words = (
 						<>
 							<b>{name}</b>
+							<OriginMark origin={origin} />
 							<span className={styles.runTime}>
 								{ending === undefined ? dayTime(modified) : <EndingBrief ending={ending} />}
 							</span>
@@ -52,19 +56,25 @@ export function Runs(props: {
 									{t("hasResult")}
 								</span>
 							)}
-							{large && <span className={styles.quiet}>{dir}</span>}
+							{large && (
+								<span className={styles.quiet}>
+									<Path of={dir} />
+								</span>
+							)}
 							{choosing === undefined && <span className={styles.hidden}>{why}</span>}
 						</>
 					);
 					return (
 						<li data-run={id} data-shown={shown ? "" : undefined} key={JSON.stringify([id, dir])}>
-							<input
-								aria-label={t("inComparison", name)}
-								checked={compared}
-								disabled={choosing === undefined}
-								onChange={(event) => choosing?.compare({ id, dir }, event.currentTarget.checked)}
-								type="checkbox"
-							/>
+							<label className={styles.tick}>
+								<input
+									aria-label={t("inComparison", name)}
+									checked={compared}
+									disabled={choosing === undefined}
+									onChange={(event) => choosing?.compare({ id, dir }, event.currentTarget.checked)}
+									type="checkbox"
+								/>
+							</label>
 							<Tooltip.Root disabled={why === undefined}>
 								<Tooltip.Trigger
 									render={

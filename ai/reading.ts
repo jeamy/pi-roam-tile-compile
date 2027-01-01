@@ -1,7 +1,12 @@
 // A conversation as the backend stores it, read into what the table shows. Everything in it is somebody else's text, the
-// model's, a log's, a file name's: it becomes plain text here, and nothing in it is ever acted on.
-import { type Fields, fieldsAt, listOf, numberOf, textOf } from "../backend/parse.ts";
+// model's, a log's, a file name's: it becomes plain text here. Acted on is one thing alone: a command of the live editor the
+// AI asks for (`orderOf`), which the editor checks as it does a person's.
+
+import { type Fields, fieldsAt, isFields, listOf, numberOf, textOf } from "../backend/parse.ts";
 import { plain, visible } from "../backend/plain.ts";
+import { utf8Length } from "../bytes.ts";
+import type { Step } from "../editor/model.ts";
+import { stepOf } from "../editor/operations.ts";
 import { NO_COST, plusRound } from "./costs.ts";
 import type { Card, Cost, Entry, Talk } from "./model.ts";
 
@@ -148,7 +153,7 @@ export function talkOf(stored: Fields, id: string): Talk | undefined {
 		state: "ready",
 		entries: entries.slice(-ENTRIES),
 		cut: entries.length > ENTRIES,
-		bytes: Buffer.byteLength(JSON.stringify(stored.nachrichten)),
+		bytes: utf8Length(JSON.stringify(stored.nachrichten)),
 		cards: cards.map(({ card }) => card),
 	};
 }
@@ -190,6 +195,31 @@ export const toolOf = (call: string, tool: unknown, input: unknown) => ({
 	code: "",
 	words: "",
 });
+
+/** A command of the live editor the AI asks for. `step`: with its values, null where it leaves them to people. */
+export type EditorOrder = { readonly session: string; readonly step: Step | null; readonly command: string };
+/** The commands by the names the backend has for them. Going back to the result is none: it would take people's steps. */
+const COMMAND_NAMES: Readonly<Record<string, string>> = {
+	...{
+		brightnessUp: "brightness",
+		brightnessDown: "brightness",
+		shadowsUp: "brightness",
+		highlightsDown: "brightness",
+	},
+	...{ contrastUp: "contrast", contrastDown: "contrast", blackLevel: "blackPoint", rmgreen: "removeGreen" },
+	...{ saturationUp: "saturation", saturationDown: "saturation", temperatureWarm: "temperature" },
+	...{ unpurple: "removePurple", fixbanding: "banding" },
+};
+/** What a tool's result asks of the page, undefined for anything but a command of the live editor. */
+export function orderOf(wanted: unknown): EditorOrder | undefined {
+	const { aktion, sitzung, befehl, werte } = fieldsAt(wanted);
+	const [session, name] = [textOf(sitzung, 200), textOf(befehl, 40)];
+	if (aktion !== "live_befehl" || session === "" || name === "" || name === "reset") return undefined;
+	const command = Object.hasOwn(COMMAND_NAMES, name) ? COMMAND_NAMES[name]! : name;
+	const { type, params } = fieldsAt(werte);
+	const kind = textOf(type, 40);
+	return { session, command, step: kind === "" || !isFields(params) ? null : stepOf(kind, params) };
+}
 
 /** How a tool's call went, and the beginning of what it found. */
 function resultOf({ ok, inhalt }: Fields): { code: string; words: string } {

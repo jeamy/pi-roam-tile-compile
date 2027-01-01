@@ -87,7 +87,7 @@ export function CheckList(props: Shown) {
 										series={measures.fwhm}
 										width={300}
 									/>
-									<span className={shared.quiet}>{t("fwhmPerFrame")}</span>
+									<div className={shared.quiet}>{t("fwhmPerFrame")}</div>
 								</>
 							)}
 							{held.length === 0 && text === "" && <NotYet />}

@@ -1,6 +1,9 @@
 // The run monitor: the run's phases with what each took, how far it is, its log and its result picture.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Measures, Monitor, Phase } from "../contract.ts";
+import { Foot } from "../mobile/foot.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
+import { phaseLabel } from "../phase-names.ts";
 import type { Ending, Protocol } from "../protocol.ts";
 import { keyOf } from "../run-key.ts";
 import type { Reading } from "../table-view.tsx";
@@ -10,7 +13,7 @@ import { DeleteRun, LaunchNote, NewRun, useLaunching, useLaunchWords } from "./l
 import { AskAgainButton, Facts, NotYet, Panel } from "./parts.tsx";
 import { ResultPicture } from "./picture.tsx";
 import { ProtocolLink } from "./protocol.tsx";
-import { PhaseName, PhaseNote, RunActions } from "./run-control.tsx";
+import { PhaseName, PhaseNote, RunActions, useControl } from "./run-control.tsx";
 import styles from "./tiles.module.css";
 
 export function MonitorTile({ monitor, ending }: { readonly monitor: Monitor; readonly ending: Ending | null }) {
@@ -42,21 +45,48 @@ export function MonitorLarge(props: {
 	const { monitor, measures, online, read, protocol, onProtocol } = props;
 	const t = useWords();
 	const l = useLaunchWords();
-	const { owning } = useLaunching();
+	const { deleting } = useLaunching();
+	// Under a finger what goes on comes first and large, and its stop stays at hand.
+	const isTouched = useIsTouched();
+	const { arrange } = useControl();
+	const isLive = isTouched && monitor.state === "live";
+	const actions = <RunActions ending={protocol?.ending ?? null} monitor={monitor} />;
+	// How the run stands, and why it ended: on a phone that would be below the fold, under all phases.
+	const outcome = (
+		<>
+			<p className={styles.after} data-outcome="">
+				{runWord(t, { ...monitor, status: statusWith(monitor.status, protocol?.ending) })}
+			</p>
+			<Failure ending={protocol?.ending ?? null} />
+		</>
+	);
+	// How it ended stands at the top: whoever followed the phases further down is brought there.
+	const ended = useRef<HTMLDivElement>(null);
+	const wasLive = useRef(isLive);
+	useEffect(() => {
+		if (wasLive.current && !isLive) ended.current?.closest("[data-step-body]")?.scrollTo({ top: 0 });
+		wasLive.current = isLive;
+	}, [isLive]);
 	return (
 		<>
-			<div className={styles.runLine}>
-				<NewRun />
-			</div>
+			{isLive ? (
+				<Now monitor={monitor} />
+			) : (
+				<div className={styles.runLine}>
+					<NewRun />
+				</div>
+			)}
 			<RunNote monitor={monitor} />
+			{isTouched && !isLive && (
+				<div className={styles.outcome} ref={ended}>
+					{outcome}
+				</div>
+			)}
 			<div className={styles.monitorColumns}>
 				<Panel title={t("phases")}>
 					<Phases hint phases={monitor.phases} />
-					<p className={styles.after}>
-						{runWord(t, { ...monitor, status: statusWith(monitor.status, protocol?.ending) })}
-					</p>
-					<Failure ending={protocol?.ending ?? null} />
-					<RunActions ending={protocol?.ending ?? null} monitor={monitor} />
+					{!isTouched && outcome}
+					{!isLive && actions}
 					<LaunchNote monitor={monitor} />
 				</Panel>
 				<div className={styles.stack}>
@@ -69,14 +99,46 @@ export function MonitorLarge(props: {
 					<Panel title={t("protocol")}>
 						<ProtocolLink onOpen={onProtocol} protocol={protocol} />
 					</Panel>
-					{owning !== undefined && (
+					{deleting !== undefined && (
 						<Panel title={l("deletePanel")}>
 							<DeleteRun key={keyOf(monitor.run)} monitor={monitor} />
 						</Panel>
 					)}
 				</div>
 			</div>
+			{isLive && arrange !== undefined && <Foot>{actions}</Foot>}
 		</>
+	);
+}
+
+/** The phase that is computed, and how far the whole run is. */
+function Now({ monitor: { phases, phase, progress, status } }: { readonly monitor: Monitor }) {
+	const t = useWords();
+	const at = phases.findIndex(({ name }) => name === phase);
+	const label = phaseLabel(t("language"), phase);
+	return (
+		<section className={styles.nowAt} data-now={phase}>
+			<div>
+				<b>{phase === "" ? statusWord(t, status) : phase}</b>
+				{label !== "" && <small>{label}</small>}
+			</div>
+			<output>{t("percent", progress)}</output>
+			<span
+				aria-label={t("overall", "")}
+				aria-valuemax={100}
+				aria-valuemin={0}
+				aria-valuenow={Math.round(progress * 100)}
+				className={styles.bar}
+				role="progressbar"
+			>
+				<b style={{ inlineSize: `${progress * 100}%` }} />
+			</span>
+			{at !== -1 && (
+				<small>
+					{t("phaseOf", at + 1, phases.length)}, {t("percent", phases[at]!.progress)}
+				</small>
+			)}
+		</section>
 	);
 }
 
@@ -146,9 +208,10 @@ function Phases({ phases, hint = false }: { readonly phases: readonly Phase[]; r
 						<li data-phase={name} data-tone={toneOf(status)} key={name}>
 							<i aria-hidden="true" />
 							<PhaseName
-								reached={at <= done}
+								label={hint ? phaseLabel(t("language"), name) : ""}
 								name={name}
 								onWhy={(phase) => setWhy(why === phase ? "" : phase)}
+								reached={at <= done}
 							/>
 							<span className={styles.hidden}>{statusWord(t, status)}</span>
 							<span className={styles.time}>

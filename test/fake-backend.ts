@@ -34,6 +34,10 @@ export type FakeRun = {
 	/** Sizes other than 10 bytes. */
 	sizes?: Record<string, number>;
 	config: string;
+	/** What the AI or an MCP client did to it, as the backend notes it. */
+	origin?: { source: string; aktionen: { aktion: string; source: string; zeit: string }[] };
+	/** What its folder keeps of earlier configs. */
+	versions?: { revision_id: string; created_at: string; source: string; config: string }[];
 };
 
 const NAMES = [
@@ -285,8 +289,12 @@ export class FakeBackend {
 	readonly tools = new FakeTools(this.jobs);
 	/** What was asked of it, the first with the number 1. */
 	readonly uiEvents: { event: string; ts: string; run_id?: string; job_id?: string; payload: object }[] = [];
+	/** Whether it makes pictures in stages; one from before sends the whole PNG whatever it is asked. */
+	hasStages = false;
 	/** Every POST with its body. */
 	readonly posts: { path: string; body: Record<string, unknown> }[] = [];
+	/** The versions it keeps of configs, the newest first. */
+	versions: { revision_id: string; path: string; source: string; created_at: string; config: string }[] = [];
 	folders: Record<string, { name: string; type: "dir" | "file" }[]> = {
 		"/made-up": [
 			{ name: "lights", type: "dir" },
@@ -395,8 +403,18 @@ export class FakeBackend {
 				},
 			};
 		}
+		if (pathname === "/api/config/revisions") {
+			const items = this.versions.map(({ config, ...item }) => ({ ...item, has_snapshot: config !== "" }));
+			return { value: { items, active_revision_id: "" } };
+		}
+		const revision = /^\/api\/config\/revisions\/([^/]+)$/.exec(pathname)?.[1];
+		if (revision !== undefined) {
+			const found = this.versions.find(({ revision_id }) => revision_id === decodeURIComponent(revision));
+			return found === undefined ? { value: flat("NOT_FOUND", "revision not found"), code: 404 } : { value: found };
+		}
 		if (pathname === "/api/config/presets") {
-			return { value: { items: [{ name: "wide.yaml", path: "/made-up/presets/wide.yaml", is_dir: false }] } };
+			const own = { name: "wide.yaml", path: "/made-up/presets/wide.yaml", is_dir: false };
+			return { value: { items: [own], dir: "/made-up/presets" } };
 		}
 		if (pathname.startsWith("/ui/i18n/"))
 			return this.help === undefined ? { value: {}, code: 404 } : { value: this.help };
@@ -459,6 +477,10 @@ export class FakeBackend {
 		response: ServerResponse,
 	): Promise<unknown> {
 		if (path === "/api/config/validate") return json(this.check);
+		// A preset: a file of its own, beside the shared config.
+		if (path === "/api/config/save" && typeof body.path === "string") {
+			return json({ saved: true, path: body.path, source_sha256: sha(String(body.yaml)) });
+		}
 		if (path === "/api/config/save") {
 			if (this.onSave === "lose") return response.destroy();
 			if (this.onSave === "refuse") return json(flat("PATH_NOT_ALLOWED", "invented no", { path: "/made-up" }), 403);
@@ -797,14 +819,16 @@ export class FakeBackend {
 	/** Ends the run's job: well, by itself with an exit code, or stopped. */
 	end(run: FakeRun, how: "completed" | "failed" | "cancelled"): void {
 		const now = new Date().toISOString();
+		let first = false;
 		for (const job of this.jobs.values()) {
 			if (job.state !== "running" || (job.data as { run_dir?: string }).run_dir !== run.dir) continue;
 			const state = { completed: "ok", failed: "error", cancelled: "cancelled" }[how];
 			const code = { completed: 0, failed: 1, cancelled: 143 }[how];
 			Object.assign(job, { state, exit_code: code, ended_at: now });
+			first ||= job.type === "run";
 		}
-		// A resume that comes to nothing leaves a run with a result called completed.
-		Object.assign(run, { status: "completed", current: null });
+		// A resume that comes to nothing leaves a run with a result called completed, and a first run one broken off.
+		Object.assign(run, { status: first && how !== "completed" ? "aborted" : "completed", current: null });
 		run.phases = run.phases.map((phase) => (how === "completed" ? { ...phase, status: "ok", pct: 1 } : phase));
 		if (how === "completed") {
 			run.events.push({ type: "run_end", ts: now, status: "final_image_ready", success: true });
@@ -867,26 +891,33 @@ export class FakeBackend {
 		for (const [end, answer] of this.instead) {
 			if (url.pathname.endsWith(end) && answer(request, response) !== USUAL) return;
 		}
-		if (/^\/api\/(ki|pi\/run-learning)(\/|$)/.test(url.pathname)) return this.ai.answer(request, response, url);
+		if (/^\/api\/(ki|pi\/run-learning|pi\/run-contexts)(\/|$)/.test(url.pathname))
+			return this.ai.answer(request, response, url);
 		if (request.method === "POST") {
 			const chunks: Buffer[] = [];
 			for await (const chunk of request) chunks.push(chunk as Buffer);
 			const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
 			this.posts.push({ path: url.pathname, body });
+			if (url.pathname === "/api/fs/open") return json({ ok: true, path: body.path });
 			const edited = this.#edited(url, body);
 			if (edited !== undefined) return json(edited.value, edited.code);
 			return this.#post(url.pathname, body, json, response);
 		}
 		const other = this.#desk(url) ?? this.#edited(url, {});
+		if (other !== undefined && "jpeg" in other && other.jpeg !== undefined) {
+			response.writeHead(200, { "Content-Type": "image/jpeg" });
+			return response.end(other.jpeg);
+		}
 		if (other !== undefined) return json(other.value, other.code);
 		if (url.pathname === "/api/runs") {
-			const items = this.runs.map(({ id, dir, status, listed = status, modified, result }) => ({
+			const items = this.runs.map(({ id, dir, status, listed = status, modified, result, origin }) => ({
 				run_id: id,
 				name: id,
 				path: dir,
 				status: listed,
 				modified,
 				...(result === undefined ? {} : { has_result_image: result }),
+				...(origin === undefined ? {} : { ki_herkunft: origin }),
 			}));
 			return json({ items, total: items.length });
 		}
@@ -917,6 +948,13 @@ export class FakeBackend {
 			return json({ items: Object.keys(run.files).map((name) => ({ path: name, size: sizeOf(name) })) });
 		}
 		if (url.pathname.endsWith("/config")) return json({ config: run.config });
+		const versions = run.versions ?? [];
+		if (url.pathname.endsWith("/config-revisions")) {
+			const items = versions.map(({ config, ...item }) => item);
+			return json({ run_id: run.id, run_dir: run.dir, items });
+		}
+		const kept = versions.find(({ revision_id }) => url.pathname.endsWith(`/config-revisions/${revision_id}`));
+		if (kept !== undefined) return json({ run_id: run.id, ...kept });
 		if (url.pathname.endsWith("/artifacts/view")) {
 			const file = run.files[path];
 			return file === undefined
@@ -924,6 +962,10 @@ export class FakeBackend {
 				: json({ json: file, is_json: true, text: "" });
 		}
 		if (url.pathname.endsWith("/image-preview")) {
+			if (this.hasStages && url.searchParams.has("edge")) {
+				response.writeHead(200, { "Content-Type": "image/jpeg" });
+				return response.end(Buffer.from([0xff, 0xd8, 0xff, 0xe0, Number(url.searchParams.get("edge")) / 160]));
+			}
 			response.writeHead(200, { "Content-Type": "image/png" });
 			return response.end(this.picture);
 		}

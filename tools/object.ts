@@ -1,15 +1,6 @@
 // The tools on the server, for everyone at a table: planned, sent once after a person confirmed them, written down before
 // that, and followed until they end. A restart of the Pi finds what became of one from what was written down.
-import { createHash, randomUUID } from "node:crypto";
-import {
-	BACKGROUND_CONTEXT,
-	type Ctx,
-	type FacetHost,
-	invalid,
-	type PiRoamPrincipal,
-} from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { checkCaller } from "../admin.ts";
+
 import { defaultAddress } from "../backend/address.ts";
 import { BackendFailure, isAway, problemOf } from "../backend/failure.ts";
 import { readReport } from "../backend/http.ts";
@@ -21,7 +12,19 @@ import { AddressValue, LightsValue, ProgramsValue, TableDesk, TableFeed } from "
 import { programRefused } from "../program-refusal.ts";
 import { isProgramKey, programChanges, programsAmong, programsOf } from "../programs.ts";
 import type { Released, Unclear } from "../run-control.ts";
-import { backendOf, busyOf, Holds, inTurn, keeperOf, sendOnce } from "../send-once.ts";
+import { backendOf, busyOf, sendOnce } from "../send-once.ts";
+import {
+	BACKGROUND_CONTEXT,
+	type Ctx,
+	type FacetHost,
+	invalid,
+	type PiRoamPrincipal,
+	uuidv7,
+} from "../shell/objects.ts";
+import { claimOf, Holds, inTurn, keeperOf } from "../shell/orders.ts";
+import { checkCaller } from "../shell/rights.ts";
+import { createHash } from "../shell/runtime.ts";
+import { ServerRuntime } from "../shell/serve.ts";
 import { sleep } from "../sleep.ts";
 import { heldStems, holdOfFiles } from "../writers.ts";
 import {
@@ -336,13 +339,15 @@ export function serveTools(host: FacetHost<PiRoamPrincipal>): void {
 				/** The run whose folder is worked in: the backend looks for that before it does anything. */
 				let active: string | undefined;
 				const sent = await sendOnce(() =>
-					sendOrder(at, path, body, AbortSignal.timeout(300_000)).catch((error: unknown) => {
-						if (error instanceof BackendFailure) status = error.answer?.status ?? 0;
-						if (busyOf(error) !== undefined && error instanceof BackendFailure) {
-							active = textOf(error.answer?.details?.run_id, 1024);
-						}
-						throw error;
-					}),
+					sendOrder(at, path, { ...body, ...claimOf(key) }, AbortSignal.timeout(300_000)).catch(
+						(error: unknown) => {
+							if (error instanceof BackendFailure) status = error.answer?.status ?? 0;
+							if (busyOf(error) !== undefined && error instanceof BackendFailure) {
+								active = textOf(error.answer?.details?.run_id, 1024);
+							}
+							throw error;
+						},
+					),
 				);
 				const id = sent.kind === "done" ? textOf(sent.value.job_id, 200) : "";
 				let kind: "done" | "refused" | "halfway" | "unclear" = sent.kind;
@@ -615,7 +620,7 @@ export function serveTools(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				plan: async ({ order }, ctx) => {
 					const { plan } = await look(order, reachable(), within(ctx), ctx);
-					return plan.token === "" ? plan : { ...plan, token: `${plan.token} ${randomUUID()}` };
+					return plan.token === "" ? plan : { ...plan, token: `${plan.token} ${uuidv7()}` };
 				},
 				// Only up to where it is held in turn: from there on nobody else sends it, and others needn't wait for its answer.
 				start: (args, ctx) => seeThrough(async () => (await inTurn("start", () => begin(args, ctx)))()),

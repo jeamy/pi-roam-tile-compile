@@ -1,11 +1,14 @@
 // The feed as an object of the server: it lives while someone has the table open and a little longer, so that a reload
 // finds the run's connection still there.
-import { type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
 import { defaultAddress } from "./backend/address.ts";
+import { BackendFailure } from "./backend/failure.ts";
+import type { RunRef } from "./contract.ts";
 import { Feed, NOTHING } from "./feed.ts";
 import { messages } from "./messages.ts";
 import { AddressValue, ChoiceValue, TableFeed } from "./own.server.ts";
 import { whileThere } from "./released.ts";
+import { fileAt, filesOf, logOf, openFolder } from "./run-files.ts";
+import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "./shell/objects.ts";
 
 const LINGER_MS = 10_000;
 
@@ -49,6 +52,19 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 			);
 			self.on(address.value, ({ value }) => feed.value.setAddress(value || defaultAddress()));
 			self.on(choice.value, ({ value }) => feed.value.setChoice(value));
+			const within = (ctx: Ctx) => ctx.abortSignal ?? AbortSignal.timeout(180_000);
+			/** A read of a listed run's files; null where the table lists no such run. */
+			const ofRun = async <T>(run: RunRef, act: (address: string) => Promise<T>): Promise<T | null> => {
+				if (!feed.value.lists(run)) return null;
+				try {
+					return await act(feed.value.address);
+				} catch (error) {
+					if (!(error instanceof BackendFailure)) throw error;
+					throw invalid("args", "tile-compile: the run's files can't be read", {
+						message: messages.message("valuesNotRead"),
+					});
+				}
+			};
 			return {
 				connection: self.derive([connection], ([value]) => value),
 				runs: self.derive([runs], ([value]) => value),
@@ -72,6 +88,10 @@ export function serveFeed(host: FacetHost<PiRoamPrincipal>): void {
 					});
 				},
 				file: async ({ of, key }) => (await feed.value.file(of, key)) ?? null,
+				runFiles: async ({ run }, ctx) => (await ofRun(run, (at) => filesOf(at, run, within(ctx)))) ?? [],
+				runFileAt: async ({ run, path }, ctx) => ofRun(run, (at) => fileAt(at, run, path, within(ctx))),
+				runLog: async ({ run }, ctx) => ofRun(run, (at) => logOf(at, run, within(ctx))),
+				openFolder: async ({ run }, ctx) => (await ofRun(run, (at) => openFolder(at, run, within(ctx)))) === true,
 			};
 		},
 		{ linger: LINGER_MS },

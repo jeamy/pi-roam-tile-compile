@@ -1,22 +1,24 @@
 // The statistics: what the shown run measured. Small, its key figures and how many checks ask for a look; large, the
 // summary, the measures of every frame, and the phases. All of it is read from the run's files; nothing is written.
 import { Button, Tabs } from "@earendil-works/elanor-react";
-import { useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useContext, useEffect, useMemo, useRef } from "react";
 import { beyondLimit, checksOf, LIMIT_PARAMS } from "../checks.ts";
 import type { Against, Comparison, Measures, Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import { partOf, secondsOf } from "../durations.ts";
 import { keyOf } from "../run-key.ts";
+import { useAction } from "../shell/page.ts";
 import type { Reading } from "../table-view.tsx";
 import { dayTime, statusWord, useWords } from "../words.ts";
 import { CheckList } from "./check-list.tsx";
 import { Candidates, ComparisonTables } from "./comparison.tsx";
 import { FrameMetrics } from "./frame-metrics.tsx";
 import { MakeReport } from "./launching.tsx";
+import { OriginActions } from "./origin.tsx";
 import { AskAgainButton, Facts, FramesUsed, Measure, NotYet, Panel, RunIsOver, StarWidth } from "./parts.tsx";
 import { ResultPicture } from "./picture.tsx";
 import { Pipeline } from "./pipeline.tsx";
+import { RunFiles } from "./run-files.tsx";
 import styles from "./statistics.module.css";
 import shared from "./tiles.module.css";
 
@@ -141,6 +143,8 @@ export function StatisticsLarge(props: {
 			{PARTS.map((one) => (
 				<Tabs.Panel className={styles.part} data-shows={one} key={one} value={one}>
 					{drawn(one)}
+					{one === "summary" && monitor !== null && <OriginActions origin={monitor.run.origin} />}
+					{one === "summary" && monitor !== null && <RunFiles run={monitor.run} />}
 					{one === "summary" && (
 						<section className={shared.panel} ref={compared}>
 							<h3>{t("comparison")}</h3>

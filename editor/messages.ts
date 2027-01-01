@@ -192,6 +192,8 @@ const groups: Both = {
 const busy: Both = {
 	en: {
 		open: "The backend reads the picture.",
+		ai: "The AI applies a step.",
+		remove: "The step is taken back.",
 		resume: "The backend is asked for the picture.",
 		apply: "The backend computes the step.",
 		undo: "The step is taken back.",
@@ -209,6 +211,8 @@ const busy: Both = {
 	},
 	de: {
 		open: "Das Backend liest das Bild.",
+		ai: "Die KI wendet einen Schritt an.",
+		remove: "Der Schritt wird zurückgenommen.",
 		resume: "Das Bild wird beim Backend erfragt.",
 		apply: "Das Backend rechnet den Schritt.",
 		undo: "Der Schritt wird zurückgenommen.",
@@ -237,6 +241,8 @@ export const editorMessages = tileCompilePlugin.messages(
 			stepsCount: (n: number) => (n === 0 ? "unedited" : n === 1 ? "1 step" : `${n} steps`),
 			closed: "not begun",
 			paused: (n: number) => (n === 1 ? "1 step, paused" : `${n} steps, paused`),
+			pausedHint: (n: number) =>
+				`Your ${n === 1 ? "step is" : `${n} steps are`} remembered. Go on editing to see the picture with ${n === 1 ? "it" : "them"}.`,
 			conflict: "steps differ",
 			picture: (run: string, steps: string) => `Edited picture of ${run}, ${steps}`,
 			open: "Edit the result",
@@ -244,17 +250,16 @@ export const editorMessages = tileCompilePlugin.messages(
 			reopen: "Go on editing",
 			openLarge: "Open the editor",
 			noResult: "The run shown has no result picture yet.",
-			notBegun: "The result isn't being edited. The run's result files stay as they are.",
-			who: "Editing is for an Admin of this Pi: each step writes a working copy into the run's folder.",
+			notBegun: "This is the result of the run. Editing it leaves the run's own files as they are.",
+			who: "Only an Admin of this Pi may edit pictures. You can look at them here.",
 			writes:
-				"Each step writes the working copy outputs/live_edit.fits in the run's folder and the backend's list of steps. The run's result files stay as they are. The backend may use the steps to learn when editing ends.",
-			loadsRun: "A run is in progress. The backend's computing slows it down.",
-			computes: "This run is being computed. Its result can be edited once it has ended.",
+				"The run's result files are never changed. Each step is saved in a copy beside them, outputs/live_edit.fits. When editing ends, tile_compile may learn from the steps.",
+			loadsRun: "A run is being computed. Each step here slows it down a little.",
+			computes: "This run is being computed. Once it has finished, you can edit its picture.",
 			computesOpen:
-				"This run is being computed. The picture here shows the result before it; what comes out is offered once the run has ended. Until then no step is applied.",
-			goOnWith: (run: string) => `To go on with ${run}, choose it among the runs.`,
+				"Until the run has finished, no step can be applied. Then you choose whether to go on with the new picture.",
 			memory: (size: string, most: number) =>
-				`The backend holds about ${size} for the picture and its steps. At this picture size ${most} steps are possible, so that it stays at some 4 GB. “End editing” frees it.`,
+				`The picture and its steps take about ${size} of memory. A picture of this size can have ${most} steps. “End editing” frees the memory.`,
 			askOpen: (size: string, beside: boolean) =>
 				`${beside ? "A run is being computed. " : ""}The backend reads the picture into memory: about ${size}, and more with each step.${beside ? " That slows the run down, and if memory runs short the system may end the run or the backend." : ""}`,
 			askFiles: (files: string) =>
@@ -286,9 +291,12 @@ export const editorMessages = tileCompilePlugin.messages(
 			choose: (way: string): string =>
 				way === "rebuild" ? "Repeat the steps" : way === "keep" ? "Open the earlier picture" : "Start over",
 			choiceKept:
-				"“Repeat the steps” and “Start over” edit the run's current result. The earlier picture isn't deleted: the backend renames its file in outputs/. Steps that aren't in the picture opened are set aside at this table.",
-			oldCopies: (count: number, size: string) =>
-				`Earlier pictures kept in outputs/: ${count} (${size}). They can be deleted in the live editor of tile_compile's own page.`,
+				"“Repeat the steps” and “Start over” edit the run's current result. The earlier picture isn't deleted: the backend renames its file in outputs/. Steps that aren't in the picture opened are remembered here.",
+			oldCopies: (count: number, size: string) => `Earlier pictures kept in outputs/: ${count} (${size}).`,
+			copyInUse: "in use",
+			deleteCopy: "Delete",
+			deleteCopyTitle: (file: string) => `Delete ${file}?`,
+			deleteCopyText: "This earlier picture is gone for good. The run's results stay.",
 			file: (file: string, byName: boolean) =>
 				`Edited file: ${file}${byName ? " (by its name; nothing in the run names its result)" : ""}`,
 			otherFile: (file: string) => `The run monitor shows another one: ${file}`,
@@ -296,7 +304,7 @@ export const editorMessages = tileCompilePlugin.messages(
 			undo: "Undo",
 			redo: "Redo",
 			reset: "Back to the result",
-			resetAsk: "Take all steps back? They are kept aside at the table.",
+			resetAsk: "Take all steps back? They are remembered below the list, so that you can apply them again.",
 			resetNow: "Take all back",
 			cancel: "Cancel",
 			close: "End editing",
@@ -343,45 +351,53 @@ export const editorMessages = tileCompilePlugin.messages(
 			cropCorner: "Size of the frame",
 			cropTurn: "Turn the frame",
 
-			newResult: "There is a new result.",
-			newOf: (run: string) => `The run monitor shows ${run}, which has a result.`,
-			newSame: "This run was computed once more. What is edited here is its result from before.",
+			computingAt: (percent: number) => `being computed, ${percent} %`,
+			computingHint: "This run is being computed. Its picture comes here by itself.",
+			previousResult: "Previous result, being computed anew",
+			resultThere: "result there",
+			without: "No result",
+			reading: "The run is being read.",
+			otherEdit: (run: string, n: number) => `Edit of ${run}, ${n === 1 ? "1 step" : `${n} steps`}`,
+			otherOpen: "Show this run and open it",
+			newResult: "New picture",
+			rerun: (time: string, label: string, phase: string, isHere: boolean) =>
+				`This run was computed anew ${time === "" ? "" : `at ${time} `}${phase === "" ? "" : `from ${label === "" ? phase : `“${label}” (${phase})`} on`}${isHere ? ", started from here" : ""}.`.replace(
+					" .",
+					".",
+				),
+			freshStart: "Begin with the new picture without steps",
+			stay: "Stay with the picture as it is",
+			more: "More about this",
+			newSame: "The picture here is still the one before.",
 			unclearShort: "result unclear",
 			unclearResult:
-				"Result unclear: a resume of the run broke off. Its files may be of two computations. Once a resume has finished, its result is offered here.",
-			editNew: "Edit this result instead",
-			editNewKeeps: "The steps here stay aside at the table.",
-			restart: "Repeat the steps on the new result",
+				"It isn't clear which picture is the result: the last computation of this run broke off. Resume the run to its end, then its picture comes here.",
+			restart: (n: number) => `Take my ${n === 1 ? "step" : `${n} steps`} over to the new picture`,
 			unknownCopy:
-				"The run has a working copy without steps, which may be of an earlier result or edited elsewhere. The picture is that copy.",
+				"This picture was edited before, without a list of its steps. You see the edited picture, not the run's result.",
 			unknownSteps:
-				"The backend had steps for this run that this table didn't make. They may be of an earlier result, and the picture then too. Beginning from the result keeps them aside.",
+				"These steps were made elsewhere. They may belong to an earlier result of the run. If you begin from the result, they are remembered.",
 			fromResult: "Begin from the result",
-			aside: (run: string, n: number) =>
-				n === 1 ? `1 step kept aside, from ${run}` : `${n} steps kept aside, from ${run}`,
-			asideForeign: (run: string, n: number) =>
-				n === 1
-					? `1 step replaced here, made by another page or table, from ${run}`
-					: `${n} steps replaced here, made by another page or table, from ${run}`,
-			reuse: "Apply them to this picture",
-			drop: "Discard",
+			aside: (run: string, n: number) => `Remembered steps of ${run} (${n})`,
+			asideForeign: (run: string, n: number) => `Remembered steps of ${run}, made elsewhere (${n})`,
+			reuse: "Apply here",
+			drop: "Delete",
 			conflictSaid:
-				"The backend has saved other steps for this run than this table: someone edited it in tile_compile's own page or at another table. Nothing was written over.",
-			theirs: "Steps at the backend",
-			mine: "Steps of this table",
-			takeTheirs: "Go on from the backend's steps",
-			takeTheirsKeeps: "This table's steps are kept aside.",
-			takeMine: "Apply this table's steps instead",
-			takeMineLoses: "The backend's steps are replaced, and kept aside at this table.",
+				"Someone else edited this picture meanwhile, in another window or in tile_compile's own page. Nothing was overwritten. Choose which steps count.",
+			theirs: "Steps from elsewhere",
+			mine: "Steps from here",
+			takeTheirs: "Go on with the steps from elsewhere",
+			takeTheirsKeeps: "The steps of this page are remembered.",
+			takeMine: "Go on with the steps from here",
+			takeMineLoses: "The other steps are replaced. They are remembered here.",
 			none: "none",
 
 			trouble: (kind: string, words: string) => {
 				const more = words === "" ? "" : ` ${words}`;
-				if (kind === "away") return "The backend doesn't answer. The steps are kept at the table.";
+				if (kind === "away") return "The backend doesn't answer. Your steps are remembered.";
 				if (kind === "unclear")
-					return "The answer was lost, so it isn't known whether the step was carried out. Going on tells; the steps are kept at the table.";
-				if (kind === "gone")
-					return "The backend no longer has the picture in memory. The steps are kept at the table.";
+					return "The answer was lost, so it isn't known whether the step was carried out. Going on tells; your steps are remembered.";
+				if (kind === "gone") return "The backend no longer has the picture in memory. Your steps are remembered.";
 				if (kind === "noResult") return "The run shown has no result picture.";
 				if (kind === "unreadable")
 					return `The backend can't read the picture. Where the run has a working copy, outputs/live_edit.fits, it may be damaged, for example by a full disk; moved out of the run's folder it is made anew from the steps.${more}`;
@@ -396,7 +412,7 @@ export const editorMessages = tileCompilePlugin.messages(
 				if (kind === "missing")
 					return `Nothing opened: the run names a result that its folder doesn't have (${words}).`;
 				if (kind === "unwritten")
-					return `The backend could not save the last steps.${more} The picture stays open there and the steps are kept at the table. Try again once the backend can write.`;
+					return `The backend could not save the last steps.${more} The picture stays open there and your steps are remembered. Try again once the backend can write.`;
 				if (kind === "resultChanged")
 					return "The result file was replaced while this picture was being edited. “Back to the result” fetches the new one.";
 				if (kind === "choose")
@@ -410,21 +426,22 @@ export const editorMessages = tileCompilePlugin.messages(
 								: "outputs/live_edit.fits was damaged.";
 					return `${why} The backend repeated the steps and wrote the file once more.`;
 				}
-				if (kind === "computing")
-					return "The run is being computed. Nothing was sent; the steps are kept at the table.";
+				if (kind === "computing") return "The run is being computed. Nothing was sent; your steps are remembered.";
 				if (kind === "unclearResult")
-					return "The backend no longer has the picture, and a resume of the run broke off since. The steps are kept at the table until a resume has finished.";
+					return "The backend no longer has the picture, and a resume of the run broke off since. Your steps are remembered until a resume has finished.";
 				if (kind === "maybeComputing")
-					return "A resume or a deletion of the run is under way or got no answer, so it isn't known what happens to it. Nothing was sent; the steps are kept at the table. A resume can be looked into in its view.";
+					return "A resume or a deletion of the run is under way or got no answer, so it isn't known what happens to it. Nothing was sent; your steps are remembered. A resume can be looked into in its view.";
 				if (kind === "toolWrites")
-					return "One of the tools writes this picture or its working copy, or may still. Nothing was sent; the steps are kept at the table.";
+					return "One of the tools writes this picture or its working copy, or may still. Nothing was sent; your steps are remembered.";
 				if (kind === "replaced")
-					return "The run was computed anew, and the backend no longer has the earlier picture. The steps are kept at the table and can be applied to the new result.";
+					return "The run was computed anew, and the backend no longer has the earlier picture. Your steps are remembered and can be applied to the new result.";
 				if (kind === "notShown")
-					return "The backend no longer has the picture in memory. Choose the run among the runs to go on; the steps are kept at the table.";
+					return "The backend no longer has the picture in memory. Choose the run among the runs to go on; your steps are remembered.";
 				if (kind === "otherFolder") return `The backend knows another folder for a run of this id.${more}`;
+				if (kind === "aiUndid")
+					return "The AI had taken back steps of people. They are applied again, and what it did in their place is gone.";
 				if (kind === "notSaved")
-					return `The step is applied, but the backend could not save it.${more} The steps are kept at the table. Each further step makes the backend save all of them.`;
+					return `The step is applied, but the backend could not save it.${more} Your steps are remembered. Each further step makes the backend save all of them.`;
 				return `The backend refused it.${more}`;
 			},
 
@@ -449,6 +466,13 @@ export const editorMessages = tileCompilePlugin.messages(
 			exported: (file: string) => `Written: ${file}`,
 			exportChanged: "The file came or went meanwhile. Look again.",
 			moved: "The picture has changed meanwhile. Look again.",
+			pictureShare: "Height of the picture",
+			byAi: "AI",
+			remove: "Take back",
+			removeOf: (step: string) => `Take back ${step}`,
+			askAi: "Ask the AI",
+			named: (command: string) => `The AI suggests the command “${command}” and leaves the values to you.`,
+			openNamed: "Open the command",
 
 			wire: "Picture",
 			wireNone: "No result yet.",
@@ -463,6 +487,8 @@ export const editorMessages = tileCompilePlugin.messages(
 			stepsCount: (n: number) => (n === 0 ? "unbearbeitet" : n === 1 ? "1 Schritt" : `${n} Schritte`),
 			closed: "nicht begonnen",
 			paused: (n: number) => (n === 1 ? "1 Schritt, pausiert" : `${n} Schritte, pausiert`),
+			pausedHint: (n: number) =>
+				`${n === 1 ? "Dein Schritt ist" : `Deine ${n} Schritte sind`} gemerkt. Mit „Weiter bearbeiten“ siehst du das Bild damit.`,
 			conflict: "Schritte weichen ab",
 			picture: (run: string, steps: string) => `Bearbeitetes Bild von ${run}, ${steps}`,
 			open: "Ergebnis bearbeiten",
@@ -470,17 +496,16 @@ export const editorMessages = tileCompilePlugin.messages(
 			reopen: "Weiter bearbeiten",
 			openLarge: "Editor öffnen",
 			noResult: "Der gezeigte Lauf hat noch kein Ergebnisbild.",
-			notBegun: "Das Ergebnis wird nicht bearbeitet. Die Ergebnisdateien des Laufs bleiben unverändert.",
-			who: "Bearbeiten darf ein Admin dieses Pi: Jeder Schritt schreibt eine Arbeitskopie in den Laufordner.",
+			notBegun: "Das ist das Ergebnis des Laufs. Beim Bearbeiten bleiben die Dateien des Laufs unverändert.",
+			who: "Bilder bearbeiten darf nur ein Admin dieses Pi. Ansehen kannst du sie hier.",
 			writes:
-				"Jeder Schritt schreibt die Arbeitskopie outputs/live_edit.fits im Laufordner und die Schrittliste des Backends. Die Ergebnisdateien des Laufs bleiben unverändert. Beim Beenden kann das Backend die Schritte zum Lernen verwenden.",
-			loadsRun: "Gerade rechnet ein Lauf. Das Rechnen des Backends bremst ihn.",
-			computes: "Dieser Lauf wird gerade gerechnet. Sein Ergebnis lässt sich bearbeiten, sobald er beendet ist.",
+				"Die Ergebnisdateien des Laufs werden nie verändert. Jeder Schritt wird in einer Kopie daneben gespeichert, outputs/live_edit.fits. Beim Beenden kann tile_compile aus den Schritten lernen.",
+			loadsRun: "Gerade rechnet ein Lauf. Jeder Schritt hier bremst ihn etwas.",
+			computes: "Dieser Lauf wird gerade gerechnet. Sobald er fertig ist, kannst du sein Bild bearbeiten.",
 			computesOpen:
-				"Dieser Lauf wird gerade gerechnet. Das Bild hier zeigt das Ergebnis davor; das neue wird angeboten, sobald der Lauf beendet ist. Bis dahin wird kein Schritt angewendet.",
-			goOnWith: (run: string) => `Um mit ${run} weiterzumachen, wähle ihn unter den Läufen.`,
+				"Bis der Lauf fertig ist, lässt sich kein Schritt anwenden. Danach wählst du, ob du mit dem neuen Bild weitermachst.",
 			memory: (size: string, most: number) =>
-				`Das Backend hält für Bild und Schritte etwa ${size} im Speicher. Bei dieser Bildgröße sind ${most} Schritte möglich, damit es bei rund 4 GB bleibt. „Bearbeitung beenden“ gibt ihn frei.`,
+				`Bild und Schritte belegen etwa ${size} Arbeitsspeicher. Bei dieser Bildgröße gehen höchstens ${most} Schritte. „Bearbeitung beenden“ gibt den Speicher frei.`,
 			askOpen: (size: string, beside: boolean) =>
 				`${beside ? "Gerade rechnet ein Lauf. " : ""}Das Backend liest das Bild in den Speicher: etwa ${size}, mit jedem Schritt mehr.${beside ? " Das bremst den Lauf, und bei knappem Speicher kann das System den Lauf oder das Backend beenden." : ""}`,
 			askFiles: (files: string) =>
@@ -513,9 +538,12 @@ export const editorMessages = tileCompilePlugin.messages(
 			choose: (way: string): string =>
 				way === "rebuild" ? "Schritte wiederholen" : way === "keep" ? "Früheres Bild öffnen" : "Von vorn beginnen",
 			choiceKept:
-				"„Schritte wiederholen“ und „Von vorn beginnen“ bearbeiten das aktuelle Ergebnis des Laufs. Das frühere Bild wird nicht gelöscht: Das Backend benennt seine Datei in outputs/ um. Schritte, die nicht im geöffneten Bild stecken, werden an diesem Tisch beiseitegelegt.",
-			oldCopies: (count: number, size: string) =>
-				`Aufbewahrte frühere Bilder in outputs/: ${count} (${size}). Löschen lassen sie sich im Live-Editor der Oberfläche von tile_compile.`,
+				"„Schritte wiederholen“ und „Von vorn beginnen“ bearbeiten das aktuelle Ergebnis des Laufs. Das frühere Bild wird nicht gelöscht: Das Backend benennt seine Datei in outputs/ um. Schritte, die nicht im geöffneten Bild stecken, bleiben hier gemerkt.",
+			oldCopies: (count: number, size: string) => `Aufbewahrte frühere Bilder in outputs/: ${count} (${size}).`,
+			copyInUse: "in Benutzung",
+			deleteCopy: "Löschen",
+			deleteCopyTitle: (file: string) => `${file} löschen?`,
+			deleteCopyText: "Dieses frühere Bild ist dann endgültig weg. Die Ergebnisse des Laufs bleiben.",
 			file: (file: string, byName: boolean) =>
 				`Bearbeitete Datei: ${file}${byName ? " (nach ihrem Namen; im Lauf steht nicht, welche das Ergebnis ist)" : ""}`,
 			otherFile: (file: string) => `Der Run-Monitor zeigt eine andere: ${file}`,
@@ -523,7 +551,7 @@ export const editorMessages = tileCompilePlugin.messages(
 			undo: "Rückgängig",
 			redo: "Wiederholen",
 			reset: "Zurück zum Laufergebnis",
-			resetAsk: "Alle Schritte zurücknehmen? Sie bleiben am Tisch beiseitegelegt.",
+			resetAsk: "Alle Schritte zurücknehmen? Sie bleiben unter der Liste gemerkt und lassen sich wieder anwenden.",
 			resetNow: "Alle zurücknehmen",
 			cancel: "Abbrechen",
 			close: "Bearbeitung beenden",
@@ -571,45 +599,50 @@ export const editorMessages = tileCompilePlugin.messages(
 			cropCorner: "Größe des Rahmens",
 			cropTurn: "Rahmen drehen",
 
-			newResult: "Ein neues Ergebnis liegt vor.",
-			newOf: (run: string) => `Der Run-Monitor zeigt ${run} mit einem Ergebnis.`,
-			newSame: "Dieser Lauf wurde noch einmal gerechnet. Bearbeitet wird hier sein Ergebnis von davor.",
+			computingAt: (percent: number) => `wird berechnet, ${percent} %`,
+			computingHint: "Dieser Lauf wird gerade berechnet. Sein Bild erscheint hier von selbst.",
+			previousResult: "Vorheriges Ergebnis, wird neu berechnet",
+			resultThere: "Ergebnis vorhanden",
+			without: "Kein Ergebnis",
+			reading: "Der Lauf wird gelesen.",
+			otherEdit: (run: string, n: number) => `Bearbeitung von ${run}, ${n === 1 ? "1 Schritt" : `${n} Schritte`}`,
+			otherOpen: "Diesen Lauf zeigen und öffnen",
+			newResult: "Neues Bild",
+			rerun: (time: string, label: string, phase: string, isHere: boolean) =>
+				`Dieser Lauf wurde ${isHere ? "von hier aus " : ""}${time === "" ? "" : `um ${time} `}${phase === "" ? "" : `ab ${label === "" ? phase : `„${label}“ (${phase})`} `}neu gerechnet.`,
+			freshStart: "Mit dem neuen Bild ohne Schritte beginnen",
+			stay: "Beim bisherigen Bild bleiben",
+			more: "Mehr dazu",
+			newSame: "Dieses Bild hier ist noch das davor.",
 			unclearShort: "Ergebnis unklar",
 			unclearResult:
-				"Ergebnis unklar: Eine Fortsetzung des Laufs brach ab. Seine Dateien können aus zwei Berechnungen stammen. Sobald eine Fortsetzung abgeschlossen ist, wird ihr Ergebnis hier angeboten.",
-			editNew: "Stattdessen dieses Ergebnis bearbeiten",
-			editNewKeeps: "Die Schritte hier bleiben am Tisch beiseitegelegt.",
-			restart: "Schritte am neuen Ergebnis wiederholen",
+				"Unklar, welches Bild das Ergebnis ist: Die letzte Berechnung dieses Laufs brach ab. Setze den Lauf bis zum Ende fort, dann erscheint sein Bild hier.",
+			restart: (n: number) => `${n === 1 ? "Meinen Schritt" : `Meine ${n} Schritte`} auf das neue Bild übernehmen`,
 			unknownCopy:
-				"Der Lauf hat eine Arbeitskopie ohne Schritte. Sie kann von einem früheren Ergebnis stammen oder anderswo bearbeitet sein. Das Bild zeigt diese Kopie.",
+				"Dieses Bild wurde früher bearbeitet, ohne dass die Schritte notiert sind. Du siehst das bearbeitete Bild, nicht das Ergebnis des Laufs.",
 			unknownSteps:
-				"Das Backend hatte für diesen Lauf Schritte, die nicht von diesem Tisch stammen. Sie können zu einem früheren Ergebnis gehören, das Bild dann auch. Ein Neubeginn mit dem Ergebnis legt sie beiseite.",
+				"Diese Schritte wurden anderswo gemacht. Sie können zu einem früheren Ergebnis des Laufs gehören. Beginnst du mit dem Ergebnis neu, bleiben sie gemerkt.",
 			fromResult: "Vom Laufergebnis beginnen",
-			aside: (run: string, n: number) =>
-				n === 1 ? `1 Schritt beiseitegelegt, von ${run}` : `${n} Schritte beiseitegelegt, von ${run}`,
-			asideForeign: (run: string, n: number) =>
-				n === 1
-					? `1 hier ersetzter Schritt von einer anderen Seite oder einem anderen Tisch, aus ${run}`
-					: `${n} hier ersetzte Schritte von einer anderen Seite oder einem anderen Tisch, aus ${run}`,
-			reuse: "Auf dieses Bild anwenden",
-			drop: "Verwerfen",
+			aside: (run: string, n: number) => `Gemerkte Schritte von ${run} (${n})`,
+			asideForeign: (run: string, n: number) => `Gemerkte Schritte von ${run}, anderswo gemacht (${n})`,
+			reuse: "Hier anwenden",
+			drop: "Löschen",
 			conflictSaid:
-				"Das Backend hat für diesen Lauf andere Schritte gespeichert als dieser Tisch: Jemand hat ihn in der bestehenden Oberfläche oder an einem anderen Tisch bearbeitet. Überschrieben wurde nichts.",
-			theirs: "Schritte beim Backend",
-			mine: "Schritte dieses Tisches",
-			takeTheirs: "Mit den Schritten des Backends weiterarbeiten",
-			takeTheirsKeeps: "Die Schritte dieses Tisches bleiben beiseitegelegt.",
-			takeMine: "Stattdessen die Schritte dieses Tisches anwenden",
-			takeMineLoses: "Die Schritte des Backends werden ersetzt und an diesem Tisch beiseitegelegt.",
+				"Jemand hat dieses Bild inzwischen anderswo bearbeitet, in einem anderen Fenster oder in der Oberfläche von tile_compile. Überschrieben wurde nichts. Wähle, welche Schritte gelten.",
+			theirs: "Schritte von anderswo",
+			mine: "Schritte von hier",
+			takeTheirs: "Mit den Schritten von anderswo weitermachen",
+			takeTheirsKeeps: "Die Schritte von hier bleiben gemerkt.",
+			takeMine: "Mit den Schritten von hier weitermachen",
+			takeMineLoses: "Die anderen Schritte werden ersetzt. Sie bleiben hier gemerkt.",
 			none: "keine",
 
 			trouble: (kind: string, words: string) => {
 				const more = words === "" ? "" : ` ${words}`;
-				if (kind === "away") return "Das Backend antwortet nicht. Die Schritte sind am Tisch gespeichert.";
+				if (kind === "away") return "Das Backend antwortet nicht. Deine Schritte sind gemerkt.";
 				if (kind === "unclear")
-					return "Die Antwort ging verloren. Ob der Schritt ausgeführt wurde, ist nicht bekannt und zeigt sich beim Weiterarbeiten. Die Schritte sind am Tisch gespeichert.";
-				if (kind === "gone")
-					return "Das Backend hat das Bild nicht mehr im Speicher. Die Schritte sind am Tisch gespeichert.";
+					return "Die Antwort ging verloren. Ob der Schritt ausgeführt wurde, ist nicht bekannt und zeigt sich beim Weiterarbeiten. Deine Schritte sind gemerkt.";
+				if (kind === "gone") return "Das Backend hat das Bild nicht mehr im Speicher. Deine Schritte sind gemerkt.";
 				if (kind === "noResult") return "Der gezeigte Lauf hat kein Ergebnisbild.";
 				if (kind === "unreadable")
 					return `Das Backend kann das Bild nicht lesen. Gibt es im Lauf eine Arbeitskopie, outputs/live_edit.fits, kann sie beschädigt sein, etwa durch eine volle Platte. Aus dem Laufordner verschoben, wird sie aus den Schritten neu erstellt.${more}`;
@@ -624,7 +657,7 @@ export const editorMessages = tileCompilePlugin.messages(
 				if (kind === "missing")
 					return `Nichts geöffnet: Der Lauf nennt ein Ergebnis, das in seinem Ordner fehlt (${words}).`;
 				if (kind === "unwritten")
-					return `Das Backend konnte die letzten Schritte nicht speichern.${more} Das Bild bleibt dort geöffnet, die Schritte bleiben am Tisch erhalten. Erneut versuchen, sobald das Backend schreiben kann.`;
+					return `Das Backend konnte die letzten Schritte nicht speichern.${more} Das Bild bleibt dort geöffnet, deine Schritte bleiben gemerkt. Erneut versuchen, sobald das Backend schreiben kann.`;
 				if (kind === "resultChanged")
 					return "Die Ergebnisdatei wurde ersetzt, während dieses Bild bearbeitet wurde. „Zurück zum Laufergebnis“ holt die neue.";
 				if (kind === "choose")
@@ -639,21 +672,23 @@ export const editorMessages = tileCompilePlugin.messages(
 					return `${why} Das Backend hat die Schritte wiederholt und die Datei noch einmal geschrieben.`;
 				}
 				if (kind === "computing")
-					return "Der Lauf wird gerade gerechnet. Es wurde nichts gesendet; die Schritte bleiben am Tisch erhalten.";
+					return "Der Lauf wird gerade gerechnet. Es wurde nichts gesendet; deine Schritte bleiben gemerkt.";
 				if (kind === "unclearResult")
-					return "Das Backend hat das Bild nicht mehr, und seither brach eine Fortsetzung des Laufs ab. Die Schritte bleiben am Tisch, bis eine Fortsetzung abgeschlossen ist.";
+					return "Das Backend hat das Bild nicht mehr, und seither brach eine Fortsetzung des Laufs ab. Deine Schritte bleiben gemerkt, bis eine Fortsetzung abgeschlossen ist.";
 				if (kind === "maybeComputing")
-					return "Eine Fortsetzung oder Löschung des Laufs ist unterwegs oder blieb ohne Antwort; was mit ihm geschieht, ist ungeklärt. Es wurde nichts gesendet; die Schritte bleiben am Tisch erhalten. Eine Fortsetzung lässt sich in ihrer Ansicht klären.";
+					return "Eine Fortsetzung oder Löschung des Laufs ist unterwegs oder blieb ohne Antwort; was mit ihm geschieht, ist ungeklärt. Es wurde nichts gesendet; deine Schritte bleiben gemerkt. Eine Fortsetzung lässt sich in ihrer Ansicht klären.";
 				if (kind === "toolWrites")
-					return "Eines der Werkzeuge schreibt dieses Bild oder seine Arbeitskopie, oder tut es womöglich noch. Es wurde nichts gesendet; die Schritte bleiben am Tisch erhalten.";
+					return "Eines der Werkzeuge schreibt dieses Bild oder seine Arbeitskopie, oder tut es womöglich noch. Es wurde nichts gesendet; deine Schritte bleiben gemerkt.";
 				if (kind === "replaced")
-					return "Der Lauf wurde neu gerechnet, und das Backend hat das frühere Bild nicht mehr. Die Schritte bleiben am Tisch erhalten und lassen sich auf das neue Ergebnis anwenden.";
+					return "Der Lauf wurde neu gerechnet, und das Backend hat das frühere Bild nicht mehr. Deine Schritte bleiben gemerkt und lassen sich auf das neue Ergebnis anwenden.";
 				if (kind === "notShown")
-					return "Das Backend hat das Bild nicht mehr im Speicher. Wähle den Lauf unter den Läufen, um weiterzumachen; die Schritte bleiben am Tisch erhalten.";
+					return "Das Backend hat das Bild nicht mehr im Speicher. Wähle den Lauf unter den Läufen, um weiterzumachen; deine Schritte bleiben gemerkt.";
 				if (kind === "otherFolder")
 					return `Das Backend kennt für einen Lauf dieser Kennung einen anderen Ordner.${more}`;
+				if (kind === "aiUndid")
+					return "Die KI hatte Schritte von Personen zurückgenommen. Sie sind wieder angewendet, und was die KI stattdessen getan hatte, ist weg.";
 				if (kind === "notSaved")
-					return `Der Schritt ist angewendet, das Backend konnte ihn aber nicht speichern.${more} Die Schritte bleiben am Tisch erhalten. Mit jedem weiteren Schritt speichert das Backend wieder alle.`;
+					return `Der Schritt ist angewendet, das Backend konnte ihn aber nicht speichern.${more} Deine Schritte bleiben gemerkt. Mit jedem weiteren Schritt speichert das Backend wieder alle.`;
 				return `Das Backend hat abgelehnt.${more}`;
 			},
 
@@ -678,6 +713,13 @@ export const editorMessages = tileCompilePlugin.messages(
 			exported: (file: string) => `Geschrieben: ${file}`,
 			exportChanged: "Die Datei ist inzwischen entstanden oder verschwunden. Bitte noch einmal ansehen.",
 			moved: "Das Bild hat sich inzwischen geändert. Bitte noch einmal ansehen.",
+			pictureShare: "Höhe des Bildes",
+			byAi: "KI",
+			remove: "Zurücknehmen",
+			removeOf: (step: string) => `${step} zurücknehmen`,
+			askAi: "KI fragen",
+			named: (command: string) => `Die KI schlägt den Befehl „${command}“ vor und überlässt dir die Werte.`,
+			openNamed: "Befehl öffnen",
 
 			wire: "Bild",
 			wireNone: "Noch kein Ergebnis.",

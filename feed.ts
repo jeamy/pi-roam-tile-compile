@@ -31,6 +31,7 @@ import {
 } from "./contract.ts";
 import { secondsOf } from "./durations.ts";
 import { Endings } from "./endings.ts";
+import { unsized } from "./picture-sizes.ts";
 import type { Ending, Protocol } from "./protocol.ts";
 import { keyOf } from "./run-key.ts";
 import { sleep } from "./sleep.ts";
@@ -177,6 +178,11 @@ export class Feed {
 		this.#wake();
 	}
 
+	/** The backend the table asks, `""` while there is none. */
+	get address(): string {
+		return this.#address;
+	}
+
 	/** Whether `run` is one the backend listed: only such a run may be chosen. */
 	lists(run: RunRef): boolean {
 		return this.#runs.some((one) => sameRun(one, run));
@@ -184,26 +190,37 @@ export class Feed {
 
 	/** The result picture or the report with `key`, undefined when the table shows another one (by now). */
 	file(of: "picture" | "report", key: string): Promise<Uint8Array> | undefined {
-		return this.#watch?.file(of, key) ?? (of === "picture" ? this.#comparedPicture(key) : undefined);
+		return this.#watch?.file(of, key) ?? this.#comparedFile(of, key);
 	}
 
-	/** A compared run's picture, read once for everyone as long as it is compared. */
-	#comparedPicture(key: string): Promise<Uint8Array> | undefined {
-		const of = this.#compared.find(({ picture }) => picture?.key === key);
-		if (of?.picture == null) return undefined;
-		const known = this.#pictures.get(key);
+	/** A compared run's picture or report, read once for everyone as long as it is compared. */
+	#comparedFile(of: "picture" | "report", asked: string): Promise<Uint8Array> | undefined {
+		const { key, edge } = unsized(asked);
+		const found = this.#compared.find((one) => one[of]?.key === key);
+		const shown = found?.[of];
+		if (found === undefined || shown == null) return undefined;
+		const known = this.#pictures.get(asked);
 		if (known !== undefined) return known;
-		const read = readPicture(this.#address, of.run, of.picture.file, AbortSignal.timeout(180_000)).catch((error) => {
-			this.#pictures.delete(key);
+		const signal = AbortSignal.timeout(180_000);
+		const load =
+			of === "picture"
+				? readPicture(this.#address, found.run, shown.file, signal, edge)
+				: readReport(this.#address, found.run, shown.file, signal);
+		const read = load.catch((error) => {
+			this.#pictures.delete(asked);
 			throw error;
 		});
-		this.#pictures.set(key, read);
+		this.#pictures.set(asked, read);
 		return read;
 	}
 	#takeCompared(runs: readonly Compared[]): void {
 		this.#compared = runs;
-		for (const key of this.#pictures.keys())
-			if (!runs.some(({ picture }) => picture?.key === key)) this.#pictures.delete(key);
+		for (const asked of this.#pictures.keys()) {
+			const { key } = unsized(asked);
+			if (!runs.some(({ picture, report }) => picture?.key === key || report?.key === key)) {
+				this.#pictures.delete(asked);
+			}
+		}
 	}
 
 	/** Each frame's values of the shown run, none as long as it has none. */
@@ -548,7 +565,10 @@ class Watch {
 	#broken = false;
 	/** The number of the last thing asked of the run that its protocol knows; undefined before it was read. */
 	#seq: number | undefined;
-	readonly #files = new Map<"picture" | "report", { readonly shown: Picture; bytes?: Promise<Uint8Array> }>();
+	readonly #files = new Map<
+		"picture" | "report",
+		{ readonly shown: Picture; readonly bytes: Map<number, Promise<Uint8Array>> }
+	>();
 	frames: FrameValues = NO_FRAMES;
 	#went: Went = { log: "none", results: "none" };
 	readonly #readLog: Latest;
@@ -636,22 +656,30 @@ class Watch {
 		this.#followAgain();
 	}
 
-	file(of: "picture" | "report", key: string): Promise<Uint8Array> | undefined {
+	file(of: "picture" | "report", asked: string): Promise<Uint8Array> | undefined {
+		const { key, edge } = unsized(asked);
 		const file = this.#files.get(of);
 		if (file === undefined || file.shown.key !== key) return undefined;
-		const read = of === "picture" ? readPicture : readReport;
-		// Read once for everyone; a failed one is tried again at the next ask.
-		file.bytes ??= read(this.#address, this.run, file.shown.file, this.#life.signal).catch((error) => {
-			delete file.bytes;
+		// Read once in each size for everyone; a failed one is tried again at the next ask.
+		const known = file.bytes.get(edge);
+		if (known !== undefined) return known;
+		const [at, { signal }] = [file.shown.file, this.#life];
+		const read = (
+			of === "picture"
+				? readPicture(this.#address, this.run, at, signal, edge)
+				: readReport(this.#address, this.run, at, signal)
+		).catch((error) => {
+			file.bytes.delete(edge);
 			throw error;
 		});
-		return file.bytes;
+		file.bytes.set(edge, read);
+		return read;
 	}
 
 	/** Takes in which file is shown now; one that stayed keeps what was read of it. */
 	#shows(of: "picture" | "report", shown: Picture | null): Picture | null {
 		if (shown === null) this.#files.delete(of);
-		else if (shown.key !== this.#files.get(of)?.shown.key) this.#files.set(of, { shown });
+		else if (shown.key !== this.#files.get(of)?.shown.key) this.#files.set(of, { shown, bytes: new Map() });
 		return shown;
 	}
 
@@ -973,6 +1001,7 @@ async function readCompared(
 	return {
 		...{ run, problem: "none", seconds: secondsOf(phases), measures },
 		picture: pictureOf(run, files, run.modified),
+		report: reportOf(run, files, run.modified),
 	};
 }
 

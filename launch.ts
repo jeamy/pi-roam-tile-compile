@@ -1,7 +1,8 @@
 // The shapes of starting new runs and of what else is done to them: the plan of a start as it is shown before it is
 // confirmed, how one went that was sent, a queue of filters, an HTML report, a deletion, and a folder allowed.
-import { arr, bool, int, nul, num, obj, oneOf, type Static, str, union } from "@earendil-works/pi-roam/v1";
+
 import { ProgramChange } from "./programs.ts";
+import { arr, bool, int, nul, num, obj, oneOf, type Static, str, union } from "./shell/objects.ts";
 
 const MaybeNumber = union([num(), nul()]);
 const MaybeText = union([str(), nul()]);
@@ -16,6 +17,8 @@ export type ConfigChoice = Static<typeof ConfigChoice>;
 export const StartObstacle = obj({
 	code: oneOf(
 		"noInput",
+		/** Every row of the list is switched off. */
+		"allOff",
 		/** No absolute path. */
 		"relative",
 		/** The backend may not read the folder, or can't. */

@@ -1,4 +1,4 @@
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useMessages } from "../shell/page.ts";
 import { previewMessages } from "./messages.ts";
 
 export const usePreviewWords = () => useMessages(previewMessages).t;

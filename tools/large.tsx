@@ -1,6 +1,7 @@
 // The tools large, one part at a time.
 import { SegmentedControl } from "@earendil-works/elanor-react";
 import { useState } from "react";
+import { useIsTouched } from "../mobile/shape.ts";
 import shared from "../tiles/resume.module.css";
 import { Astrometry } from "./astrometry.tsx";
 import { Pcc } from "./pcc.tsx";
@@ -15,8 +16,15 @@ export function ToolsLarge() {
 	const w = useToolWords();
 	const { act } = useTools();
 	const [part, setPart] = useState<Part>("astrometry");
-
-	return (
+	const isTouched = useIsTouched();
+	const tool = (
+		<>
+			{part === "astrometry" && <Astrometry />}
+			{part === "pcc" && <Pcc />}
+			{part === "stack" && <RawStack onSolve={() => setPart("astrometry")} />}
+		</>
+	);
+	const head = (
 		<div className={shared.resume} data-tools={part}>
 			<SegmentedControl.Root
 				aria-label={w("parts")}
@@ -34,9 +42,14 @@ export function ToolsLarge() {
 					{w("who")}
 				</p>
 			)}
-			{part === "astrometry" && <Astrometry />}
-			{part === "pcc" && <Pcc />}
-			{part === "stack" && <RawStack onSolve={() => setPart("astrometry")} />}
+			{!isTouched && tool}
 		</div>
+	);
+	// The tool's lower edge stays in sight only as a part of what is scrolled itself.
+	return (
+		<>
+			{head}
+			{isTouched && tool}
+		</>
 	);
 }

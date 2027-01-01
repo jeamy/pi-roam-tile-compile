@@ -51,7 +51,7 @@ const TAKEN: Readonly<Record<PreviewKind, Readonly<Record<string, Limits | null>
 		"local_contrast.protect_highlights": null,
 	},
 };
-/** Lists of points and areas on the picture: they are taken from the config as they are. */
+/** Lists of points and areas on the picture: they are drawn on it, not typed. */
 const DRAWN = ["exclusion_polygons", "user_sample_points"] as const;
 
 const prefixOf = (kind: PreviewKind) => (kind === "bge" ? BGE : HMS);
@@ -83,7 +83,7 @@ export const isWithin = ([least, most]: Limits, value: number): boolean => value
 
 /** The preview a parameter shows its effect in, undefined for one that has none there. */
 export function previewOf(path: string): PreviewKind | undefined {
-	return (["bge", "hms"] as const).find((kind) => pathsOf(kind).includes(path));
+	return (["bge", "hms"] as const).find((kind) => readsOf(kind).includes(path));
 }
 
 /** The body the backend takes, of values as JSON by path. */

@@ -14,8 +14,8 @@ import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/
 import { BackendFailure } from "../backend/failure.ts";
 import { TableKind } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
-import { Holds, keeperOf } from "../send-once.ts";
 import tableServer from "../server.ts";
+import { Holds, keeperOf } from "../shell/orders.ts";
 import { orderOf } from "../tools/model.ts";
 import { holdOfFiles, type Writer, writersInto } from "../writers.ts";
 import { FakeBackend, type FakeRun, finishedRun } from "./fake-backend.ts";

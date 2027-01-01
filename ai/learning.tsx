@@ -1,14 +1,16 @@
 // The backend's learning archive: which runs it learns from, how each was captured, and leaving one out. It is read; the
 // one thing it changes is that mark, after a second press.
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
+import { ErrorLine, useAction, useHeld } from "../shell/page.ts";
 import desk from "../tiles/desk.module.css";
 import { dayTime } from "../words.ts";
 import styles from "./ai.module.css";
 import { EXCLUSIONS, type Learned, type Snapshot } from "./model.ts";
+import { ArchivedRun } from "./moved.tsx";
 import { AiTalk } from "./own.ts";
 import { useAi, useAiWords } from "./state.tsx";
+import { AskAi } from "./tile.tsx";
 
 const NONE = [] as const;
 
@@ -55,7 +57,23 @@ export function Learning() {
 							{[dayTime(run.at), a("learnedStatus", run.status), a("issues", run.issues)].join(", ")}
 						</span>
 						{run.excluded && <span className={desk.warning}>{a("excludedFor", run.why)}</span>}
-						{open === run.uid && <LearnedRun onMarked={() => setAgain((n) => n + 1)} run={run} />}
+						{open === run.uid && (
+							<>
+								<ArchivedRun onRelinked={() => setAgain((n) => n + 1)} run={run} />
+								<AskAi
+									label={a("askEntry")}
+									subject={null}
+									text={[
+										run.run || run.uid,
+										dayTime(run.at),
+										a("learnedStatus", run.status),
+										a("issues", run.issues),
+									].join(", ")}
+									title={run.run || run.uid}
+								/>
+								<LearnedRun onMarked={() => setAgain((n) => n + 1)} run={run} />
+							</>
+						)}
 					</li>
 				))}
 			</ul>

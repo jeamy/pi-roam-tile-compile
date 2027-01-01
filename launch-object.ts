@@ -2,10 +2,7 @@
 // time in the whole Pi, each sent once and written down before it is; what gets no answer is looked for and never sent
 // again. Each goes to the one backend it was looked up at, and is followed there, whatever the table is set to since.
 // Nothing is sent but by a person's call.
-import { createHash } from "node:crypto";
-import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { checkCaller } from "./admin.ts";
+
 import { startDiffers, type Want } from "./ai/acting.ts";
 import { type Carrying, carriedBy } from "./ai/carried.ts";
 import { defaultAddress } from "./backend/address.ts";
@@ -62,7 +59,12 @@ import {
 import type { Started } from "./run-control.ts";
 import { keyOf } from "./run-key.ts";
 import { during, seerOf } from "./see-through.ts";
-import { backendOf, Holds, inTurn, keeperOf, LOST_MS, NOTHING_DELETED, sendOnce, startOf } from "./send-once.ts";
+import { backendOf, NOTHING_DELETED, sendOnce, startOf } from "./send-once.ts";
+import { type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "./shell/objects.ts";
+import { claimOf, Holds, inTurn, keeperOf, LOST_MS } from "./shell/orders.ts";
+import { checkCaller } from "./shell/rights.ts";
+import { createHash } from "./shell/runtime.ts";
+import { ServerRuntime } from "./shell/serve.ts";
 import { sleep } from "./sleep.ts";
 import { planStart, type StartWanted } from "./start-plan.ts";
 import { type Writer, writersInto } from "./writers.ts";
@@ -254,7 +256,7 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 				// Not the caller's signal: once sent it is seen through.
 				let against: StartObstacle | undefined;
 				const sent = await sendOnce(() =>
-					startRun(at, order, AbortSignal.timeout(120_000)).catch((error: unknown) => {
+					startRun(at, order, AbortSignal.timeout(120_000), claimOf(key)).catch((error: unknown) => {
 						against = againstOf(error);
 						throw error;
 					}),
@@ -714,7 +716,7 @@ async function sendDeletion(at: string, run: RunRef, incomplete: boolean): Promi
 	let said: BackendFailure["answer"];
 	const sent = await sendOnce(async () => {
 		try {
-			await deleteRun(at, run, incomplete, AbortSignal.timeout(600_000));
+			await deleteRun(at, run, incomplete, AbortSignal.timeout(600_000), claimOf(run.dir));
 		} catch (error) {
 			if (error instanceof BackendFailure) said = error.answer;
 			throw error;

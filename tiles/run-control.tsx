@@ -1,7 +1,6 @@
 // What the monitor and the parameters offer of resuming and stopping: which phase a run can be entered at, how the last
 // one sent went, and the stop. Only an Admin of the Pi is offered any of it; the server decides it again.
 import { Button } from "@earendil-works/elanor-react";
-import { ConfirmSheet, ErrorLine, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { createContext, useContext, useState } from "react";
 import { useAiWords } from "../ai/state.tsx";
 import { type Entry, isEntry } from "../config/resume.ts";
@@ -10,6 +9,7 @@ import type { PreviewKind } from "../preview/model.ts";
 import type { Ending } from "../protocol.ts";
 import { resumeMessages } from "../resume-messages.ts";
 import type { RunControl, StopLook, Stopped } from "../run-control.ts";
+import { ConfirmSheet, ErrorLine, useAction, useMessages } from "../shell/page.ts";
 import type { Arranger } from "../table-view.tsx";
 import { clock } from "../words.ts";
 import styles from "./resume.module.css";
@@ -49,11 +49,19 @@ export function PhaseName(props: {
 	readonly name: string;
 	readonly reached: boolean;
 	readonly onWhy: (phase: string) => void;
+	/** What it does in a few words, below its name; `""` for none. */
+	readonly label?: string;
 }) {
-	const { name, reached, onWhy } = props;
+	const { name, reached, onWhy, label = "" } = props;
 	const p = useResumeWords();
 	const { arrange, resumable, open } = useControl();
-	if (arrange === undefined || !resumable) return <code>{name}</code>;
+	const words = (
+		<>
+			<code>{name}</code>
+			{label !== "" && <small>{label}</small>}
+		</>
+	);
+	if (arrange === undefined || !resumable) return <span className={styles.phaseWords}>{words}</span>;
 	const entry = isEntry(name) && reached ? name : null;
 	return (
 		<button
@@ -63,7 +71,7 @@ export function PhaseName(props: {
 			onClick={() => (entry === null ? onWhy(name) : open({ from: entry, all: false }))}
 			type="button"
 		>
-			<code>{name}</code>
+			{words}
 		</button>
 	);
 }

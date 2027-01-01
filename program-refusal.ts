@@ -1,5 +1,5 @@
-import { forbidden } from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
+import { forbidden } from "./shell/objects.ts";
 
 /** What someone who isn't an owner gets who would say which program runs. */
 export const programRefused = () =>

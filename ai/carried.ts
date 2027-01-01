@@ -1,10 +1,12 @@
 // The card a start, a resume or a stop was opened from, on the server. It counts once in the whole Pi: it is noted as used
 // before anything is sent, let go when the backend says no, and dismissed there once something was sent, also when no
 // answer came. The backend is never asked to carry it out: it would do by itself what was just sent.
-import type { Context } from "@earendil-works/pi-roam/v1";
+
 import { BackendFailure, problemOf } from "../backend/failure.ts";
 import type { Run, RunRef } from "../contract.ts";
-import { backendOf, type keeperOf } from "../send-once.ts";
+import { backendOf } from "../send-once.ts";
+import type { Context } from "../shell/objects.ts";
+import type { keeperOf } from "../shell/orders.ts";
 import { type Want, wantOf } from "./acting.ts";
 import { codeOf, dismissCard, isCardId, readCard } from "./calls.ts";
 import type { Card } from "./model.ts";

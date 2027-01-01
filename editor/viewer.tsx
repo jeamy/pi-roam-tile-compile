@@ -1,9 +1,9 @@
 // A picture that is zoomed and moved: by wheel, pointer, two fingers, keys and buttons. What lies over it (the frame of a
 // crop) is drawn in the picture's own pixels, so it goes along.
 import { Button, IconButton } from "@earendil-works/elanor-react";
-import { AddIcon } from "@earendil-works/pi-roam/v1/web";
 import {
 	type KeyboardEvent,
+	type MouseEvent,
 	type PointerEvent,
 	type ReactNode,
 	useEffect,
@@ -11,6 +11,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { AddIcon } from "../shell/page.ts";
 import styles from "./editor.module.css";
 import { type Split, SplitLine } from "./split.tsx";
 import { useEditorWords } from "./words.ts";
@@ -63,9 +64,13 @@ export function Viewer(props: {
 	readonly split?: Split | undefined;
 	/** Over the picture; `pixel`: how many of the picture's pixels one of the screen's is. */
 	readonly children?: (pixel: number) => ReactNode;
+	/** Whether `children` take no fingers: the page is scrolled over the picture as if they weren't there. */
+	readonly loose?: boolean;
 	readonly note?: ReactNode;
+	/** Told how large the picture is seen, in the screen's pixels, as it grows. */
+	readonly onEdge?: (edge: number) => void;
 }) {
-	const { url, alt, width, height, split, children, note } = props;
+	const { url, alt, width, height, split, children, loose = false, note, onEdge } = props;
 	const e = useEditorWords();
 	const stage = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ width: 0, height: 0 });
@@ -103,6 +108,11 @@ export function Viewer(props: {
 		return () => element.removeEventListener("wheel", onWheel);
 	}, []);
 
+	const edge = Math.ceil(Math.max(wide, high) * view.zoom * devicePixelRatio);
+	useEffect(() => {
+		if (edge > 0) onEdge?.(edge);
+	}, [edge, onEdge]);
+
 	const fingers = useRef(new Map<number, { readonly x: number; readonly y: number }>());
 	const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
 		if (event.button !== 0) return;
@@ -128,6 +138,22 @@ export function Viewer(props: {
 		look((view) => zoomedBy(view, far(now) / far(before), x, y));
 	};
 	const letGo = (event: PointerEvent) => fingers.current.delete(event.pointerId);
+	/** Two taps enlarge the picture where they are, and show all of it again. */
+	const tapped = useRef({ time: 0, x: 0, y: 0 });
+	const onClick = (event: MouseEvent<HTMLDivElement>) => {
+		const { timeStamp: time, clientX: x, clientY: y } = event;
+		const isMine = children === undefined || loose;
+		// Cast: a click is a pointer's event.
+		if (!isMine || (event.nativeEvent as globalThis.PointerEvent).pointerType !== "touch") return;
+		const { time: before, x: wasX, y: wasY } = tapped.current;
+		const isSecond = time - before < 350 && Math.hypot(x - wasX, y - wasY) < 30;
+		tapped.current = isSecond ? { time: 0, x: 0, y: 0 } : { time, x, y };
+		if (!isSecond) return;
+		const box = event.currentTarget.getBoundingClientRect();
+		look((now) =>
+			now.zoom > 1 ? FITTED : zoomedBy(now, 3, x - box.left - box.width / 2, y - box.top - box.height / 2),
+		);
+	};
 
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -160,7 +186,8 @@ export function Viewer(props: {
 				aria-label={e("viewer")}
 				className={styles.stage}
 				data-viewer=""
-				data-zoomed={view.zoom > 1 || children !== undefined ? "" : undefined}
+				data-zoomed={view.zoom > 1 || (children !== undefined && !loose) ? "" : undefined}
+				onClick={onClick}
 				onKeyDown={onKeyDown}
 				onPointerCancel={letGo}
 				onPointerDown={onPointerDown}

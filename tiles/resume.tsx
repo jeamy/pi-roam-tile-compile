@@ -1,22 +1,28 @@
 // The resume of the shown run, large: which open changes it takes over, where it begins, what is computed and replaced,
 // and what speaks against it. Each choice is planned anew by the server; only the last button of the confirmation
 // starts anything, and with exactly what is shown.
+
 import { Button } from "@earendil-works/elanor-react";
-import { ConfirmSheet, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type Difference, resumeDiffers } from "../ai/acting.ts";
 import { CarriedNote, Differences, useCardNote, useCarry } from "../ai/acting-card.tsx";
 import { useAiWords } from "../ai/state.tsx";
 import { type Entry, isEarlier } from "../config/resume.ts";
+import { configMessages } from "../config-messages.ts";
 import type { Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
+import { Foot } from "../mobile/foot.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
 import { usePreviewWords } from "../preview/words.ts";
 import type { Obstacle, Option, Plan, Released, Started, Unclear } from "../run-control.ts";
+import { ConfirmSheet, ErrorLine, useAction, useMessages } from "../shell/page.ts";
 import type { Arranger } from "../table-view.tsx";
 import { clock, useWords, type Words } from "../words.ts";
 import { shownValue, useLabel } from "./param.tsx";
+import { Path } from "./path.tsx";
 import { Programs } from "./programs.tsx";
 import styles from "./resume.module.css";
+import { ConfigText } from "./resume-text.tsx";
 import { useControl, useResumeWords } from "./run-control.tsx";
 import { type Pick, pickOf, picksOf, reconciled, type Selection } from "./selection.ts";
 
@@ -45,6 +51,7 @@ function Planned(props: {
 }) {
 	const { monitor, selection, onSelect, arrange, onStarted } = props;
 	const p = useResumeWords();
+	const c = useMessages(configMessages).t;
 	const { draft } = useDesk();
 	const planning = useAction(arrange);
 	const [plan, setPlan] = useState<Plan>();
@@ -52,6 +59,8 @@ function Planned(props: {
 	const [tried, setTried] = useState(0);
 	const [asking, setAsking] = useState(false);
 	const [went, setWent] = useState<Started>();
+	/** The config as written by hand, in the place of the chosen changes. */
+	const [text, setText] = useState<string | null>(null);
 	const label = useLabel();
 	const { id, dir } = monitor.run;
 	const { from, picked, unticked, had } = selection;
@@ -69,9 +78,13 @@ function Planned(props: {
 	const look = useEffectEvent(async (isOld: () => boolean) => {
 		setBusy(true);
 		const paths = picked === null ? null : Object.keys(picked);
-		const result = await planning.overlap((ctx) => arrange.planResume({ run: { id, dir }, paths, from }, ctx));
+		const written = text === null ? {} : { text };
+		const result = await planning.overlap((ctx) =>
+			arrange.planResume({ run: { id, dir }, paths, from, ...written }, ctx),
+		);
 		if (isOld()) return;
-		if (result.kind === "done" && result.value.kind !== "failed") {
+		// A text's changes are not the picks: they stay as they were for when it is left.
+		if (text === null && result.kind === "done" && result.value.kind !== "failed") {
 			const next = reconciled(selection, result.value);
 			if (next !== selection) {
 				onSelect(next);
@@ -93,7 +106,7 @@ function Planned(props: {
 			old = true;
 			clearTimeout(soon);
 		};
-	}, [asked, from, tried, draft.rev, id, dir, monitor.state]);
+	}, [asked, from, text, tried, draft.rev, id, dir, monitor.state]);
 
 	const options = plan?.options ?? [];
 	const toggle = (option: Option, on: boolean) => {
@@ -110,6 +123,19 @@ function Planned(props: {
 		});
 	};
 	const ready = plan !== undefined && plan.kind === "ready" && !busy;
+	const isTouched = useIsTouched();
+	const deciding = (
+		<>
+			{plan?.from != null && (
+				<Button data-resume-go="" disabled={!ready} hierarchy="primary" onClick={() => setAsking(true)}>
+					{p("go", plan.from)}
+				</Button>
+			)}
+			<Button data-resume-again="" disabled={busy} hierarchy="tertiary" onClick={() => setTried((n) => n + 1)}>
+				{p("again")}
+			</Button>
+		</>
+	);
 	return (
 		<div className={styles.resume} data-resume={busy ? "busy" : (plan?.kind ?? "none")}>
 			{went !== undefined && (
@@ -131,7 +157,25 @@ function Planned(props: {
 			)}
 			<div className={styles.columns}>
 				<div className={styles.column}>
-					<Options busy={busy} onToggle={toggle} plan={plan} />
+					{text === null ? (
+						<Options busy={busy} onToggle={toggle} plan={plan} />
+					) : (
+						<Panel title={c("textChanges")}>
+							<div data-text-changes="">
+								<Changes list={plan?.options ?? []} />
+							</div>
+						</Panel>
+					)}
+					<ConfigText
+						arrange={arrange}
+						onText={(next) => {
+							setText(next);
+							// The text says itself from which phase on it counts.
+							onSelect({ ...selection, from: null });
+						}}
+						run={{ id, dir }}
+						text={text}
+					/>
 					<Entries busy={busy} onEntry={(from) => onSelect({ ...selection, from })} plan={plan} />
 				</div>
 				<div className={styles.column}>
@@ -144,26 +188,14 @@ function Planned(props: {
 						) : (
 							<Verdict arrange={arrange} onFreed={() => setTried((n) => n + 1)} plan={plan} />
 						)}
-						<div className={styles.actions}>
-							{plan?.from != null && (
-								<Button data-resume-go="" disabled={!ready} hierarchy="primary" onClick={() => setAsking(true)}>
-									{p("go", plan.from)}
-								</Button>
-							)}
-							<Button
-								data-resume-again=""
-								disabled={busy}
-								hierarchy="tertiary"
-								onClick={() => setTried((n) => n + 1)}
-							>
-								{p("again")}
-							</Button>
-						</div>
+						{!isTouched && <div className={styles.actions}>{deciding}</div>}
 					</Panel>
 				</div>
 			</div>
+			{isTouched && <Foot>{deciding}</Foot>}
 			{asking && plan !== undefined && plan.from !== null && (
 				<Confirm
+					text={text}
 					arrange={arrange}
 					card={card?.card}
 					differing={differing}
@@ -186,6 +218,8 @@ function Planned(props: {
 /** The one place a resume is started from: with the plan as it was when this opened. */
 function Confirm(props: {
 	readonly plan: Plan;
+	/** The config written by hand the plan is of, null without one. */
+	readonly text: string | null;
 	readonly name: string;
 	readonly arrange: Arranger;
 	/** The AI's card it was opened from. */
@@ -199,6 +233,7 @@ function Confirm(props: {
 	const p = useResumeWords();
 	// What a person reads here is what is started, whatever is planned behind it meanwhile.
 	const [plan] = useState(props.plan);
+	const [written] = useState(props.text);
 	const [beside, setBeside] = useState(false);
 	const [missed, setMissed] = useState(false);
 	const { run, from, token, options, others, rerun, files } = plan;
@@ -214,7 +249,7 @@ function Confirm(props: {
 					setMissed(true);
 					throw new Error(p("started", "beside", ""));
 				}
-				const of = card === undefined ? {} : { card };
+				const of = { ...(card === undefined ? {} : { card }), ...(written === null ? {} : { text: written }) };
 				onWent(await arrange.startResume({ run, paths, from, token, besideRun: beside, ...of }, ctx), plan);
 			}}
 			text={p("confirmText", name, rerun.length, files.length)}
@@ -416,7 +451,9 @@ function Consequences({ plan }: { readonly plan: Plan }) {
 					<ul className={styles.list}>
 						{files.map(({ path, size }) => (
 							<li key={path}>
-								<code>{path}</code>
+								<code>
+									<Path of={path} />
+								</code>
 								{size !== null && <small>{sizeOf(t, size)}</small>}
 							</li>
 						))}

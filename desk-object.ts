@@ -1,10 +1,8 @@
 // The desk as an object of the server: the config and its draft, the scan of the lights, and the ways to the backend for
 // them. Who may ask for what is `server.ts`'s to say.
 
-import { type Context, type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { defaultAddress } from "./backend/address.ts";
-import { type Preset, readCurrent, readHelp } from "./backend/config.ts";
+import { type Preset, readCurrent, readHelp, readVersion, readVersions } from "./backend/config.ts";
 import { BackendFailure, isAway } from "./backend/failure.ts";
 import { readConfig, readRuns } from "./backend/http.ts";
 import { readFolder, readScan, type ScanJob, startScan } from "./backend/scan.ts";
@@ -23,6 +21,7 @@ import {
 	settled,
 	withSituation,
 	withValues,
+	withWhole,
 } from "./config/draft.ts";
 import { scanned } from "./config/lights.ts";
 import { readValue } from "./config/values.ts";
@@ -45,7 +44,10 @@ import { isProgramKey, PROGRAM_KEYS } from "./programs.ts";
 import { whileThere } from "./released.ts";
 import { reviewDraft, saveDraft } from "./save.ts";
 import { seerOf } from "./see-through.ts";
+import { type Context, type Ctx, type FacetHost, invalid, type PiRoamPrincipal } from "./shell/objects.ts";
+import { ServerRuntime } from "./shell/serve.ts";
 import { sleep } from "./sleep.ts";
+import { saveTemplate } from "./template.ts";
 
 const LINGER_MS = 10_000;
 const SCAN_MS = 1500;
@@ -226,6 +228,33 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 				}
 				return null;
 			};
+			/**
+			 * Takes a config's values into the draft as `read` gives them. Who isn't an owner takes them but those that name
+			 * a program: they stay as they were.
+			 */
+			async function takeIn(
+				read: (now: StoredDraft) => ReturnType<typeof withValues>,
+				owner: boolean,
+				ctx: Parameters<typeof draft.update>[1],
+			) {
+				let loaded: ReturnType<typeof withValues>;
+				let programs: readonly string[] = [];
+				await change((now) => {
+					loaded = read(now);
+					if (loaded === undefined || owner) return loaded?.draft ?? now;
+					programs = PROGRAM_KEYS.filter((key) => loaded!.draft.edits[key]?.json !== now.edits[key]?.json);
+					const edits = { ...loaded.draft.edits };
+					for (const key of programs) {
+						const before = now.edits[key];
+						if (before === undefined) delete edits[key];
+						else edits[key] = before;
+					}
+					return { ...loaded.draft, edits };
+				}, ctx);
+				if (loaded === undefined) throw notRead();
+				const changed = loaded.changed - programs.length;
+				return { changed, unknown: loaded.unknown, programs: [...programs] };
+			}
 			const confirm = (path: string, value: string, ctx: Parameters<typeof confirmed.update>[1]) =>
 				isProgramKey(path) ? confirmed.update((now) => ({ ...now, [path]: value }), ctx) : Promise.resolve();
 			const help = new Map<string, { readonly at: number; readonly texts: Promise<Record<string, HelpText>> }>();
@@ -307,24 +336,44 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 						feed.monitor.value,
 						within(ctx),
 					);
-					let loaded: ReturnType<typeof withValues>;
-					let programs: readonly string[] = [];
-					await change((now) => {
-						loaded = withValues(now, on, yaml, preset === null ? "run" : "preset");
-						if (loaded === undefined || owner) return loaded?.draft ?? now;
-						// Who isn't an owner takes the values but those that name a program: they stay as they were.
-						programs = PROGRAM_KEYS.filter((key) => loaded!.draft.edits[key]?.json !== now.edits[key]?.json);
-						const edits = { ...loaded.draft.edits };
-						for (const key of programs) {
-							const before = now.edits[key];
-							if (before === undefined) delete edits[key];
-							else edits[key] = before;
+					const from = preset === null ? "run" : "preset";
+					return takeIn((now) => withValues(now, on, yaml, from), owner, ctx);
+				},
+				saveTemplate: async ({ name, replace }, ctx) => {
+					const { current } = ground();
+					const now = draftNow();
+					const result = await saveTemplate({
+						...{ address: reachable(), draft: now, basis: basisOf(now, current), name, replace },
+						confirmed: confirmed.value.value,
+						signal: within(ctx),
+					});
+					// The list of presets has it now.
+					if (result.kind === "saved") watch.value.retry();
+					return result;
+				},
+				versions: async (ctx) => {
+					const { current } = ground();
+					const kept = await readVersions(reachable(), within(ctx));
+					// Those of the shared config: a run's are offered where it is resumed.
+					return kept
+						.filter(({ path }) => path === current.source)
+						.map(({ id, at, source }) => ({ id, at, source }));
+				},
+				restore: async ({ version, owner }, ctx) => {
+					const on = ground();
+					let yaml = "";
+					if (version !== null) {
+						try {
+							yaml = await readVersion(reachable(), version, within(ctx));
+						} catch (error) {
+							if (!(error instanceof BackendFailure)) throw error;
+							throw invalid("args", "tile-compile: the version can't be read", {
+								message: messages.message("valuesNotRead"),
+							});
 						}
-						return { ...loaded.draft, edits };
-					}, ctx);
-					if (loaded === undefined) throw notRead();
-					const changed = loaded.changed - programs.length;
-					return { changed, unknown: loaded.unknown, programs: [...programs] };
+					}
+					const from = version === null ? "default" : "preset";
+					return takeIn((now) => withWhole(now, on, yaml, from), owner, ctx);
 				},
 				rebase: ({ theirs }, ctx) => {
 					const on = ground();
@@ -354,8 +403,9 @@ export function serveDesk(host: FacetHost<PiRoamPrincipal>): void {
 					if (starting || scan.value.value.scan.state === "running") {
 						throw invalid("args", "tile-compile: a scan goes on", { message: messages.message("scanGoesOn") });
 					}
-					const { input, filters, object, framesMin } = lights.value.value;
-					const folders = scanned(input, filters, modeOf(known.value, draftNow()));
+					const form = lights.value.value;
+					const { object, framesMin } = form;
+					const folders = scanned(form, modeOf(known.value, draftNow()));
 					if (folders.length === 0) {
 						throw invalid("args", "tile-compile: no folder to scan", { message: messages.message("noInput") });
 					}

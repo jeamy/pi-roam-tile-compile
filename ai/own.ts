@@ -1,9 +1,10 @@
 // The two objects a page holds for the AI. Neither is a member of the table: whoever makes a session is an Admin there
 // and could take a table along, but asking costs the owner's money. So each has an admission of its own (`access.ts`):
 // the talk for an Admin of the Pi who may read the table, the settings with their keys for an owner alone.
-import { arr, bool, method, nul, obj, Server, str, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
+
 import { TableId } from "../contract.ts";
 import { tileCompilePlugin } from "../plugin.ts";
+import { arr, bool, method, nul, obj, Server, str, union, WorkspaceId } from "../shell/objects.ts";
 import {
 	Answer,
 	Applied,
@@ -73,6 +74,12 @@ export const AiTalk = tileCompilePlugin.remote("ai-talk", {
 		learned: method(undefined, arr(Learned)),
 		snapshots: method(obj({ uid: Uid }), arr(Snapshot)),
 		snapshot: method(obj({ uid: Uid, id: str({ min: 1, max: 200 }) }), str()),
+		/** Lets an MCP client read a subject for a while. */
+		share: method(obj({ ref: str({ min: 1, max: 60 }) }), obj({ id: str(), until: str() })),
+		/** A data address of the archived picture of a run. */
+		preview: method(obj({ uid: Uid }), str()),
+		/** Tells the archive the folder a moved run is in now. */
+		relink: method(obj({ uid: Uid, dir: str({ min: 1, max: 4096 }) })),
 		/** Leaves a run out of what is learned from, `why` null taking it in again. */
 		exclude: method(obj({ uid: Uid, why: union([Exclusion, nul()]) })),
 	},

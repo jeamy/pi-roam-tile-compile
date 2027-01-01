@@ -75,6 +75,23 @@ export async function readActive(address: string, run: RunRef, signal: AbortSign
 		});
 }
 
+/** The versions a run's folder keeps of its config, the newest first. The route finds the run by its id. */
+export async function readRunVersions(address: string, run: RunRef, signal: AbortSignal) {
+	const answer = await json(address, `/api/runs/${idSegment(run.id)}/config-revisions`, DRY, signal);
+	if (!isFields(answer) || !Array.isArray(answer.items)) throw bad("the run's versions");
+	if (textOf(answer.run_dir, 4096) !== run.dir) throw new BackendFailure("otherFolder", "versions of another folder");
+	return answer.items.filter(isFields).map((item) => ({
+		...{ id: textOf(item.revision_id, 100), at: textOf(item.created_at, 40), source: textOf(item.source, 60) },
+	}));
+}
+
+export async function readRunVersion(address: string, run: RunRef, id: string, signal: AbortSignal): Promise<string> {
+	const path = `/api/runs/${idSegment(run.id)}/config-revisions/${encodeURIComponent(id)}`;
+	const answer = await json(address, path, DRY, signal);
+	if (!isFields(answer) || typeof answer.config !== "string") throw bad("the version");
+	return answer.config;
+}
+
 const resumePath = (run: RunRef) => `/api/runs/${idSegment(run.id)}/resume`;
 const bodyOf = (run: RunRef, from: Entry, yaml: string | null) => ({
 	from_phase: from,
@@ -103,8 +120,9 @@ export async function resumeRun(
 	from: Entry,
 	yaml: string | null,
 	signal: AbortSignal,
+	claim: Fields = {},
 ): Promise<string> {
-	const answer = await json(address, resumePath(run), SEND, signal, bodyOf(run, from, yaml));
+	const answer = await json(address, resumePath(run), SEND, signal, { ...bodyOf(run, from, yaml), ...claim });
 	const job = isFields(answer) && answer.run_id === run.id ? textOf(answer.job_id, 200) : "";
 	if (job === "") throw bad("the resume");
 	return job;

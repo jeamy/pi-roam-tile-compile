@@ -1,8 +1,9 @@
 // How a run ended that has no result, in one line for the tiles and the list, and in full for the log.
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
+
 import { knownIn } from "../known-messages.ts";
 import type { Ending } from "../protocol.ts";
 import { protocolMessages } from "../protocol-messages.ts";
+import { useMessages } from "../shell/page.ts";
 import { clock, dayTime, useWords, type Words } from "../words.ts";
 import { Facts } from "./parts.tsx";
 import styles from "./protocol.module.css";

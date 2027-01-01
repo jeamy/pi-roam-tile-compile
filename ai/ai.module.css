@@ -344,6 +344,107 @@
 	border-radius: var(--semantic-dimension-radius-medium);
 }
 
+/* Under a finger: the parts of the AI as tabs, the talk above its question. */
+.whole,
+.whole > div,
+.partTalk {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.whole .tabs {
+	flex: none;
+	margin: 0;
+	padding-inline: 10px;
+	scrollbar-width: none;
+}
+
+.partTalk[hidden] {
+	display: none;
+}
+
+.partScrolled,
+.chat {
+	flex: 1;
+	min-block-size: 0;
+	padding: 12px var(--edge, 14px) 18px;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+}
+
+.chat > * {
+	max-inline-size: 48rem;
+	margin-inline: auto;
+}
+
+.askedWith {
+	margin-block-end: 10px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.askedWith > summary {
+	display: flex;
+	align-items: center;
+	color: var(--semantic-color-text-link);
+	cursor: pointer;
+}
+
+/* As high as what is typed needs it, and never the whole page. */
+.ask {
+	flex: none;
+	max-block-size: 80%;
+	padding: 8px var(--edge, 14px) 10px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+}
+
+.ask > .composer {
+	max-inline-size: 48rem;
+	margin-inline: auto;
+	padding: 0;
+	border: 0;
+}
+
+/* A phone on its side, or with its keyboard: the question and its button share a line. */
+@container (height < 24rem) {
+	.ask > .composer {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 0 10px;
+		align-items: end;
+	}
+
+	.ask > .composer > * {
+		grid-column: 1 / -1;
+	}
+
+	.ask > .composer > label {
+		display: none;
+	}
+
+	.ask > .composer > textarea {
+		grid-column: 1;
+	}
+
+	.ask > .composer > [data-ai-decide] {
+		grid-row: auto;
+		grid-column: 2;
+		margin: 0;
+	}
+}
+
+.short > summary {
+	display: flex;
+	align-items: center;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+
 @media (width < 48rem) {
 	/* A parameter over the whole width, its three values below it. */
 	.values :is(thead, tbody) {

@@ -203,3 +203,30 @@
 .stop {
 	margin-block-start: 10px;
 }
+
+.text {
+	inline-size: 100%;
+	box-sizing: border-box;
+	font-family: ui-monospace, monospace;
+	font-size: 0.875rem;
+}
+
+.panel select {
+	min-block-size: 2.5rem;
+	max-inline-size: 100%;
+}
+
+.phaseWords,
+.phaseName {
+	display: grid;
+	justify-items: start;
+	min-inline-size: 0;
+}
+
+.phaseWords small,
+.phaseName small {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	text-align: start;
+	text-decoration: none;
+}

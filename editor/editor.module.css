@@ -15,7 +15,8 @@
 	overflow-wrap: anywhere;
 }
 
-.row {
+.row,
+.decide {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 7px;
@@ -90,6 +91,10 @@
 
 .foot {
 	order: 1;
+}
+
+.rest {
+	display: contents;
 }
 
 @container (inline-size >= 52rem) {
@@ -539,16 +544,294 @@
 	fill: var(--semantic-color-text-primary);
 }
 
-@media (width < 48rem) {
-	.stage {
-		max-block-size: 36vh;
+/* Under a finger: the picture stays at the top, or on the left where there is no height, and the rest is scrolled. */
+.whole {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0;
+	align-items: stretch;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.whole > .pictureSide {
+	position: static;
+	display: grid;
+	flex: none;
+	grid-template-rows: minmax(0, 1fr) auto;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0;
+	align-content: stretch;
+	block-size: calc(var(--tall) * 100cqh);
+	min-inline-size: 0;
+	padding: 0;
+}
+
+/* Without a picture there is nothing to give the room to. */
+.whole > .pictureSide:has(.empty) {
+	block-size: auto;
+	min-block-size: 24cqh;
+}
+
+.whole > .pictureSide:has(.empty) + .edge {
+	display: none;
+}
+
+.edge {
+	position: relative;
+	z-index: 1;
+	display: grid;
+	flex: none;
+	place-items: center;
+	block-size: 20px;
+	border-block: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+	cursor: ns-resize;
+	touch-action: none;
+}
+
+.edge::before {
+	inline-size: 40px;
+	block-size: 4px;
+	border-radius: 2px;
+	background: var(--semantic-color-border-primary);
+	content: "";
+}
+
+/* As large as a finger needs it, over what lies beside it. */
+.edge::after {
+	position: absolute;
+	inset: -12px 0;
+	content: "";
+}
+
+.edge:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+
+.whole > .rest {
+	position: relative;
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 12px;
+	min-block-size: 0;
+	min-inline-size: 0;
+	padding: 12px 12px 18px;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+}
+
+.whole > .viewer {
+	flex: 1;
+}
+
+.whole .viewer {
+	position: relative;
+	grid-template-rows: minmax(0, 1fr);
+	min-block-size: 0;
+}
+
+.whole .stage {
+	max-block-size: none;
+	aspect-ratio: auto;
+	border-radius: 0;
+	/* Nothing is scrolled by it: two fingers on it are the picture's alone. */
+	touch-action: none;
+}
+
+/* On the picture, whose upper edge has room for it. */
+.whole .zoom {
+	position: absolute;
+	inset-block-start: 4px;
+	inset-inline-end: 4px;
+	gap: 0;
+	padding-inline-end: 8px;
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-canvas);
+}
+
+/* A frame is taken anywhere on the picture: nothing lies over it then. */
+.whole .viewer:has(.crop) .zoom {
+	position: static;
+	justify-self: end;
+}
+
+.whole .badge {
+	inset-block: auto 8px;
+}
+
+.whole .empty {
+	min-block-size: 0;
+	border: 0;
+	border-radius: 0;
+}
+
+/* Below the picture: taking back, and what is compared. */
+.under {
+	display: flex;
+	gap: 2px;
+	align-items: center;
+	min-inline-size: 0;
+	padding: 2px 4px;
+	background: var(--semantic-color-background-canvas);
+}
+
+.under > :last-child {
+	margin-inline-start: auto;
+}
+
+/* Its names keep their length: what has no room is scrolled to. */
+.under > :not(button) {
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.under [data-compare] {
+	flex: none;
+	inline-size: auto;
+	padding-inline: 10px;
+	white-space: nowrap;
+}
+
+.under > button {
+	display: grid;
+	flex: none;
+	place-items: center;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+}
+
+.under > button:disabled {
+	opacity: 0.35;
+}
+
+/* What decides over a command stays at hand however long its settings are. */
+.whole .decide {
+	position: sticky;
+	inset-block-end: -18px;
+	z-index: 1;
+	margin: 0 -12px -12px;
+	padding: 8px 12px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+}
+
+@container (aspect-ratio > 1.15) {
+	.whole {
+		flex-direction: row;
 	}
 
-	.chips button,
-	.number,
-	.text,
-	.part select,
-	.option select {
-		min-block-size: 40px;
+	.whole > .pictureSide {
+		inline-size: calc(var(--wide) * 100cqw);
+		block-size: auto;
 	}
+
+	.edge {
+		inline-size: 20px;
+		block-size: auto;
+		border-block: 0;
+		border-inline: 1px solid var(--semantic-color-border-secondary);
+		cursor: ew-resize;
+	}
+
+	.edge::before {
+		inline-size: 4px;
+		block-size: 40px;
+	}
+
+	.edge::after {
+		inset: 0 -12px;
+	}
+}
+
+/* Where a finger takes what is drawn smaller. */
+.grasp {
+	fill: transparent;
+	cursor: pointer;
+}
+
+.aiMark {
+	padding: 1px 7px;
+	border: 1px solid var(--semantic-color-text-information);
+	border-radius: 999px;
+	color: var(--semantic-color-text-information);
+}
+
+/* The run shown, in the place of an edit */
+.follow {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 8px;
+}
+
+.follow :is(p, output:empty) {
+	margin: 0;
+}
+
+.follow output:empty {
+	display: none;
+}
+
+.computing {
+	display: grid;
+	gap: 4px;
+}
+
+.computing b {
+	color: var(--semantic-color-text-warning);
+}
+
+.computing progress {
+	inline-size: 100%;
+	accent-color: var(--semantic-color-text-positive);
+}
+
+.other {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0 8px;
+	align-items: center;
+	padding-block-start: 6px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-secondary);
+	overflow-wrap: anywhere;
+}
+
+.whole > .pictureSide > :not(.empty, .viewer, .under) {
+	block-size: 100%;
+	aspect-ratio: auto;
+	border-radius: 0;
+}
+
+.more > summary,
+.remembered > summary {
+	display: flex;
+	align-items: center;
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+}
+
+.more > summary::before,
+.remembered > summary::before {
+	margin-inline-end: 6px;
+	content: "▸";
+}
+
+.more[open] > summary::before,
+.remembered[open] > summary::before {
+	content: "▾";
+}
+
+.more > :not(summary) {
+	margin-block: 6px 0;
+}
+
+.remembered {
+	padding-block-start: 8px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
 }

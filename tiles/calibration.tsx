@@ -1,7 +1,9 @@
 // The calibration: Bias, Dark and Flat, each a folder or a master, in the same draft the parameters edit. The dark is
 // compared with the lights by what headers and names say; what neither says is named, never assumed.
+
 import { Button } from "@earendil-works/elanor-react";
 import { FLAT_PATTERN, isOwn } from "../config/flats.ts";
+import { rowsOf } from "../config/lights.ts";
 import {
 	exposureTolerance,
 	fitsWithin,
@@ -14,6 +16,7 @@ import {
 import { namedIn } from "../config/named.ts";
 import type { ScanResult } from "../contract.ts";
 import { type Desk, useDesk } from "../desk.tsx";
+import { useIsTouched } from "../mobile/shape.ts";
 import { useWords, type Words } from "../words.ts";
 import styles from "./desk.module.css";
 import { Labelled, Switch } from "./fields.tsx";
@@ -36,6 +39,26 @@ const textAt = ({ valueAt }: Desk, key: string) => {
 const sourceOf = (desk: Desk, kind: Kind) =>
 	textAt(desk, isOn(desk, `${kind}_use_master`) ? `${kind}_master` : FOLDERS[kind]);
 
+/** The filters of a queue, each divided by its own flats, and how many of them have some. */
+function flatFilters(desk: Desk) {
+	const mode = desk.valueAt("data.color_mode") ?? '""';
+	const filters = rowsOf(desk.lights, String(JSON.parse(mode)));
+	return { filters: filters.length, own: filters.filter(({ flat }) => isOwn(flat)).length };
+}
+
+/** Whether `kind` is on with nothing to take its frames from. */
+function lacksSource(desk: Desk, kind: Kind): boolean {
+	if (!isOn(desk, `use_${kind}`) || sourceOf(desk, kind) !== "") return false;
+	const { filters, own } = flatFilters(desk);
+	return kind !== "flat" || own === 0 || own < filters;
+}
+
+/** How many kinds are on, and how many of those have nothing to take frames from. */
+export const calibrationCounts = (desk: Desk) => ({
+	calibrations: KINDS.filter((kind) => isOn(desk, `use_${kind}`)).length,
+	sourceless: KINDS.filter((kind) => lacksSource(desk, kind)).length,
+});
+
 export function CalibrationTile() {
 	return KINDS.map((kind) => <Source key={kind} kind={kind} />);
 }
@@ -44,6 +67,7 @@ function Source({ kind }: { readonly kind: Kind }) {
 	const t = useWords();
 	const desk = useDesk();
 	const { byPath, doing } = desk;
+	const isTouched = useIsTouched();
 	const use = at(`use_${kind}`);
 	const useMaster = at(`${kind}_use_master`);
 	if (!byPath.has(use)) return null; // a backend without it
@@ -53,45 +77,70 @@ function Source({ kind }: { readonly kind: Kind }) {
 	const missing = sourceOf(desk, kind) === "";
 	const name = t(kind);
 	const flatPattern = kind === "flat" && !master ? byPath.get(FLAT_PATTERN) : undefined;
-	// Each filter of a queue is divided by its own.
-	const filters = kind === "flat" && desk.valueAt("data.color_mode") === '"MONO"' ? desk.lights.filters : [];
-	const own = filters.filter(({ flat }) => isOwn(flat)).length;
-	const isMissing = on && missing && (own === 0 || own < filters.length);
-	return (
-		<section aria-label={name} className={styles.source} data-source={kind}>
-			<header>
-				<Switch
-					disabled={doing === undefined}
-					field={use}
-					label={name}
-					on={on}
-					onSwitch={(next) => void doing?.edit({ [use]: String(next) }, "hand")}
-				/>
-				<b>{name}</b>
-				<select
-					aria-label={`${name}: ${t("filterFolder")} / ${t("sourceMaster")}`}
-					className={styles.input}
-					data-field={useMaster}
-					disabled={doing === undefined || !byPath.has(useMaster)}
-					onChange={(event) => void doing?.edit({ [useMaster]: event.currentTarget.value }, "hand")}
-					value={String(master)}
-				>
-					<option value="false">{t("sourceFolder")}</option>
-					<option value="true">{t("sourceMaster")}</option>
-				</select>
-			</header>
+	const { filters, own } = kind === "flat" ? flatFilters(desk) : { filters: 0, own: 0 };
+	const isMissing = lacksSource(desk, kind);
+	const toggle = (
+		<Switch
+			disabled={doing === undefined}
+			field={use}
+			label={name}
+			on={on}
+			onSwitch={(next) => void doing?.edit({ [use]: String(next) }, "hand")}
+		/>
+	);
+	const from = (
+		<select
+			aria-label={`${name}: ${t("filterFolder")} / ${t("sourceMaster")}`}
+			className={styles.input}
+			data-field={useMaster}
+			disabled={doing === undefined || !byPath.has(useMaster)}
+			onChange={(event) => void doing?.edit({ [useMaster]: event.currentTarget.value }, "hand")}
+			value={String(master)}
+		>
+			<option value="false">{t("sourceFolder")}</option>
+			<option value="true">{t("sourceMaster")}</option>
+		</select>
+	);
+	const settings = (
+		<>
 			{source !== undefined && <ParamField param={source} />}
 			{flatPattern !== undefined && (
 				<Labelled label={t("filterFlatPattern")}>{(id) => <ParamField id={id} param={flatPattern} />}</Labelled>
 			)}
 			{isMissing && <p className={styles.warning}>{t("sourceMissing")}</p>}
-			{on && filters.length > 1 && (
-				<p className={own < filters.length ? styles.warning : styles.quiet} data-flats-own={own}>
-					{t("flatsPerFilter", own, filters.length)}
+			{on && filters > 1 && (
+				<p className={own < filters ? styles.warning : styles.quiet} data-flats-own={own}>
+					{t("flatsPerFilter", own, filters)}
 				</p>
 			)}
 			{kind === "dark" && on && !missing && <DarkMatch source={sourceOf(desk, "dark")} />}
 			{kind === "dark" && <DarkScale />}
+		</>
+	);
+	// A card of its own under a finger, and only its switch while it is off.
+	return isTouched ? (
+		<section aria-label={name} className={styles.sourceCard} data-source={kind}>
+			<header>
+				<b>{name}</b>
+				{toggle}
+			</header>
+			{on ? (
+				<>
+					{from}
+					{settings}
+				</>
+			) : (
+				<p className={styles.quiet}>{t("unused")}</p>
+			)}
+		</section>
+	) : (
+		<section aria-label={name} className={styles.source} data-source={kind}>
+			<header>
+				{toggle}
+				<b>{name}</b>
+				{from}
+			</header>
+			{settings}
 		</section>
 	);
 }

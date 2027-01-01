@@ -1,7 +1,7 @@
 // A new run, before anyone confirms it: which folders with how many files, which config, what differs from the last run
 // over the same folder, and what speaks against it. A start makes the plan again and is sent only when it is the very
 // one a person confirmed. Nothing here starts or saves anything.
-import { createHash } from "node:crypto";
+
 import { hashOf, readCurrent } from "./backend/config.ts";
 import { BackendFailure, problemOf } from "./backend/failure.ts";
 import { readConfig, readLogHead } from "./backend/http.ts";
@@ -32,13 +32,14 @@ import {
 	settledFlat,
 	USE_FLAT,
 } from "./config/flats.ts";
-import { scanned } from "./config/lights.ts";
+import { isListed, rowsOf, scanned } from "./config/lights.ts";
 import { matches, queueIds, runName, sanitized } from "./config/run-names.ts";
 import { configValues, withChanges } from "./config/yaml.ts";
 import type { ConfigChange, Lights, Run, Scan } from "./contract.ts";
 import type { ConfigChoice, StartHint, StartObstacle, StartPlan } from "./launch.ts";
 import { programChanges, programsOf } from "./programs.ts";
 import { keyOf } from "./run-key.ts";
+import { createHash } from "./shell/runtime.ts";
 
 /** What the table knows as a plan is made. */
 export type StartTable = {
@@ -122,11 +123,14 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 	const mode = textOf("data.color_mode");
 
 	// What is computed, each folder read as it is now.
-	const filters = mode === "MONO" ? lights.filters : [];
+	const listed = isListed(lights, mode) ? lights.filters : [];
+	const filters = rowsOf(lights, mode);
+	// With every row off nothing is chosen: the folder above the list is not meant then.
+	if (listed.length > 0 && filters.length === 0) against("allOff");
 	const alone = filters.find(({ id }) => id === filter);
 	const queue = filters.length > 0 && alone === undefined;
 	const wanted =
-		filters.length > 0
+		listed.length > 0
 			? (alone === undefined ? filters : [alone]).map(({ name, folder, pattern, flat }) => ({
 					flat,
 					filter: name.trim(),
@@ -242,7 +246,7 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 
 	// The table's own scan: a job of another table or page says nothing of these lights.
 	const { result } = scan;
-	const over = scanned(lights.input, lights.filters, mode);
+	const over = scanned(lights, mode);
 	const ofThese = same(over, scan.folders);
 	const isCurrent = scan.state === "done" && result !== null && ofThese;
 	if (scan.state === "none" || (ofThese && !isCurrent)) hint("noScan");
@@ -308,7 +312,7 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 		name,
 		runsDir: runsDir || ownDir,
 		ownRunsDir: runsDir !== "",
-		last: queue ? null : await lastOver(table, wanted[0]!.folder, valueAt, signal),
+		last: queue || wanted.length === 0 ? null : await lastOver(table, wanted[0]!.folder, valueAt, signal),
 		others,
 		obstacles,
 		hints,

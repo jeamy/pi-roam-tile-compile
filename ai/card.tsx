@@ -3,12 +3,12 @@
 // sent by itself, whatever the AI wrote.
 
 import { Button } from "@earendil-works/elanor-react";
-import { uuidv7 } from "@earendil-works/pi-roam/v1";
 import { useState } from "react";
 import { visible } from "../backend/plain.ts";
 import { readValue, typedOf } from "../config/values.ts";
 import { useDesk } from "../desk.tsx";
 import { isProgramKey } from "../programs.ts";
+import { uuidv7 } from "../shell/objects.ts";
 import desk from "../tiles/desk.module.css";
 import { shownValue, useLabel } from "../tiles/param.tsx";
 import { clock, useWords } from "../words.ts";

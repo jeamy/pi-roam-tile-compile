@@ -1,5 +1,5 @@
 // What every kind of card shares: the calls behind its presses, and what a press came to.
-import { ErrorLine, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, useAction, useHeld } from "../shell/page.ts";
 import desk from "../tiles/desk.module.css";
 import type { Applied } from "./model.ts";
 import { AiTalk } from "./own.ts";

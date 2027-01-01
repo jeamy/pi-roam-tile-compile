@@ -417,6 +417,15 @@ describe("the AI on a desktop", { skip: BROWSER_SKIP }, () => {
 		await says("[data-ai-along]", '"entwurf": 120');
 		assert.match(await typedIn("[data-ai-question]"), /a draft that isn't saved:\nregistration\.star_topk: 80 → 120/);
 		await shot("reference");
+		await click("[data-ai-share] button");
+		await says("[data-ai-shared]", "An MCP client may read this until");
+		// The talk stands beside what it was asked about, and can be shut.
+		await shows("[data-large=parameters] ~ * [data-ai-side]");
+		await click("[data-ai-side-close]");
+		await shows("[data-large=parameters] [data-ai-side-toggle][aria-expanded=false]");
+		await click("[data-ai-side-toggle]");
+		await shows("[data-ai-side] [data-ai-composer]");
+		await shows("[data-ai-side] [data-ai-ready], [data-ai-side] [data-ai-question]");
 		const goes = async (from: () => Promise<unknown>, ask: string, form: string, words?: RegExp) => {
 			await from();
 			await click(ask);
@@ -438,7 +447,26 @@ describe("the AI on a desktop", { skip: BROWSER_SKIP }, () => {
 		};
 		await goes(warnings, "[data-case] [data-ask-ai=log]", "log:night-2:0");
 		assert.equal(backend.ai.questions.length, 0);
-		assert.ok(backend.ai.calls.every(({ call }) => call === "POST /api/ki/bezug"));
+		assert.ok(backend.ai.calls.every(({ call }) => /^POST \/api\/ki\/bezug(\/[^/]+\/freigabe)?$/.test(call)));
+		await clean();
+	});
+
+	it("comes over the step it is asked from on a phone, as a page of its own that shuts", async () => {
+		const browser = await open({ viewport: { ...PHONE, width: 390 } });
+		await click("[data-card=statistics]");
+		await click("[data-ask-ai=file]");
+		await says("[data-full] [data-ai-about] summary", "artefakt:night-2:outputs/");
+		await click("[data-full] [data-ai-ready] button");
+		assert.equal(await typedIn("[data-full] [data-ai-question]"), "What kind of file is this?");
+		assert.equal(await browser.evaluate("document.documentElement.scrollWidth > innerWidth"), false);
+		const wide = await browser.evaluate<number>(
+			'document.querySelector("[data-full] [data-ai-question]").getBoundingClientRect().width',
+		);
+		assert.ok(wide > 280, `the question has the page's width: ${wide}`);
+		await shot("side-phone");
+		await click("[data-full-close]");
+		await gone("[data-full]");
+		assert.equal(backend.ai.questions.length, 0);
 		await clean();
 	});
 
@@ -480,6 +508,8 @@ describe("the AI on a desktop", { skip: BROWSER_SKIP }, () => {
 		await shows("[data-ai-settings]");
 		await shot("settings");
 		await says("[data-ai-backend]", backend.address);
+		await says("[data-ai-mcp-command]", "claude mcp add --transport http tile-compile http://127.0.0.1:8080/mcp");
+		await shows("[data-ai-mcp-open]");
 		await says("[data-ai-key]", `Goes to the backend ${backend.address} and`);
 		await says("[data-ai-key]", "The backend sends it to https://ai.example alone.");
 		const key = "sk-invented-0123456789";

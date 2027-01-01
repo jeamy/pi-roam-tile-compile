@@ -1,5 +1,5 @@
 // The tools' texts on the page, and figures as they are written there.
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useMessages } from "../shell/page.ts";
 import type { Words } from "../words.ts";
 import { toolMessages } from "./messages.ts";
 

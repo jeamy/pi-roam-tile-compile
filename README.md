@@ -156,6 +156,9 @@ With colour mode MONO and filters, one run per filter is started, one after the 
 The table goes along from one to the next, as long as nobody looks at another run. The backend ends the queue at the first
 run that fails. **Stop queue** ends the run in progress and all that wait.
 
+Other lights can be queued too: tick **Several folders, one run each** and list a folder per run, for example one per night.
+A name is optional; flats work as for filters. A row whose **Compute** tick is off is kept, but neither scanned nor computed.
+
 **A queue needs a tile_compile whose runner takes ids with a slash.** One that doesn't ends at the first filter with
 `FORWARD_RUN_INVALID_ID`. The table offers queues only where `GET /api/app/constants` lists `nested_run_id` in `features`.
 Without it each filter can be started alone, as `<name>_<filter>`. Such a run takes all files of its folder, so a filter
@@ -197,6 +200,23 @@ compare them, the log says so with both filters and what to do, and with the run
   **To withdraw it**, remove the folder's line from `.allowed_roots` in tile_compile's project folder (or the file
   `TILE_COMPILE_ALLOWED_ROOTS_FILE` names) and restart the backend.
 
+## The files of a scan
+
+**Show the files** lists what the last scan looked at, as many as the backend answers and at most 500, with camera,
+exposure, gain and temperature of each. Marked is a value other than most files have, and a temperature more than 2 °C from
+the middle one.
+
+## A run's files and log
+
+The statistics list what the shown run's folder holds, each file to open or to save. Only files the backend lists are served,
+only to Admins. A file passes from the backend to the browser as it comes; one over 512 MB, which the backend doesn't hand
+out, is taken from the folder. **Open folder** is offered when the page and the backend are both reached by a loopback
+address, and asks the backend to open it in the file manager. The log view has **All lines**, the log as text on a page of
+its own, and **Save log**.
+
+A run the backend notes as started or changed by its AI or an MCP client carries **AI** or **MCP** in the list of runs, and
+its statistics list what was done. The comparison of two runs has each one's state and a button for each one's report.
+
 ## Resuming a run
 
 **A resume writes into the run's folder and starts a computation.** It replaces the result files of the phases it computes
@@ -233,6 +253,11 @@ stopped only where the backend, asked by a dry run, names the process that works
 
 A backend from before the drizzle pipeline would take a dry run for a resume. The table asks which phases the backend
 offers and sends nothing to one like that.
+Instead of single changes, the run's config can be written as text, starting from the file as it is or from a version the
+run's folder keeps. **Check this text** plans the resume with it: what it changes, from which phase that counts, and what
+speaks against it. A text that changes something a resume can't make effective is refused as a whole. The confirmed text is
+sent as written, comments included. Only Admins read a run's config and its versions.
+
 ### A first try on a copy
 
 A resume replaces files and backs nothing up, so try it on a copy first. The backend takes a run's id from the first
@@ -347,7 +372,22 @@ Requests in words to an AI aren't part of it: no command here uses a model or co
   further), Enter opens it.
 
 Where tiles are and which runs are chosen belong to the table: everyone who has it open sees the same, also after a
-reload. On a phone the tiles stand one below the other.
+reload.
+
+## On a phone and a tablet
+
+- A phone opens on **Flow**: the steps in their order with how each stands, and above them what comes next, such as a
+  folder to choose, a run to look at or a result to open. It only leads there; nothing starts by it. **Table** shows the
+  canvas instead, and the choice stays on this phone. Tiles show values there; they are changed in their step.
+- The bar below (at the side while the phone lies on its side) has five groups: Overview, Prepare, Run, Result and AI. A
+  group opens the step used last in it, the others are tabs above it. Back goes one step at a time.
+- What a step is there for, such as scanning, checking changes or stopping a run, stays at the lower edge. Folders and the
+  check of changes fill the page.
+- On a tablet the table stays. The open step stands beside it where there is room for both, otherwise it is a sheet over
+  the lower part, pulled up, put down or closed by a finger. Closing Pi's own side list makes room.
+- On the canvas one finger moves the view and two zoom; a tap opens a tile, two taps beside the tiles show everything.
+- The result picture is loaded in the size the screen shows, if the backend makes such sizes (`preview_edge`); older ones send
+  the whole picture.
 
 ## The config draft
 
@@ -384,6 +424,13 @@ channel.
   above. A value the shared config has already, or the default where it states none, is no change of the draft; the resume
   is given it as chosen. What is handed over is the value seen: with another one in its place, the tick goes and the view
   says so.
+- **Exclusion areas and sample points** are drawn on the background's picture once one is computed. With *Exclusion area* each
+  press sets a corner, and one on the first corner closes the area; with *Sample point* each sets a point. Corners and points
+  are dragged, chosen by a press and deleted, and each step can be taken back. Dragging beside them moves the zoomed picture,
+  two fingers zoom it. By keys: arrows, Enter, Delete and Escape. The view names points that lie in an area, which the
+  backend leaves out. They are kept as `bge.autobge.exclusion_polygons` and `bge.autobge.user_sample_points`, in shares of the
+  picture with four decimals. Each list may have 4000 characters, which is some 240 points.
+- The **histogram** counts the picture shown in the browser, per colour channel in its 256 steps, with logarithmic heights.
 - The preview takes some values in narrower bounds than the run, such as `protect_b`; the view names them.
 - The first preview is computed on a press, later changes by themselves. One is computed at a time per backend, and what
   was overtaken is not computed. A computation can't be cancelled.
@@ -506,6 +553,11 @@ as it was written, and an entry that can't be drawn says so in its place.
 The backend offers its AI only on its own machine: it has to listen on `127.0.0.1`, and the table's address has to name
 `127.0.0.1` or `localhost`.
 
+Asked from a large view, the AI's talk comes beside it. Ready questions stand above an empty question. An export card opens
+the live editor's own export. The archive's runs can show their archived picture and be linked to a moved folder. The
+settings name the MCP address and the command that enters it at a client; **Let an MCP client read it** gives one subject
+to such a client for a quarter of an hour.
+
 ## Who may do what
 
 `astrometry.astap_bin` and `astrometry.astap_data_dir` name the program the backend's machine runs. Only an owner of the
@@ -567,6 +619,19 @@ npm run test:page
 
 Run them with Node 26.15 or newer. The tests bring a made-up backend and need no tile_compile. `npm run test:page` needs
 Chrome or Chromium (`CHROMIUM_BIN` names one it doesn't find by itself).
+
+### The same table without a Pi
+
+`npm run build:web` builds the table as a web page of its own, which a tile_compile backend serves at `/v4/`. It goes to
+`dist/web`, or to the folder given after `--`, and needs no Node to run. `npm run test:web` tries it in a real browser.
+
+The plugin's code knows nothing of where it runs: it reaches Pi Roam, Node and the backend through `shell/`, and the web
+page brings a `shell/` of its own (`webapp/shell/`). `test/seam.test.ts` fails when another file goes past it.
+
+- Everything that is shared, such as the lights' form or the draft, is a value the backend keeps with a version. Runs are
+  started, resumed, stopped and deleted as orders with a number: sent again after a lost answer, and carried out once.
+- A backend that knows neither is only looked at.
+- Nobody signs in. What is for the backend's own machine, such as the AI's keys and allowing folders, is refused elsewhere.
 
 ## License
 

@@ -1,9 +1,9 @@
 // The wires: what flows from tile to tile, in the colour of what it is. A press on one tells what went over it last.
 import { IconButton } from "@earendil-works/elanor-react";
-import { CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { TileName } from "../contract.ts";
+import { CloseIcon } from "../shell/page.ts";
 import { useWords } from "../words.ts";
 import { type Box, wire } from "./geometry.ts";
 import styles from "./stage.module.css";
@@ -32,8 +32,11 @@ export function Wires(props: {
 	readonly links: readonly Link[];
 	readonly boxes: Readonly<Record<TileName, Box>>;
 	readonly stage: RefObject<HTMLDivElement | null>;
+	/** Whether a wire goes around the tiles that stand between its two. */
+	readonly around: boolean;
 }) {
-	const { links, boxes, stage } = props;
+	const { links, boxes, stage, around } = props;
+	const others = around ? Object.values(boxes) : [];
 	const [open, setOpen] = useState<Spot>();
 	const opened = useRef<SVGGElement>(null);
 	const shown = links.find(({ id }) => id === open?.id);
@@ -57,7 +60,7 @@ export function Wires(props: {
 			<svg className={styles.wires}>
 				<title>{links.map(({ title }) => title).join(", ")}</title>
 				{links.map((link) => {
-					const { path, label, ends } = wire(boxes[link.from], boxes[link.to]);
+					const { path, label, ends } = wire(boxes[link.from], boxes[link.to], others);
 					return (
 						// biome-ignore lint/a11y/useSemanticElements: an SVG holds no button element
 						<g

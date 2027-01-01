@@ -25,6 +25,10 @@ export const launchMessages = tileCompilePlugin.messages(
 			filesCount: (n: string) => `${n} FITS files`,
 			filter: (name: string) => `Filter ${name}`,
 			pattern: "Pattern",
+			folderRun: (name: string) => `Folder ${name}`,
+			folders: "Folders",
+			foldersAll: (n: number) => `All ${n} as a queue, one after the other`,
+			folderAlone: (name: string) => `${name} alone, as a run of its own`,
 			filters: "Filters",
 			filtersAll: (n: number) => `All ${n} as a queue, one after the other`,
 			filterAlone: (name: string) => `${name} alone, as a run of its own`,
@@ -70,6 +74,8 @@ export const launchMessages = tileCompilePlugin.messages(
 				`Computed now: ${runs}. Two runs don't share files, but processor, memory, GPU and disk; each takes its memory limit for itself.`,
 			obstacle: (code: string, what: string): string => {
 				switch (code) {
+					case "allOff":
+						return "Every row of the list is switched off.";
 					case "noInput":
 						return what === "" ? "No input folder." : `Filter ${what}: no folder.`;
 					case "relative":
@@ -423,6 +429,10 @@ export const launchMessages = tileCompilePlugin.messages(
 			filesCount: (n: string) => `${n} FITS-Dateien`,
 			filter: (name: string) => `Filter ${name}`,
 			pattern: "Muster",
+			folderRun: (name: string) => `Ordner ${name}`,
+			folders: "Ordner",
+			foldersAll: (n: number) => `Alle ${n} als Queue nacheinander`,
+			folderAlone: (name: string) => `Nur ${name}, als eigener Lauf`,
 			filters: "Filter",
 			filtersAll: (n: number) => `Alle ${n} als Queue nacheinander`,
 			filterAlone: (name: string) => `Nur ${name}, als eigener Lauf`,
@@ -468,6 +478,8 @@ export const launchMessages = tileCompilePlugin.messages(
 				`Rechnet gerade: ${runs}. Zwei Läufe teilen sich keine Dateien, aber Prozessor, Speicher, GPU und Platte; jeder nimmt sein Speicherlimit für sich.`,
 			obstacle: (code: string, what: string): string => {
 				switch (code) {
+					case "allOff":
+						return "Alle Zeilen der Liste sind abgeschaltet.";
 					case "noInput":
 						return what === "" ? "Kein Eingabeordner." : `Filter ${what}: kein Ordner.`;
 					case "relative":

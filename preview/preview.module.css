@@ -194,3 +194,33 @@
 	font-variant-numeric: tabular-nums;
 	text-align: end;
 }
+
+/* Under a finger it fills its part of the step, and the choice of the view stands in one line below it. */
+.pictures[data-whole] {
+	grid-row: 1 / -1;
+	grid-template-rows: minmax(0, 1fr) auto;
+	gap: 0;
+	align-content: stretch;
+	min-block-size: 0;
+}
+
+.pictures[data-whole] > .actions {
+	flex-wrap: nowrap;
+	padding: 2px 4px;
+	overflow-x: auto;
+	scrollbar-width: none;
+	white-space: nowrap;
+}
+
+/* Its names keep their length: what has no room is scrolled to. */
+.pictures[data-whole] > .actions > * {
+	flex: none;
+	max-inline-size: none;
+}
+
+.pictures[data-whole] [data-view-of] {
+	flex: none;
+	inline-size: auto;
+	padding-inline: 10px;
+	white-space: nowrap;
+}

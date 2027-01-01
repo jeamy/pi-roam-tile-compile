@@ -17,8 +17,9 @@ import { matches, queueIds, runId, runName, sanitized } from "../config/run-name
 import { type TableId, TableKind } from "../contract.ts";
 import type { StartPlan } from "../launch.ts";
 import { tileCompilePlugin } from "../plugin.ts";
-import { backendOf, Holds, keeperOf, LOST_MS, startOf } from "../send-once.ts";
+import { backendOf, startOf } from "../send-once.ts";
 import tableServer from "../server.ts";
+import { Holds, keeperOf, LOST_MS } from "../shell/orders.ts";
 import { holdOfFiles } from "../writers.ts";
 import { FakeBackend, type FakeRun, finishedRun, nested, runningRun, scanResult } from "./fake-backend.ts";
 import { CONFIG, RESUME_SCHEMA } from "./fake-config.ts";
@@ -677,6 +678,49 @@ describe("a queue", () => {
 			const { body } = backend.starts[0]!;
 			assert.deepEqual([body.input_dir, body.queue], ["/made-up/oiii", undefined]);
 			assert.match(String(body.run_id), /^Night_OIII_\d{8}_\d{6}$/);
+		});
+	});
+
+	it("computes several folders one after the other without filters, and leaves out a row switched off", async () => {
+		await atTable(async (table, ctx) => {
+			backend.features = ["nested_run_id"];
+			const nights = ["/made-up/monday", "/made-up/tuesday", "/made-up/friday"];
+			for (const [at, folder] of nights.entries()) backend.folders[folder] = fits(35 + at, "OSC");
+			const before = await plan(table, ctx, "draft");
+			await table.setLights!({ several: true }, ctx);
+			for (const folder of nights) {
+				await table.addFilter!(ctx);
+				const { id } = (await until(
+					table.lights!,
+					({ filters }) => filters.some((filter) => filter.folder === ""),
+					within("the row", ctx),
+				))!.filters.find((filter) => filter.folder === "")!;
+				await table.setFilter!({ id, folder }, ctx);
+			}
+			const [, second, third] = table.lights!.value.filters;
+			await table.setFilter!({ id: second!.id, off: true }, ctx);
+			const planned = await plan(table, ctx, "draft");
+			assert.deepEqual([planned.kind, planned.queue, planned.mode], ["ready", true, before.mode]);
+			assert.deepEqual(
+				planned.items.map(({ folder, filter }) => [folder, filter]),
+				[
+					["/made-up/monday", ""],
+					["/made-up/friday", ""],
+				],
+			);
+			assert.equal((await start(table, ctx, planned)).kind, "started");
+			const queue = backend.starts[0]!.body.queue as { input_dir: string }[];
+			assert.deepEqual(
+				queue.map(({ input_dir }) => input_dir),
+				["/made-up/monday", "/made-up/friday"],
+			);
+
+			const [first] = table.lights!.value.filters;
+			for (const id of [first!.id, third!.id]) await table.setFilter!({ id, off: true }, ctx);
+			assert.ok(obstacles(await plan(table, ctx, "draft")).some(([code]) => code === "allOff"));
+			// Without the tick the rows are kept and the one folder is meant again.
+			await table.setLights!({ several: false }, ctx);
+			assert.equal((await plan(table, ctx, "draft")).queue, false);
 		});
 	});
 

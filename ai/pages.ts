@@ -1,23 +1,35 @@
 // The AI as a page holds it: `AiTalk` for an Admin of the Pi, `AiSettings` for an owner. Whatever costs money or changes
 // something at the backend asks for the caller's right once more as it is called.
-import { type FacetHost, type PiRoamPrincipal, partyKey } from "@earendil-works/pi-roam/v1";
-import { admitOwner, callerOfPrincipal, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { asPiAdmin, checkPiAdmin, isOwner } from "../admin.ts";
+
 import { defaultAddress, isLocal } from "../backend/address.ts";
 import { BackendFailure, problemOf } from "../backend/failure.ts";
 import { AddressValue } from "../own.server.ts";
+import { type FacetHost, type PiRoamPrincipal, partyKey } from "../shell/objects.ts";
+import { piPrices } from "../shell/prices.ts";
+import {
+	admitAsker,
+	admitOwner,
+	asPiAdmin,
+	callerOfPrincipal,
+	checkPiAdmin,
+	isOwner,
+	pageAdmin,
+} from "../shell/rights.ts";
+import { ServerRuntime } from "../shell/serve.ts";
 import { sleep } from "../sleep.ts";
-import { admitAsker } from "./access.ts";
 import {
 	codeOf,
 	exclude,
 	probe,
 	readLearned,
 	readModels,
+	readPreview,
 	readSettings,
 	readSnapshot,
 	readSnapshots,
+	relink,
 	type Stored,
+	share,
 	writeKey,
 	writeSettings,
 } from "./calls.ts";
@@ -25,7 +37,6 @@ import type { Changed, Seen } from "./model.ts";
 import { inWords, reachableAt } from "./object.ts";
 import { TableAi } from "./own.server.ts";
 import { AiSettings, AiTalk } from "./own.ts";
-import { piPrices } from "./pi-prices.ts";
 import { comparedWith, noteSaved, PriceNotes } from "./price-notes.ts";
 
 /** How often what was spent and the open cards are read while someone looks. It asks no model. */
@@ -39,7 +50,10 @@ export function serveAiPages(host: FacetHost<PiRoamPrincipal>): void {
 			const address = AddressValue.at(self, table);
 			const at = () => reachableAt(address.value.value || defaultAddress());
 			const by = principal.kind === "person" ? partyKey({ kind: "person", person: principal.person }) : "";
+			/** Whoever's page this is, while it is: what the AI wants of the live editor comes after the question's own call. */
+			let page = "";
 			self.onLive(async (ctx) => {
+				page = pageAdmin(ctx);
 				const signal = ctx.abortSignal ?? new AbortController().signal;
 				await sleep(POLL_MS, signal);
 				while (!signal.aborted) {
@@ -60,7 +74,7 @@ export function serveAiPages(host: FacetHost<PiRoamPrincipal>): void {
 					await checkPiAdmin(ctx);
 					return ai.look(args, ctx);
 				},
-				ask: (question, ctx) => asPiAdmin(ctx, (caller) => ai.ask({ question, by, caller }, ctx)),
+				ask: (question, ctx) => asPiAdmin(ctx, (caller) => ai.ask({ question, by, caller, page }, ctx)),
 				stop: (ctx) => ai.stop(ctx),
 				settle: (ctx) => ai.settle(ctx),
 				find: (args, ctx) => ai.find(args, ctx),
@@ -81,6 +95,16 @@ export function serveAiPages(host: FacetHost<PiRoamPrincipal>): void {
 				learned: (ctx) => readLearned(at(), within(ctx.abortSignal)).catch(inWords),
 				snapshots: ({ uid }, ctx) => readSnapshots(at(), uid, within(ctx.abortSignal)).catch(inWords),
 				snapshot: ({ uid, id }, ctx) => readSnapshot(at(), uid, id, within(ctx.abortSignal)).catch(inWords),
+				share: async ({ ref }, ctx) => {
+					await checkPiAdmin(ctx);
+					return share(at(), ref, within(ctx.abortSignal)).catch(inWords);
+				},
+				preview: ({ uid }, ctx) => readPreview(at(), uid, within(ctx.abortSignal)).catch(inWords),
+				relink: async ({ uid, dir }, ctx) => {
+					await checkPiAdmin(ctx);
+					await relink(at(), uid, dir, AbortSignal.timeout(20_000)).catch(inWords);
+					return null;
+				},
 				exclude: async ({ uid, why }, ctx) => {
 					await checkPiAdmin(ctx);
 					await exclude(at(), uid, why, AbortSignal.timeout(20_000)).catch(inWords);

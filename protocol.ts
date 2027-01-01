@@ -1,5 +1,5 @@
 // The shapes of a run's protocol: its errors and warnings by kind, its course, and why it ended without a result.
-import { arr, bool, int, nul, num, obj, oneOf, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, nul, num, obj, oneOf, type Static, str, union } from "./shell/objects.ts";
 
 const MaybeNumber = union([num(), nul()]);
 const Ref = obj({ id: str(), dir: str() });

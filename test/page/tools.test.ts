@@ -19,7 +19,8 @@ import {
 	type Viewport,
 } from "@earendil-works/pi-roam/v1/testing";
 import { TableKind } from "../../contract.ts";
-import { backendOf, Holds, keeperOf, LOST_MS } from "../../send-once.ts";
+import { backendOf } from "../../send-once.ts";
+import { Holds, keeperOf, LOST_MS } from "../../shell/orders.ts";
 import { FakeBackend, type FakeRun, finishedRun, scanResult } from "../fake-backend.ts";
 import { TOOLS_SCHEMA } from "../fake-config.ts";
 import { isOrder } from "../fake-tools.ts";
@@ -97,7 +98,7 @@ async function press(key: string) {
 	await page!.browser.call("Input.dispatchKeyEvent", { type: "keyUp", ...event });
 }
 async function fill(field: string, text: string) {
-	const input = `[data-tools] [data-field="${field}"]`;
+	const input = `[data-large] [data-field="${field}"]`;
 	await shows(input);
 	await page!.browser.evaluate(`(() => { const e = ${find(input)}; e.focus(); e.select(); })()`);
 	await page!.browser.call("Input.insertText", { text });
@@ -331,7 +332,9 @@ describe("the tools on a phone", { skip: BROWSER_SKIP }, () => {
 		const browser = await open({ viewport: { ...PHONE, width: 390 } });
 		await browser.click("[data-card=tools]");
 		const image = `${run.dir}/outputs/stacked_rgb.fits`;
+		await browser.click("[data-tool-part=picture]");
 		await fill("image", image);
+		await browser.click("[data-tool-part=start]");
 		await browser.wait(`${find("[data-order=solve]")}?.disabled === false`);
 		assert.equal(await isWide(), false);
 		await browser.click("[data-order=solve]");
@@ -346,6 +349,7 @@ describe("the tools on a phone", { skip: BROWSER_SKIP }, () => {
 		await shot("phone");
 		for (const part of ["pcc", "stack"]) {
 			await browser.click(`[data-tools-part=${part}]`);
+			if (part === "pcc") await browser.click("[data-tool-part=values]");
 			await shows(part === "pcc" ? "[data-values]" : "[data-field=lights_dir]");
 			assert.equal(await isWide(), false, part);
 		}

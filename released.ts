@@ -1,5 +1,5 @@
 // What an object of the server is told by work of its own that may outlive it for a moment.
-import { isChordError } from "@earendil-works/pi-roam/v1";
+import { isChordError } from "./shell/objects.ts";
 
 /**
  * `tell`, which sets an object's values, for work that runs beside it: once the object has ended the values take nothing

@@ -2,12 +2,12 @@
 // carry a draft there: a check, and a save that names the text it was made from.
 //
 // Not used on purpose: `/api/config/patch`, which saves without looking whether someone else saved meanwhile, and
-// `/api/config/revisions/<id>/restore`, which does so too.
+// `/api/config/revisions/<id>/restore`, which does so too. An older version is read and taken into the draft instead.
 
-import { createHash } from "node:crypto";
 import { type Param, paramsOf } from "../config/catalog.ts";
 import type { Basis } from "../config/draft.ts";
 import type { HelpText } from "../contract.ts";
+import { createHash } from "../shell/runtime.ts";
 import { BackendFailure } from "./failure.ts";
 import { json, type Limits, MIB } from "./http.ts";
 import { fieldsAt, isFields, listOf, textOf } from "./parse.ts";
@@ -46,17 +46,60 @@ export async function readCurrent(address: string, signal: AbortSignal, path?: s
 	return { source: textOf(answer.source, 4096), sha, yaml: answer.config };
 }
 
+/** A version of a config file the backend keeps, the newest first. */
+export type KeptVersion = { readonly id: string; readonly path: string; readonly source: string; readonly at: string };
+
+export async function readVersions(address: string, signal: AbortSignal): Promise<KeptVersion[]> {
+	const answer = await json(address, "/api/config/revisions", CHECK, signal);
+	if (!isFields(answer) || !Array.isArray(answer.items)) throw bad("the versions");
+	return answer.items.flatMap((item) => {
+		const { revision_id, path, source, created_at, has_snapshot } = fieldsAt(item);
+		const id = textOf(revision_id, 100);
+		if (id === "" || has_snapshot === false) return [];
+		return [{ id, path: textOf(path, 4096), source: textOf(source, 60), at: textOf(created_at, 40) }];
+	});
+}
+
+/** The text of one version. A backend from before that answered it refuses. */
+export async function readVersion(address: string, id: string, signal: AbortSignal): Promise<string> {
+	const answer = await json(address, `/api/config/revisions/${encodeURIComponent(id)}`, CONFIG, signal);
+	if (!isFields(answer) || typeof answer.config !== "string") throw bad("the version");
+	return answer.config;
+}
+
 export type Preset = { readonly name: string; readonly path: string };
 
 export async function readPresets(address: string, signal: AbortSignal): Promise<Preset[]> {
+	return (await readPresetFolder(address, signal)).presets;
+}
+
+/** The presets with the folder they lie in, `""` when the backend doesn't tell it. */
+export async function readPresetFolder(
+	address: string,
+	signal: AbortSignal,
+): Promise<{ readonly dir: string; readonly presets: Preset[] }> {
 	const answer = await json(address, "/api/config/presets", CONFIG, signal);
 	if (!isFields(answer) || !Array.isArray(answer.items)) throw bad("the presets");
-	return answer.items.flatMap((item) => {
+	const presets = answer.items.flatMap((item) => {
 		const { path, name, is_dir } = fieldsAt(item);
 		return is_dir === true || textOf(path, 4096) === ""
 			? []
 			: [{ path: textOf(path, 4096), name: textOf(name, 300) }];
 	});
+	return { dir: textOf(answer.dir, 4096), presets };
+}
+
+/** Writes a preset file. `expected`: the hash of the one it replaces; without, the file is taken to be new. */
+export async function writePreset(
+	address: string,
+	path: string,
+	yaml: string,
+	expected: string | undefined,
+	signal: AbortSignal,
+): Promise<void> {
+	const guard = expected === undefined ? {} : { expected_source_sha256: expected };
+	const answer = await json(address, "/api/config/save", CHECK, signal, { path, yaml, ...guard });
+	if (!isFields(answer) || answer.saved !== true) throw bad("the template");
 }
 
 /** The help texts of tile_compile's own web page, by parameter. They stay where they are kept: none is copied here. */
