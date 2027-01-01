@@ -1,4 +1,4 @@
-// Where the page finds its backend. The page lies in a folder beside `api/`, `/v4/` or that of any other path.
+// Where the page finds its backend. The page lies in a folder beside `api/`, `/ui/` or that of any other path.
 
 /**
  * The backend as the core names it, in what it stores too. The same on every device, by whatever name each reaches it:

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.5] - 2027-01-01
+
+- From tile_compile v0.7.1 on the backend serves the web interface at `/ui/`. Up to v0.7.0 it is at `/v4/`, which leads to
+  `/ui/` since. The built page is the same: it runs at any path. A sign put on a home screen from `/v4/` is best put there anew.
+
 ## [0.7.4] - 2027-01-01
 
 - A table that nobody arranged puts its tiles in order by itself, in as many columns as show all of them largest in the window,

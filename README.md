@@ -626,8 +626,9 @@ Chrome or Chromium (`CHROMIUM_BIN` names one it doesn't find by itself).
 
 ### The same table without a Pi
 
-`npm run build:web` builds the table as a web page of its own, which a tile_compile backend serves at `/v4/`. It goes to
-`dist/web`, or to the folder given after `--`, and needs no Node to run. `npm run test:web` tries it in a real browser.
+`npm run build:web` builds the table as the web interface that a tile_compile backend serves at `/ui/` from v0.7.1 on, and
+at `/v4/` up to v0.7.0. It goes to `dist/web`, or to the folder given after `--`, and needs no Node to run.
+`npm run test:web` tries it in a real browser.
 
 The plugin's code knows nothing of where it runs: it reaches Pi Roam, Node and the backend through `shell/`, and the web
 page brings a `shell/` of its own (`webapp/shell/`). `test/seam.test.ts` fails when another file goes past it.

@@ -1,5 +1,6 @@
-// Web v4 in a real browser, as built by `npm run build:web`, without any Pi: two browsers are two devices.
+// The web interface in a real browser, as built by `npm run build:web`, without any Pi: two browsers are two devices.
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -64,7 +65,7 @@ async function askDelete({ browser }: Device) {
 const GO = "[data-resume-confirm] [data-confirm]";
 const holds = () => [...site.values.keys()].filter((name) => name.startsWith("hold."));
 
-describe("web v4", { skip: BROWSER_SKIP }, () => {
+describe("the web interface", { skip: BROWSER_SKIP }, () => {
 	it("shows the table below any path, in the reader's language, and only reads until something is done", async () => {
 		await site.down();
 		site = await Site.start(backend, "/some/where/");
@@ -101,6 +102,18 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 		await browser.wait("document.querySelector('iframe') !== null");
 		await shot("report");
 		assert.notEqual(await browser.evaluate("document.title"), "ran");
+	});
+
+	it("is reached by the address of before too, at the view that one names, and leaves the backend its help texts", async () => {
+		const old = site.address.replace(/ui\/$/, "v4/");
+		const { browser, shows } = await device("monitor", DESKTOP, old);
+		await shows("[data-large=monitor]");
+		assert.equal(await browser.evaluate("location.href"), `${site.address}#/monitor`);
+		for (let n = 0; n < 100 && !backend.asked.some((one) => one.includes("/ui/i18n/")); n += 1)
+			await new Promise((done) => setTimeout(done, 50));
+		assert.ok(backend.asked.some((one) => one.includes("/ui/i18n/")));
+		assert.ok(!existsSync(new URL("../../dist/web/i18n", import.meta.url)));
+		assert.deepEqual(browser.errors, []);
 	});
 
 	it("can be put on a home screen below any path, with its own sign", async () => {
@@ -635,7 +648,7 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 	});
 });
 
-describe("a question of web v4", { skip: BROWSER_SKIP }, () => {
+describe("a question of the web interface", { skip: BROWSER_SKIP }, () => {
 	for (const [name, viewport] of [
 		["desktop", DESKTOP],
 		["phone", PHONE],

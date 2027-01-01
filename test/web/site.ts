@@ -1,5 +1,5 @@
 // The web page as its backend serves it: the built folder below a path, the made-up backend behind it, and in between
-// what web v4 needs of a newer one: shared values with versions, orders carried out once, and news of both
+// what the web interface needs of a newer one: shared values with versions, orders carried out once, and news of both
 // (`docs/api/v4_state_orders_de.md` of tile_compile).
 
 import { readFile } from "node:fs/promises";
@@ -72,7 +72,7 @@ export class Site {
 		return site;
 	}
 	get address(): string {
-		return `http://127.0.0.1:${this.port}${this.#below}v4/`;
+		return `http://127.0.0.1:${this.port}${this.#below}ui/`;
 	}
 
 	async up(): Promise<void> {
@@ -168,8 +168,14 @@ export class Site {
 		if (!request.url!.startsWith(this.#below)) return no(404, "NOT_FOUND");
 		const url = new URL(request.url!.slice(this.#below.length - 1), "http://x");
 		const { pathname } = url;
-		if (method === "GET" && pathname.startsWith("/v4/")) {
-			const file = pathname.slice("/v4/".length) || "index.html";
+		if (method === "GET" && /^\/v4(\/|$)/.test(pathname)) {
+			// Where it was before: a page kept from then still comes here.
+			const to = `${this.#below}ui/${pathname.slice("/v4/".length)}${url.search}`;
+			return void response.writeHead(302, { Location: to }).end();
+		}
+		// The help texts there are the backend's own.
+		if (method === "GET" && pathname.startsWith("/ui/") && !pathname.startsWith("/ui/i18n/")) {
+			const file = pathname.slice("/ui/".length) || "index.html";
 			const bytes = await readFile(join(DIST, file)).catch(() => undefined);
 			if (bytes === undefined) return no(404, "NOT_FOUND");
 			response.writeHead(200, { "Content-Type": MIME[extname(file)] ?? "text/plain" }).end(bytes);

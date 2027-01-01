@@ -1,4 +1,4 @@
-// Web v4: the table as a page of its own, served by the backend it shows.
+// The web interface: the table as a page of its own, served by the backend it shows.
 import "@earendil-works/elanor-react/elanor.min.css";
 import "./page.css";
 import type { Host } from "@earendil-works/chord";

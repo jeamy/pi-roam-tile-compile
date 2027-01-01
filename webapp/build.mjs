@@ -1,4 +1,5 @@
-// Builds web v4 into a folder any web server can serve at any path, as the backend does at `/v4/`:
+// Builds the web interface into a folder any web server can serve at any path, as the backend does at `/ui/`. Below that
+// the backend has files of its own in `i18n/`: the build has no such folder.
 //   npm run build:web [-- <folder>]
 // The core is built as it is: only its seam, `shell/`, is another one here (`webapp/shell/`).
 import { createHash } from "node:crypto";
@@ -144,7 +145,7 @@ function general(name, license, who) {
 }
 writeFileSync(
 	join(OUT, "LICENSES.txt"),
-	`Tile Compile, web page ${manifest.version}\n\n${read(join(ROOT, "LICENSE")).trim()}\n\nIt contains the packages below.\n\n${notices.join("\n")}`,
+	`Tile Compile, web interface ${manifest.version}\n\n${read(join(ROOT, "LICENSE")).trim()}\n\nIt contains the packages below.\n\n${notices.join("\n")}`,
 );
 const size = (ends) =>
 	Object.entries(metafile.outputs)
