@@ -8,7 +8,16 @@ import { useWords } from "../words.ts";
 import styles from "./editor.module.css";
 import { Computing, FollowRun, followOf } from "./follow.tsx";
 import type { Editor } from "./model.ts";
-import { isNewer, LeftNotes, OpenQuestion, type Rerun, troubleWords, useRerunWords, useStepWords } from "./notes.tsx";
+import {
+	Elsewhere,
+	isNewer,
+	LeftNotes,
+	OpenQuestion,
+	type Rerun,
+	troubleWords,
+	useRerunWords,
+	useStepWords,
+} from "./notes.tsx";
 import { computesOwn, type EditorProps, useOrders, usePicture } from "./state.tsx";
 import { type EditorWords, useEditorWords } from "./words.ts";
 
@@ -55,7 +64,7 @@ function OwnTile(props: Props & { readonly online: boolean }) {
 	const { editor, monitor, read, arrange, rerun, onOpen } = props;
 	const tell = useRerunWords();
 	const [e, t] = [useEditorWords(), useWords()];
-	const orders = useOrders(arrange);
+	const orders = useOrders(arrange, editor.elsewhere);
 	const { runs } = useDesk();
 	const { phase, run, steps, redo, picture: seen } = editor;
 	const url = usePicture(read, seen);
@@ -118,6 +127,7 @@ function OwnTile(props: Props & { readonly online: boolean }) {
 			)}
 			{orders !== undefined && <OpenQuestion busy={busy} orders={orders} />}
 			<LeftNotes left={editor.left} />
+			<Elsewhere arrange={arrange} editor={editor} />
 			<div className={styles.row}>
 				{orders !== undefined && (phase === "closed" || phase === "paused") && (
 					<Button

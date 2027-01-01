@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.3] - 2027-01-01
+
+- The web page open on two devices: the live editor shows each step, its picture and what was taken back as they come from
+  the other one. Before, a second page kept the steps it had begun with, and could write them over newer ones.
+- One of them edits at a time. The other looks on, and **Go on editing here** takes the picture over, without a step lost, even
+  while one is being computed there.
+
 ## [0.7.2] - 2027-01-01
 
 - The live editor has a button of its own by the picture, **Before / after**. The unedited side is the run's result, so it is

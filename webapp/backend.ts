@@ -47,7 +47,8 @@ export class Backend {
 	}
 	/** What this device is called where others see what it did. */
 	get device(): string {
-		return navigator.userAgentData?.platform || navigator.platform || "Web";
+		const named = ["iPhone", "iPad", "Android", "Windows", "Macintosh", "Linux"];
+		return named.find((one) => navigator.userAgent.includes(one)) ?? "Web";
 	}
 	/** Whether the page is on the backend's own machine. */
 	get ownMachine(): boolean {
@@ -137,6 +138,12 @@ export class Backend {
 			if ((await this.put(name, version, next)).saved) return;
 		}
 		throw new NotSaved("busy");
+	}
+
+	/** Reads `names` anew: news of a change may still be on its way. Throws while the backend doesn't answer. */
+	async renew(...names: readonly string[]): Promise<void> {
+		if (!this.#features.has("state_v4")) return;
+		await Promise.all(names.map(async (name) => this.#note(name, await this.#json(`/api/app/state/v4/${name}`))));
 	}
 
 	#note(name: string, said: Fields): Cell {
@@ -273,9 +280,3 @@ export class Backend {
 
 /** The one backend of this page. */
 export const backend = new Backend();
-
-declare global {
-	interface Navigator {
-		readonly userAgentData?: { readonly platform: string };
-	}
-}

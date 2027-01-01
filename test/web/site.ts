@@ -49,6 +49,8 @@ export class Site {
 	silence(): void {
 		for (const line of this.#listening) this.dead.add(line);
 	}
+	/** No news of a change goes out; what is asked for is answered. */
+	isSilent = false;
 	/** Changes with every start. */
 	id = "first";
 	readonly #events: Body[] = [];
@@ -126,7 +128,7 @@ export class Site {
 		backend_id: this.id,
 	});
 	#tellAll(told: Body): void {
-		if (told.type === "system_heartbeat" && !this.beats) return;
+		if (told.type === "system_heartbeat" ? !this.beats : this.isSilent) return;
 		for (const line of this.#listening) if (!this.dead.has(line)) line.send(JSON.stringify(told));
 	}
 	#listen(line: WebSocket, url: URL): void {

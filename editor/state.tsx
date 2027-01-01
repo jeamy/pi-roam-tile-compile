@@ -31,15 +31,18 @@ export type Orders = {
 	readonly dismiss: () => void;
 };
 
-/** The ways to change the picture; undefined for who may not reach the backend's files. */
-export function useOrders(arrange: Arranger | undefined): Orders | undefined {
+/**
+ * The ways to change the picture; undefined for who may not reach the backend's files, and while it is edited on another
+ * device (`Elsewhere`).
+ */
+export function useOrders(arrange: Arranger | undefined, elsewhere: string | null = null): Orders | undefined {
 	const { machine } = useDesk();
 	const e = useEditorWords();
 	const { run, pending, error } = useAction(arrange);
 	const [moved, setMoved] = useState(false);
 	const [asked, setAsked] = useState<Asked>();
 	return useMemo(() => {
-		if (arrange === undefined || !machine) return undefined;
+		if (arrange === undefined || !machine || elsewhere !== null) return undefined;
 		return {
 			pending,
 			asked,
@@ -63,7 +66,7 @@ export function useOrders(arrange: Arranger | undefined): Orders | undefined {
 				return result.value;
 			},
 		};
-	}, [arrange, machine, run, pending, error, moved, asked, e]);
+	}, [arrange, machine, elsewhere, run, pending, error, moved, asked, e]);
 }
 
 /** The address of the server's picture `key`, `""` until it is there. `edge`: how large it is seen, 0 for all of it. */

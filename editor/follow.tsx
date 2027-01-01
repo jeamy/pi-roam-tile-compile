@@ -11,7 +11,7 @@ import { Picture } from "../tiles/picture.tsx";
 import { useWords } from "../words.ts";
 import styles from "./editor.module.css";
 import type { Editor } from "./model.ts";
-import { LeftNotes, OpenQuestion, Remembered, troubleWords } from "./notes.tsx";
+import { Elsewhere, LeftNotes, OpenQuestion, Remembered, troubleWords } from "./notes.tsx";
 import { useShare } from "./share.tsx";
 import { type EditorProps, useOrders } from "./state.tsx";
 import { type EditorWords, useEditorWords } from "./words.ts";
@@ -93,7 +93,7 @@ type Props = Omit<EditorProps, "monitor"> & {
 /** The run shown in the editor's place: its picture when it has one, and the way to edit it. */
 export function FollowRun({ editor, monitor, read, arrange, online, onOpen }: Props) {
 	const [e, t] = [useEditorWords(), useWords()];
-	const orders = useOrders(arrange);
+	const orders = useOrders(arrange, editor.elsewhere);
 	const { runs } = useDesk();
 	const isTouched = useIsTouched();
 	const share = useShare();
@@ -136,7 +136,7 @@ export function FollowRun({ editor, monitor, read, arrange, online, onOpen }: Pr
 					{orders.said}
 				</p>
 			)}
-			{orders === undefined && isLarge && (
+			{orders === undefined && editor.elsewhere === null && isLarge && (
 				<p className={styles.quiet} data-editor-who="">
 					{e("who")}
 				</p>
@@ -146,6 +146,7 @@ export function FollowRun({ editor, monitor, read, arrange, online, onOpen }: Pr
 			)}
 			{orders !== undefined && <OpenQuestion busy={busy} orders={orders} />}
 			<LeftNotes left={editor.left} />
+			<Elsewhere arrange={arrange} editor={editor} />
 			<div className={styles.row}>
 				{orders !== undefined && (follow === "ready" || follow === "previous") && (
 					<Button

@@ -12,6 +12,7 @@ import { editorPicks, resultAmong } from "../backend/picture.ts";
 import type { Run } from "../contract.ts";
 import { backendOf } from "../send-once.ts";
 import { createHash } from "../shell/runtime.ts";
+import type { Seat } from "../shell/seat.ts";
 import { Calls, type Changed, choiceOf, exportFile, isGone, isOutdated, type Stand, UNWRITTEN } from "./calls.ts";
 import {
 	type Aside,
@@ -21,6 +22,7 @@ import {
 	type EditedRun,
 	type Editor,
 	type KeptEditor,
+	keptText,
 	type Left,
 	MEMORY_MOST,
 	memoryFor,
@@ -103,11 +105,23 @@ export type Guard = {
 const TAKEN = { computing: "computing", sent: "maybeComputing", tool: "toolWrites" } as const;
 const UNGUARDED: Guard = { claim: async () => "", note: () => {} };
 
+/** The other pages that show the same steps, each with an editor of its own; one works at a time (`shell/seat.ts`). */
+export type Others = Pick<Seat, "isMine" | "take" | "renew"> & {
+	/** What the table has stored by now, by whomever. */
+	readonly stored: () => KeptEditor;
+};
+/** Between two looks at a session whose steps aren't those stored: whoever works on it stores them a moment later. */
+const SETTLE_MS = 300;
+const SETTLES = 5;
+
 /** Why a session stays with the backend. */
 type Stays = Pick<Left, "why" | "words">;
 
 /** Thrown inside a command whose giver may no longer give it. */
 class Denied extends Error {}
+
+/** Thrown inside a command when another page went on with another session meanwhile. */
+class Moved extends Error {}
 
 /** With these the backend may still have the picture: it stays open. */
 const STAYING: ReadonlySet<Trouble> = new Set(["computing", "maybeComputing", "toolWrites"]);
@@ -121,17 +135,24 @@ class Unfit extends Error {
 	}
 }
 
+/**
+ * Stores `kept` in the place of `before`. Answers undefined once it is, else what somebody else stored meanwhile, which then
+ * stays.
+ */
+export type Keep = (kept: KeptEditor, before: KeptEditor) => Promise<KeptEditor | undefined>;
+
 export class EditorSession {
 	readonly #tell: (editor: Editor) => void;
-	readonly #keep: (kept: KeptEditor) => Promise<unknown>;
+	readonly #keep: Keep;
+	readonly #others: Others | undefined;
 	readonly #standing: (run: EditedRun, signal: AbortSignal) => Promise<Standing>;
 	readonly #guard: Guard;
 	#address = "";
 	#calls: Calls | undefined;
 	#life = new AbortController();
 	#kept: KeptEditor = NO_EDITOR;
-	/** What the table has of it, as text. */
-	#stored = "";
+	/** What the table has of it. */
+	#stored: KeptEditor = NO_EDITOR;
 	#editor: Editor = CLOSED;
 	/** The steps the backend saved last for this table; undefined while it couldn't save them. */
 	#saved: Step[] | undefined;
@@ -159,10 +180,12 @@ export class EditorSession {
 	/** `keep` stores what has to outlive this; nothing is begun again before it is done. */
 	constructor(
 		tell: (editor: Editor) => void,
-		keep: (kept: KeptEditor) => Promise<unknown>,
+		keep: Keep,
 		standing: (run: EditedRun, signal: AbortSignal) => Promise<Standing>,
 		guard = UNGUARDED,
+		others?: Others,
 	) {
+		this.#others = others;
 		this.#guard = guard;
 		this.#tell = tell;
 		this.#keep = keep;
@@ -176,7 +199,7 @@ export class EditorSession {
 		this.#address = address ?? "";
 		this.#calls = address === undefined ? undefined : new Calls(address);
 		this.#kept = kept;
-		this.#stored = JSON.stringify(kept);
+		this.#stored = kept;
 		this.#pictures.clear();
 		this.#looks.clear();
 		this.#sized.clear();
@@ -198,7 +221,8 @@ export class EditorSession {
 			await this.#release();
 			const none = { ...NO_EDITOR, left: this.#kept.left };
 			this.start(address, none);
-			await this.#keep(none);
+			await this.#keep(none, this.#stored);
+			this.#stored = none;
 		});
 	}
 
@@ -206,7 +230,9 @@ export class EditorSession {
 	async leave(): Promise<void> {
 		this.#leaving = true;
 		await this.#line;
-		const { session, run } = this.#kept;
+		const { run } = this.#kept;
+		// One that another page works in is that page's to end.
+		const session = this.#isElsewhere ? "" : this.#kept.session;
 		// Said before it is so: whoever comes as the session ends must not take it for an open one.
 		if (session !== "") this.#set({ phase: this.#editor.phase === "open" ? "paused" : this.#editor.phase });
 		const signal = AbortSignal.timeout(LEAVE_MS);
@@ -253,7 +279,17 @@ export class EditorSession {
 		// The object ends: the next one takes up the steps, and a session begun here would be nobody's.
 		if (this.#leaving) return Promise.resolve(done("moved"));
 		const run = order.kind === "open" ? result?.run.id : undefined;
-		return this.#next(order.kind, () => this.#as(allowed, () => this.#carry(order, result)), run);
+		return this.#next(
+			order.kind,
+			() =>
+				this.#as(allowed, () =>
+					this.#carry(order, result).catch((error: unknown) => {
+						if (error instanceof Moved) return done("moved");
+						throw error;
+					}),
+				),
+			run,
+		);
 	}
 
 	async #as<T>(allowed: () => Promise<void>, act: () => Promise<T>): Promise<T> {
@@ -283,7 +319,7 @@ export class EditorSession {
 		return this.#next(undefined, async () => {
 			await allowed();
 			const nothing = { key: "", words: "" };
-			if (!isStep(step) || !this.#sees(seen)) return nothing;
+			if (!isStep(step) || !this.#sees(seen) || this.#isElsewhere) return nothing;
 			try {
 				const jpeg = await this.#alive((session) => this.#calls!.preview(session, step, this.#signal, edge));
 				this.#count += 1;
@@ -306,7 +342,7 @@ export class EditorSession {
 		return this.#next("suggest", async () => {
 			await allowed();
 			const mode = command?.suggest;
-			if (command === undefined || mode === undefined || !this.#sees(seen)) return null;
+			if (command === undefined || mode === undefined || !this.#sees(seen) || this.#isElsewhere) return null;
 			try {
 				const step = await this.#writing((session) =>
 					this.#calls!.suggest(session, commandStep(command, startOf(command)), mode, this.#signal),
@@ -326,7 +362,7 @@ export class EditorSession {
 
 	/** The backend's session while the editor is open, else `""`. */
 	get session(): string {
-		return this.#editor.phase === "open" ? this.#kept.session : "";
+		return this.#editor.phase === "open" && !this.#isElsewhere ? this.#kept.session : "";
 	}
 
 	/** Takes in what the AI did in the session by the backend's own tool. */
@@ -482,11 +518,7 @@ export class EditorSession {
 		const saved = this.#saved === undefined || sameSteps(this.#saved, next.steps) ? null : this.#saved;
 		this.#kept = { ...next, saved: next.run === null ? null : saved };
 		// Looking changes nothing, and writes nothing: another page may be at work on the same steps.
-		const text = JSON.stringify(this.#kept);
-		if (text !== this.#stored) {
-			await this.#keep(this.#kept);
-			this.#stored = text;
-		}
+		const isMixed = keptText(this.#kept) !== keptText(this.#stored) && (await this.#store());
 		if (this.#fresh?.session === this.#kept.session) this.#fresh = undefined;
 		const { run, source, steps, redo, asides } = this.#kept;
 		const pictureOf = (of: readonly Step[]) => {
@@ -503,7 +535,98 @@ export class EditorSession {
 			...more,
 			...this.#fullSize({ ...this.#editor, ...more, steps }),
 		});
+		// The picture at hand is of this page's steps alone.
+		if (isMixed) await this.#show(this.#kept);
 		void this.#readFullSize();
+	}
+
+	/** Stores the steps. What others stored meanwhile is kept, and answered with true where the steps are others for it. */
+	async #store(): Promise<boolean> {
+		const own = this.#kept.steps;
+		for (;;) {
+			const other = await this.#keep(this.#kept, this.#stored);
+			if (other === undefined) break;
+			const next = await this.#withOthers(other);
+			this.#stored = other;
+			this.#kept = next;
+			this.#saved = next.saved === null ? undefined : [...next.saved];
+		}
+		this.#stored = this.#kept;
+		return !sameSteps(own, this.#kept.steps);
+	}
+
+	/** This page's own change put onto what somebody else stored meanwhile. */
+	async #withOthers(other: KeptEditor): Promise<KeptEditor> {
+		const [own, before] = [this.#kept, this.#stored];
+		const both = {
+			asides: changedAs(other.asides, before.asides, own.asides, ({ id }) => id),
+			left: changedAs(other.left, before.left, own.left, ({ session }) => session),
+		};
+		if (other.session === own.session && own.session !== "") {
+			// Both worked in one session: what it holds is what came of it.
+			const { steps } = await this.#calls!.state(own.session, false, this.#signal);
+			const whole = sameSteps(steps, other.steps) ? other : sameSteps(steps, own.steps) ? own : undefined;
+			if (whole !== undefined) return { ...whole, ...both };
+			return { ...own, ...both, steps: marked(steps, own.steps), redo: [], saved: null };
+		}
+		// Ended here, and nobody began another.
+		if (own.session === "" && other.session === before.session) return { ...other, ...both, session: "" };
+		// Somebody went on without this page: theirs stands, and a session begun here is ended again (`#dropFresh`).
+		await this.#show(other);
+		throw new Moved("tile-compile: another page went on with the picture");
+	}
+
+	/** Shows `kept` as the table has it: with the session's picture when the backend has it with these steps. */
+	async #show(kept: KeptEditor): Promise<void> {
+		for (let n = 0, now = kept; ; n += 1) {
+			this.#kept = now;
+			this.#stored = now;
+			this.#saved = now.saved === null ? undefined : [...now.saved];
+			if (now.session === "") break;
+			if (await this.#resume()) return;
+			this.#signal.throwIfAborted();
+			// Whoever works on it may be a step ahead of what is stored.
+			await new Promise((done) => setTimeout(done, SETTLE_MS));
+			now = this.#others?.stored() ?? now;
+			if (n >= SETTLES || keptText(now) === keptText(this.#kept)) break;
+		}
+		const { run, source, steps, redo, asides } = this.#kept;
+		this.#set({
+			...{ phase: run === null ? "closed" : "paused", theirs: null, picture: "", before: "", original: "" },
+			...{ run, source, steps, redo, asides, width: 0, height: 0, file: "" },
+			...sizes(this.#kept),
+			unknownCopy: this.#kept.unknown,
+		});
+	}
+
+	/** Takes in what another page stored. */
+	follow(): void {
+		if (this.#others === undefined || this.#leaving || this.#isCurrent()) return;
+		void this.#next(undefined, () => this.#catchUp()).catch(() => {});
+	}
+	#isCurrent = (): boolean => keptText(this.#others!.stored()) === keptText(this.#kept);
+	async #catchUp(): Promise<void> {
+		if (!this.#isCurrent()) await this.#show(this.#others!.stored());
+	}
+
+	/** Whether another page works on the picture: this one only shows it. */
+	get #isElsewhere(): boolean {
+		return this.#others !== undefined && this.#editor.phase === "open" && !this.#others.isMine();
+	}
+
+	/** Sees that an order is given on what the table has now, and by the page that works on it. Undefined when it may be. */
+	async #seated(kind: Order["kind"]): Promise<Done | undefined> {
+		if (this.#others === undefined || kind === "readPresets") return undefined;
+		try {
+			await this.#others.renew();
+			await this.#catchUp();
+			if (this.#isElsewhere && kind !== "takeOver") return done("moved");
+			if (!this.#others.isMine()) await this.#others.take();
+			return undefined;
+		} catch {
+			this.#signal.throwIfAborted();
+			return this.#fail("away");
+		}
 	}
 
 	/** The size of the unedited picture, as far as the steps tell it: the picture's own while none is a crop. */
@@ -535,6 +658,7 @@ export class EditorSession {
 	#troubled(error: unknown, unclear: boolean): Done {
 		this.#signal.throwIfAborted();
 		if (error instanceof Denied) throw error;
+		if (error instanceof Moved) return done("moved");
 		if (error instanceof Foreign) {
 			this.#set({ phase: "conflict", theirs: error.theirs });
 			return done("trouble");
@@ -775,6 +899,9 @@ export class EditorSession {
 
 	async #carry(order: Order, result: Result | undefined): Promise<Done> {
 		if (this.#calls === undefined) return this.#fail("away");
+		const no = await this.#seated(order.kind);
+		if (no !== undefined) return no;
+		if (order.kind === "takeOver") return done(this.#editor.phase === "open" ? "done" : "moved");
 		if (order.kind === "open") return this.#open(result, order.sure, undefined, order.chosen);
 		if (order.kind === "dropAside") {
 			await this.#hold({ asides: this.#kept.asides.filter(({ id }) => id !== order.id) });
@@ -1182,6 +1309,13 @@ export class EditorSession {
 		});
 		return done();
 	}
+}
+
+/** `theirs` with what was put into and taken out of `before` to make `own`. */
+function changedAs<T>(theirs: readonly T[], before: readonly T[], own: readonly T[], idOf: (one: T) => string): T[] {
+	const has = (all: readonly T[], one: T) => all.some((other) => idOf(other) === idOf(one));
+	const added = own.filter((one) => !has(before, one) && !has(theirs, one));
+	return [...theirs.filter((one) => has(own, one) || !has(before, one)), ...added];
 }
 
 /** What the AI asks of the page: a step with its values, or a command that people set. */

@@ -208,6 +208,123 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 		assert.equal(backend.editor.sessions.size, 1, "the session goes on");
 	});
 
+	describe("the live editor on two devices", () => {
+		type Kept = { readonly steps: readonly unknown[]; readonly redo: readonly unknown[]; readonly session: string };
+		const kept = () => (site.values.get("table.editor")!.value as { readonly value: Kept }).value;
+		async function begun() {
+			const it = await device("editor");
+			await it.browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
+			await it.browser.click("[data-editor-open]");
+			await it.shows("[data-viewer] img[data-loaded]");
+			return it;
+		}
+		async function press({ browser, shows }: Device, command: string, steps: number) {
+			await browser.click(`[data-command=${command}]`);
+			await browser.wait(`${find("[data-apply]")}?.disabled === false`);
+			await browser.click("[data-apply]");
+			await shows(`[data-steps='${steps}']`);
+		}
+		const picture = ({ browser }: Device) =>
+			browser.evaluate<string>(
+				`(async () => { const i = ${find("[data-viewer] img[data-loaded]")}; const c = document.createElement("canvas"); c.width = c.height = 8; c.getContext("2d").drawImage(i, 0, 0, 8, 8); return [...c.getContext("2d").getImageData(0, 0, 8, 8).data].join(); })()`,
+			);
+
+		it("shows the steps, the picture and what was taken back as they come from the other one", async () => {
+			const one = await begun();
+			await press(one, "invert", 1);
+			const two = await device("editor", PHONE);
+			await two.shows("[data-steps='1']");
+			await two.shows("[data-viewer] img[data-loaded]");
+			const before = await picture(two);
+			await press(one, "invert", 2);
+			await two.shows("[data-steps='2']");
+			await one.browser.click("[data-undo-step]");
+			await two.shows("[data-steps='1']");
+			await one.browser.click("[data-undo-step]");
+			await two.shows("[data-steps='0']");
+			await two.browser.wait(`${find("[data-viewer] img[data-loaded]")} !== null`);
+			assert.notEqual(await picture(two), before);
+			assert.equal(backend.editor.sessions.size, 1);
+		});
+
+		it("lets one device edit at a time: the other looks on, and goes on here at a press", async () => {
+			const one = await begun();
+			await press(one, "invert", 1);
+			const two = await device("editor", PHONE);
+			await two.shows("[data-take-over]");
+			await two.says("[data-note=elsewhere]", "woanders bearbeitet (Linux)");
+			assert.equal(await two.count("[data-apply], [data-command], [data-undo-step], [data-editor-close]"), 0);
+			await two.shot("elsewhere-phone");
+			await two.browser.click("[data-take-over]");
+			await two.shows("[data-command=invert]");
+			await one.shows("[data-take-over]");
+			assert.equal(await one.count("[data-command], [data-undo-step], [data-editor-close]"), 0);
+			await one.shot("elsewhere-desktop");
+			await press(two, "invert", 2);
+			await one.shows("[data-steps='2']");
+			// A reload leaves the seat where it is.
+			await two.browser.reload();
+			await two.shows("[data-command=invert]");
+			await one.browser.click("[data-take-over]");
+			await one.shows("[data-command=invert]");
+			await press(one, "invert", 3);
+			await two.shows("[data-steps='3']");
+			await one.browser.click("[data-editor-close]");
+			await two.shows("[data-editor=paused] [data-editor-open]");
+			assert.equal(kept().steps.length, 3);
+			assert.equal(backend.editor.saved.get("night-2")?.steps.length, 3);
+			assert.equal(backend.editor.sessions.size, 0);
+			await two.browser.click("[data-editor-open]");
+			await one.shows("[data-take-over]");
+			assert.deepEqual([...one.browser.errors, ...two.browser.errors], []);
+		});
+
+		it("loses no step when it is taken over while one is computed", async () => {
+			const one = await begun();
+			await press(one, "invert", 1);
+			const two = await device("editor");
+			await two.shows("[data-take-over]");
+			const go = Promise.withResolvers<void>();
+			let waits = false;
+			backend.hold = (path) => {
+				if (!path.endsWith("/reapply") || waits) return undefined;
+				waits = true;
+				return go.promise;
+			};
+			await one.browser.click("[data-command=invert]");
+			await one.browser.wait(`${find("[data-apply]")}?.disabled === false`);
+			await one.browser.click("[data-apply]");
+			while (!waits) await new Promise((done) => setTimeout(done, 20));
+			await two.browser.click("[data-take-over]");
+			await two.shows("[data-command=invert]");
+			go.resolve();
+			await two.shows("[data-steps='2']");
+			await one.shows("[data-steps='2']");
+			await press(two, "invert", 3);
+			await one.shows("[data-steps='3']");
+			assert.equal(kept().steps.length, 3);
+			assert.equal(backend.editor.saved.get("night-2")?.steps.length, 3);
+		});
+
+		it("writes nothing over newer steps that it has not heard of yet", async () => {
+			const one = await begun();
+			await press(one, "invert", 1);
+			// No news reaches the pages: as when a phone slept.
+			site.isSilent = true;
+			const two = await device("editor");
+			await two.browser.click("[data-take-over]");
+			await two.shows("[data-command=invert]");
+			await press(two, "invert", 2);
+			await one.shows("[data-steps='1']");
+			await one.browser.click("[data-editor-close]");
+			await one.shows("[data-steps='2']");
+			await one.shows("[data-take-over]");
+			assert.equal(kept().steps.length, 2);
+			assert.equal(backend.editor.sessions.size, 1, "the session of the other device goes on");
+			await press(two, "invert", 3);
+		});
+	});
+
 	it("shows before and after of a cut picture on every device, and the result while the steps wait", async () => {
 		backend.drawsResults = true;
 		const one = await device("editor");
@@ -251,6 +368,34 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 			await later.shows("[data-shown] img");
 			await later.shot(`result-${name}`);
 		}
+	});
+
+	it("takes in what another device changes in the lights and the draft, and loses neither's own", async () => {
+		const [one, two] = [await device(), await device()];
+		const fill = async ({ browser, shows }: Device, field: string, text: string) => {
+			await shows(`[data-field="${field}"]`);
+			await browser.evaluate(`(() => { const e = ${find(`[data-field="${field}"]`)}; e.focus(); e.select(); })()`);
+			await browser.call("Input.insertText", { text });
+			await browser.enter();
+		};
+		const has = ({ browser }: Device, field: string, text: string) =>
+			browser.wait(`${find(`[data-field="${field}"]`)}?.value === ${JSON.stringify(text)}`);
+		site.isSilent = true;
+		await fill(one, "input", "/made-up/lights");
+		await fill(one, "pcc.k_max", "2,5");
+		await has(one, "pcc.k_max", "2.5");
+		// The other one has heard of none of it.
+		await fill(two, "object", "M 31");
+		await fill(two, "registration.star_topk", "120");
+		await has(two, "input", "/made-up/lights");
+		await has(two, "pcc.k_max", "2.5");
+		site.isSilent = false;
+		await fill(two, "framesMin", "20");
+		await fill(two, "registration.reject_cc_min_abs", "0.3");
+		await has(one, "object", "M 31");
+		await has(one, "registration.star_topk", "120");
+		await has(one, "input", "/made-up/lights");
+		await has(one, "pcc.k_max", "2.5");
 	});
 
 	it("keeps what is arranged for every device, over a reload too", async () => {

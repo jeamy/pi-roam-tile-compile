@@ -248,6 +248,9 @@ export const editorMessages = tileCompilePlugin.messages(
 			open: "Edit the result",
 			openOf: (run: string) => `Edit the result of ${run}`,
 			reopen: "Go on editing",
+			elsewhere: (device: string) =>
+				`Being edited elsewhere${device === "" ? "" : ` (${device})`}. It is shown here as it changes.`,
+			takeOver: "Go on editing here",
 			openLarge: "Open the editor",
 			noResult: "The run shown has no result picture yet.",
 			notBegun: "This is the result of the run. Editing it leaves the run's own files as they are.",
@@ -501,6 +504,9 @@ export const editorMessages = tileCompilePlugin.messages(
 			open: "Ergebnis bearbeiten",
 			openOf: (run: string) => `Ergebnis von ${run} bearbeiten`,
 			reopen: "Weiter bearbeiten",
+			elsewhere: (device: string) =>
+				`Wird gerade woanders bearbeitet${device === "" ? "" : ` (${device})`}. Hier ist jede Änderung zu sehen.`,
+			takeOver: "Hier weiterbearbeiten",
 			openLarge: "Editor öffnen",
 			noResult: "Der gezeigte Lauf hat noch kein Ergebnisbild.",
 			notBegun: "Das ist das Ergebnis des Laufs. Beim Bearbeiten bleiben die Dateien des Laufs unverändert.",

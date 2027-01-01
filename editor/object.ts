@@ -8,7 +8,8 @@ import { AddressValue, TableFeed } from "../own.server.ts";
 import type { Ctx, FacetHost, PiRoamPrincipal } from "../shell/objects.ts";
 import { Holds, keeperOf } from "../shell/orders.ts";
 import { checkCaller } from "../shell/rights.ts";
-import { CLOSED, type EditedRun, type Editor, edgeFor, isComputed, type KeptEditor } from "./model.ts";
+import { editorSeat } from "../shell/seat.ts";
+import { CLOSED, type EditedRun, type Editor, edgeFor, isComputed, type KeptEditor, keptText } from "./model.ts";
 import { EditorValue, TableEditor } from "./own.ts";
 import { isUnclear, sourceOf } from "./result.ts";
 import { EditorSession, type Guard, type Result, type Standing } from "./session.ts";
@@ -32,6 +33,7 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 			const keeper = keeperOf(holds);
 			/** Stands for this editor among all of the Pi. */
 			const whose = {};
+			const seat = editorSeat(self);
 			const guard: Guard = {
 				claim: async (run, signal, reads) => {
 					const asking = { address: addressNow() ?? "", holds, signal };
@@ -61,13 +63,23 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 			let at: string | undefined;
 			const session = new EditorSession(
 				(now) => editor.set(now),
-				async (now) => {
+				async (now, before) => {
 					if (live === undefined) throw new Error("tile-compile: the editor isn't there yet");
-					// Cast: the session hands out read-only lists, the store's type has none.
-					await kept.update(() => now as KeptEditor, live);
+					let other: KeptEditor | undefined;
+					await kept.update((current) => {
+						// Another page wrote since: it is told, and nothing is written over it.
+						other =
+							seat !== undefined && keptText(current) !== keptText(before)
+								? structuredClone(current)
+								: undefined;
+						// Cast: the session hands out read-only lists, the store's type has none.
+						return other === undefined ? (now as KeptEditor) : current;
+					}, live);
+					return other;
 				},
 				standingOf,
 				guard,
+				seat && { ...seat, stored: () => kept.value.value },
 			);
 			let ready: () => void = () => {};
 			const started = new Promise<void>((resolve) => {
@@ -81,6 +93,7 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 				await new Promise<void>((resolve) => ctx.abortSignal?.addEventListener("abort", () => resolve()));
 				await session.leave();
 			});
+			if (seat !== undefined) self.on(kept.value, () => session.follow());
 			self.on(address.value, () => {
 				// Called with the address of the start too. The steps are of a run of the other backend.
 				if (live === undefined || addressNow() === at) return;
@@ -103,8 +116,15 @@ export function serveEditor(host: FacetHost<PiRoamPrincipal>): void {
 					sourceOf(monitor, feed.protocol.value) === undefined
 				);
 			};
+			const shown =
+				seat === undefined
+					? editor
+					: self.derive([editor, seat.value], ([now, { device }]) => ({
+							...now,
+							elsewhere: now.phase === "open" && !seat.isMine() ? device : null,
+						}));
 			return {
-				editor: self.derive([editor, feed.monitor, feed.protocol], ([now, monitor, protocol]) => {
+				editor: self.derive([shown, feed.monitor, feed.protocol], ([now, monitor, protocol]) => {
 					const source = sourceOf(monitor, protocol);
 					return source === undefined ? now : { ...now, offer: offerOf(now, monitor!.run, source) };
 				}),

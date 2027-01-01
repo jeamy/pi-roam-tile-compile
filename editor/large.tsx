@@ -14,7 +14,7 @@ import { CurvesEditor } from "./curves.tsx";
 import styles from "./editor.module.css";
 import { Computing, FollowRun, followOf } from "./follow.tsx";
 import { edgeFor, memoryOf, type Step } from "./model.ts";
-import { memoryWords, Notes, Remembered, type Rerun, useStepWords } from "./notes.tsx";
+import { Elsewhere, memoryWords, Notes, Remembered, type Rerun, useStepWords } from "./notes.tsx";
 import { OldCopyList } from "./old-copies.tsx";
 import {
 	COMMANDS,
@@ -73,7 +73,7 @@ export function EditorLarge(props: EditorProps & { readonly online: boolean; rea
 function OwnLarge(props: EditorProps & { readonly online: boolean; readonly rerun: Rerun | undefined }) {
 	const { editor, monitor, read, arrange, online, rerun } = props;
 	const [e, t] = [useEditorWords(), useWords()];
-	const orders = useOrders(arrange);
+	const orders = useOrders(arrange, editor.elsewhere);
 	const { runs } = useDesk();
 	const computes = computesOwn(editor, monitor);
 	const stepWords = useStepWords();
@@ -312,6 +312,7 @@ function OwnLarge(props: EditorProps & { readonly online: boolean; readonly reru
 							{e("noBefore")}
 						</p>
 					)}
+					<Elsewhere arrange={arrange} editor={editor} />
 					<Notes busy={busy} editor={editor} orders={orders} rerun={rerun} />
 					{orders !== undefined && runs === "running" && (
 						<p className={styles.warning} data-loads-run="">
@@ -326,7 +327,7 @@ function OwnLarge(props: EditorProps & { readonly online: boolean; readonly reru
 					)}
 				</div>
 				<div className={styles.foot}>
-					{orders === undefined && (
+					{orders === undefined && editor.elsewhere === null && (
 						<p className={styles.quiet} data-editor-who="">
 							{e("who")}
 						</p>

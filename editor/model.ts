@@ -81,6 +81,14 @@ export const NO_EDITOR: KeptEditor = {
 	...{ unknown: false, pixels: 0, left: [] },
 };
 
+/** `kept` as text, the same whatever order its fields came in. */
+export const keptText = (kept: KeptEditor): string =>
+	JSON.stringify(kept, (_key, value: unknown) =>
+		typeof value === "object" && value !== null && !Array.isArray(value)
+			? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+			: value,
+	);
+
 /** Why the last thing asked didn't come about. `unclear`: nobody knows whether it did. */
 export const Trouble = oneOf(
 	...(["none", "away", "unclear", "refused", "gone", "noResult", "otherFolder", "notSaved"] as const),
@@ -176,6 +184,8 @@ export const Editor = obj({
 	/** The picture is a working copy that may be of an earlier result: this table didn't make its steps, or it has none. */
 	unknownCopy: bool(),
 	presets: arr(Preset),
+	/** Another page works on the picture, on the device of this name; null where this one may. */
+	elsewhere: union([str(), nul()]),
 	/** The command the AI named without values for it: people set them. `""` without one. */
 	named: str(),
 });
@@ -198,7 +208,7 @@ export const CLOSED: Editor = {
 		old: { count: 0, bytes: 0 },
 	},
 	...{ busy: "", trouble: "none", words: "", width: 0, height: 0, fullWidth: 0, fullHeight: 0 },
-	...{ picture: "", before: "", original: "", unknownCopy: false, presets: [], named: "" },
+	...{ picture: "", before: "", original: "", unknownCopy: false, presets: [], named: "", elsewhere: null },
 };
 
 export const REASONS = ["source_changed", "unknown_origin", "copy_and_steps_differ", "other_folder"] as const;
@@ -249,7 +259,8 @@ export const Order = union([
 	/** After a conflict: goes on from the backend's steps `shown` to its giver, or puts the table's in their place. */
 	obj({ kind: oneOf("takeTheirs", "takeMine"), shown: Steps, sure, chosen: opt(Chosen) }),
 	obj({ kind: oneOf("dropAside"), id: str({ max: 64 }) }),
-	obj({ kind: oneOf("close", "readPresets") }),
+	/** `takeOver`: goes on here with the picture another page works on. */
+	obj({ kind: oneOf("close", "readPresets", "takeOver") }),
 	/** Deletes one of the earlier working copies the backend kept of the run. */
 	obj({ kind: oneOf("deleteCopy"), file: str({ max: 300 }) }),
 ]);

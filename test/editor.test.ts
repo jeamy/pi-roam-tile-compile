@@ -198,6 +198,7 @@ class Table {
 			async (kept) => {
 				this.kept = structuredClone(kept);
 				onKeep();
+				return undefined;
 			},
 			async () => ({ computing: false, sent: false, runs: false, source: this.kept.source, ...this.standing }),
 		);

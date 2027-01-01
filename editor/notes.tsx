@@ -7,7 +7,7 @@ import { useWords, type Words } from "../words.ts";
 import styles from "./editor.module.css";
 import type { Chosen, Editor, Step } from "./model.ts";
 import { commandOf, valuesOf } from "./operations.ts";
-import type { Orders } from "./state.tsx";
+import { type EditorProps, type Orders, useOrders } from "./state.tsx";
 import { type EditorWords, useEditorWords } from "./words.ts";
 
 /** A step with its values, in words. */
@@ -134,6 +134,31 @@ type Props = {
 	readonly orders: Orders | undefined;
 	readonly busy: boolean;
 };
+
+/** Says that the picture is edited on another device, and goes on with it here. */
+export function Elsewhere({ editor: { elsewhere }, arrange }: Pick<EditorProps, "editor" | "arrange">) {
+	const e = useEditorWords();
+	const orders = useOrders(arrange);
+	if (elsewhere === null) return null;
+	return (
+		<Note kind="elsewhere">
+			<p>{e("elsewhere", elsewhere)}</p>
+			{orders !== undefined && (
+				<div className={styles.row}>
+					<Button
+						data-take-over=""
+						hierarchy="primary"
+						onClick={() => void orders.give({ kind: "takeOver" })}
+						pending={orders.pending}
+					>
+						{e("takeOver")}
+					</Button>
+				</div>
+			)}
+			{orders !== undefined && orders.said !== "" && <p role="alert">{orders.said}</p>}
+		</Note>
+	);
+}
 
 export function Notes({ editor, rerun, orders, busy }: Props) {
 	const e = useEditorWords();
