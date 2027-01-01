@@ -918,6 +918,10 @@ describe("the desk", { skip: BROWSER_SKIP }, () => {
 		await browser.wait(`${find(`[data-tile=calibration] [data-field="calibration.dark_scale"]`)}.checked`);
 		await says("[data-tile=parameters]", "4 changes");
 		await shot("desk-work");
+		const covered = await browser.evaluate<string[]>(
+			`(() => { const all = [...document.querySelectorAll("[data-stage] [data-tile]")].map((e) => [e.dataset.tile, e.getBoundingClientRect()]); return all.flatMap(([a, r], n) => all.slice(n + 1).filter(([, s]) => r.left < s.right && s.left < r.right && r.top < s.bottom && s.top < r.bottom).map(([b]) => a + " " + b)); })()`,
+		);
+		assert.deepEqual(covered, [], "a tile that fills up covers none and is covered by none");
 		await browser.click("[data-wire=headers] text");
 		await says("[data-told]", "40 frames, 5 s, Gain 60, RGGB");
 		await clean();

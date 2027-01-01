@@ -99,3 +99,24 @@ export function arranged(layout: Layout, heights: Heights, size: Size, device: D
 	});
 	return { layout: places, columns };
 }
+
+/**
+ * `now` for somebody at work in it: the columns stay, and a tile that grew pushes down those below it instead of lying
+ * under them. None moves up again. The same object where nothing has to move.
+ */
+export function grown(now: Arranged, heights: Heights): Arranged {
+	const places = { ...now.layout };
+	let isMoved = false;
+	for (const column of now.columns) {
+		let free = Number.NEGATIVE_INFINITY;
+		for (const name of column) {
+			const place = places[name];
+			if (place.y < free) {
+				places[name] = { ...place, y: up(free) };
+				isMoved = true;
+			}
+			free = places[name].y + (heights[name] ?? 0) + DOWN.least;
+		}
+	}
+	return isMoved ? { layout: places, columns: now.columns } : now;
+}

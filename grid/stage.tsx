@@ -16,7 +16,7 @@ import {
 import type { Device, Layout, TileName } from "../contract.ts";
 import { AddIcon, ErrorLine, ExpandLessIcon, ExpandMoreIcon, OpenInFullIcon } from "../shell/page.ts";
 import { useWords } from "../words.ts";
-import { type Arranged, arranged } from "./arranged.ts";
+import { type Arranged, arranged, grown } from "./arranged.ts";
 import { listenToFingers } from "./fingers.ts";
 import {
 	type Box,
@@ -131,11 +131,12 @@ export function Stage(props: {
 	const isSize = (one: Size) => size.width === 0 || (one.width === size.width && one.height === size.height);
 	const seen = typeof left !== "object" ? undefined : "at" in left ? (isSize(left.size) ? left.at : undefined) : left;
 	const isSeen = seen !== undefined;
-	// Who moved the view or works in it finds the tiles where they were.
+	// Who moved the view or works in it finds the tiles where they were, but for what one that grew would cover.
 	const own = useMemo(() => {
 		const before = standing?.arranged;
-		if (standing === undefined || !measured || (before !== undefined && (isSeen || !isAlone))) return before;
+		if (standing === undefined || !measured) return before;
 		const heights = Object.fromEntries(TILE_NAMES.map((name) => [name, sizes[name]!.height]));
+		if (before !== undefined && (isSeen || !isAlone)) return grown(before, heights);
 		return arranged(props.layout, heights, size, device, before?.columns);
 	}, [standing, measured, isSeen, isAlone, sizes, size, device, props.layout]);
 	useLayoutEffect(() => {

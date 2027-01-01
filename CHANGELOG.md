@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.7.7] - 2027-01-01
+
+- On a table the page puts in order by itself, a tile that grew after somebody had pressed on the canvas, such as the lights
+  after a scan, was covered by the one below. It pushes those below it down now; the columns and the view stay.
+
 ## [0.7.6] - 2027-01-01
 
 - tile_compile's old interface (v3) is named only where something can be done there alone. The looks at a scan and at a save, and

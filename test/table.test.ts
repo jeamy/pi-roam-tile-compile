@@ -5,7 +5,7 @@ import { configChanges } from "../backend/config-changes.ts";
 import { seriesOf } from "../backend/measures.ts";
 import type { Layout } from "../contract.ts";
 import { partOf, secondsOf } from "../durations.ts";
-import { arranged, isUntouched } from "../grid/arranged.ts";
+import { arranged, grown, isUntouched } from "../grid/arranged.ts";
 import {
 	type Box,
 	fit,
@@ -118,6 +118,18 @@ describe("the canvas", () => {
 		assert.equal(arranged(START_LAYOUT, { monitor: 660, runs: 560 }, size, "desktop", columns).columns, columns);
 		const wide = arranged(START_LAYOUT, {}, { width: 2560, height: 890 }, "desktop", columns);
 		assert.ok(wide.columns.length > columns.length);
+	});
+
+	it("pushes down what a tile that grew would cover, in its column alone, while somebody works there", () => {
+		const now = arranged(START_LAYOUT, {}, { width: 1680, height: 890 }, "desktop");
+		const column = now.columns.find((one) => one.length > 1)!;
+		const [first, second] = [column[0]!, column[1]!];
+		const height = now.layout[second].y + 100;
+		const next = grown(now, { [first]: height });
+		assert.ok(next.layout[second].y >= now.layout[first].y + height + 40);
+		for (const name of TILE_NAMES.filter((one) => !column.slice(1).includes(one)))
+			assert.deepEqual(next.layout[name], now.layout[name]);
+		assert.equal(grown(next, {}), next, "none moves up again");
 	});
 
 	it("knows whether somebody arranged the tiles: a folded one alone isn't it", () => {

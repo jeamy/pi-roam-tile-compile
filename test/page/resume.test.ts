@@ -76,6 +76,8 @@ async function open({ viewport = WIDE, role = "admin", language = "en-GB" }: Loo
 	await browser.call("Emulation.setUserAgentOverride", { userAgent, acceptLanguage: language });
 	await opened.open(targetPath([pi], { kind: "thing", workspace: pi, thing: table }));
 	await shows("[data-tile-compile]");
+	// The canvas shows its tiles once they are in order: before that none takes the focus.
+	await page!.browser.wait(`${find("[data-stage]")} === null || ${find("[data-measured]")} !== null`);
 	await browser.evaluate('document.querySelector("[data-show-all]")?.click()');
 	return browser;
 }
