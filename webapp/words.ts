@@ -13,8 +13,8 @@ import { webMessages } from "./messages.ts";
 import { BACKEND } from "./place.ts";
 
 const ONLY_HERE = {
-	en: "Only on the machine itself: open this page there by http://127.0.0.1.",
-	de: "Nur am Rechner selbst: Öffne diese Seite dort über http://127.0.0.1.",
+	en: "Only on the machine the backend runs on: open this page there.",
+	de: "Nur an dem Rechner, auf dem das Backend läuft: Öffne diese Seite dort.",
 };
 const ONLY_LOOK = {
 	en: "This page can only look at this backend: it is older than the page needs.",

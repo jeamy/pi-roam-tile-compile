@@ -1,6 +1,7 @@
 // Builds web v4 into a folder any web server can serve at any path, as the backend does at `/v4/`:
 //   npm run build:web [-- <folder>]
 // The core is built as it is: only its seam, `shell/`, is another one here (`webapp/shell/`).
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,8 @@ import { build } from "esbuild";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const OUT = resolve(process.argv[2] ?? join(ROOT, "dist/web"));
+/** As esbuild writes what it names files by: the backend lets a browser keep those for good. */
+const MARKS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const modules = join(ROOT, "node_modules");
 const read = (path) => readFileSync(path, "utf8");
 const manifest = JSON.parse(read(join(ROOT, "package.json")));
@@ -59,6 +62,35 @@ const { metafile } = await build({
 	return result;
 });
 
+// The sign for a home screen, each file named by its content as the others are.
+const ICONS = [
+	{ file: "app-192.png", size: 192, purpose: "any" },
+	{ file: "app-512.png", size: 512, purpose: "any" },
+	{ file: "maskable-512.png", size: 512, purpose: "maskable" },
+	{ file: "touch-180.png", size: 180 },
+].map(({ file, ...icon }) => {
+	const bytes = readFileSync(join(ROOT, "webapp/icons", file));
+	const mark = [...createHash("sha256").update(bytes).digest()].map((byte) => MARKS[byte % 32]).join("");
+	const name = `icons/${basename(file, ".png")}-${mark.slice(0, 8)}.png`;
+	mkdirSync(join(OUT, "icons"), { recursive: true });
+	writeFileSync(join(OUT, name), bytes);
+	return { ...icon, src: `./${name}` };
+});
+writeFileSync(
+	join(OUT, "manifest.webmanifest"),
+	`${JSON.stringify(
+		{
+			...{ name: "Tile Compile", short_name: "Tile Compile", id: "./", start_url: "./", scope: "./" },
+			...{ display: "standalone", background_color: "#202a36", theme_color: "#202a36" },
+			icons: ICONS.filter(({ purpose }) => purpose !== undefined).map(({ src, size, purpose }) => ({
+				...{ src, sizes: `${size}x${size}`, type: "image/png", purpose },
+			})),
+		},
+		null,
+		"\t",
+	)}\n`,
+);
+
 const files = Object.keys(metafile.outputs).map((path) => relative(OUT, resolve(ROOT, path)));
 const named = (start, end) => files.filter((file) => file.startsWith(start) && file.endsWith(end));
 const [script] = named("app-", ".js");
@@ -67,6 +99,7 @@ writeFileSync(
 	join(OUT, "index.html"),
 	read(join(ROOT, "webapp/index.html"))
 		.replace("<!-- styles -->", styles.map((file) => `<link rel="stylesheet" href="./${file}">`).join("\n\t\t"))
+		.replace("<!-- icons -->", `<link rel="apple-touch-icon" href="${ICONS.at(-1).src}">`)
 		.replace("<!-- scripts -->", `<script type="module" src="./${script}"></script>`),
 );
 

@@ -13,6 +13,7 @@ import type { FakeBackend } from "../fake-backend.ts";
 const DIST = fileURLToPath(new URL("../../dist/web/", import.meta.url));
 const MIME: Readonly<Record<string, string>> = {
 	...{ ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" },
+	...{ ".png": "image/png", ".webmanifest": "application/manifest+json" },
 };
 type Body = Record<string, unknown>;
 type Order = {
@@ -42,6 +43,12 @@ export class Site {
 	hold: (path: string) => Promise<void> | undefined = () => undefined;
 	/** Whether the sign of life goes out. */
 	beats = true;
+	/** The connections that are open and carry nothing any more, as those of a device that slept. */
+	readonly dead = new Set<WebSocket>();
+	/** Lets all connections there are go dead without a word. */
+	silence(): void {
+		for (const line of this.#listening) this.dead.add(line);
+	}
 	/** Changes with every start. */
 	id = "first";
 	readonly #events: Body[] = [];
@@ -120,7 +127,7 @@ export class Site {
 	});
 	#tellAll(told: Body): void {
 		if (told.type === "system_heartbeat" && !this.beats) return;
-		for (const line of this.#listening) line.send(JSON.stringify(told));
+		for (const line of this.#listening) if (!this.dead.has(line)) line.send(JSON.stringify(told));
 	}
 	#listen(line: WebSocket, url: URL): void {
 		this.#listening.add(line);

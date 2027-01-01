@@ -12,6 +12,7 @@ import { type Offer, Phone, type Step } from "./mobile/phone.tsx";
 import { RunMark, type RunStand, runMark } from "./mobile/run-mark.tsx";
 import { ShapeProvider, useShape } from "./mobile/shape.ts";
 import { Tablet } from "./mobile/tablet.tsx";
+import { PageMenu } from "./shell/page.ts";
 import styles from "./table.module.css";
 import type { ExtraView, Shown } from "./table-route.ts";
 import { useWords } from "./words.ts";
@@ -196,6 +197,7 @@ function Bar(props: {
 				))}
 			</div>
 			<ConnectionWord connection={connection} />
+			<PageMenu />
 		</nav>
 	);
 }

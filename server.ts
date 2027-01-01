@@ -260,6 +260,10 @@ export default defineFacet((host) => {
 					await checkPiAdmin(ctx);
 					return control.config(args, ctx);
 				},
+				cardConfig: async (args, ctx) => {
+					await checkPiAdmin(ctx);
+					return control.cardConfig(args, ctx);
+				},
 				lookStop: async (args, ctx) => {
 					await checkPiAdmin(ctx);
 					return control.lookStop(args, ctx);

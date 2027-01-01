@@ -110,6 +110,7 @@
 }
 
 .homeHead h2 {
+	flex: 1;
 	margin: 0;
 	font: var(--semantic-typography-heading-app-5);
 }

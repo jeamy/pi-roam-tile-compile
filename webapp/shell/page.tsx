@@ -16,6 +16,7 @@ export { ExpandLessIcon } from "@earendil-works/elanor-icons-react/expand-less";
 export { ExpandMoreIcon } from "@earendil-works/elanor-icons-react/expand-more";
 export { OpenInFullIcon } from "@earendil-works/elanor-icons-react/open-in-full";
 export type { Hold, RouteShape, ThingViewProps } from "../../shell/page.ts";
+export { PageMenu } from "../page-menu.tsx";
 
 import { useMessages } from "@earendil-works/chord/react";
 import { CloseIcon } from "@earendil-works/elanor-icons-react/close";
@@ -241,6 +242,13 @@ export const useNarrowViewport: typeof Pi.useNarrowViewport = () =>
 /** A page that only reads moves tiles and chooses runs for itself. */
 export const useOwnView: typeof Pi.useOwnView = (arrange) => arrange ?? (ownView.table as typeof arrange);
 export const useMayDelete: typeof Pi.useMayDelete = () => useWrites();
+
+/** The backend says it, by whatever address the page was opened. */
+export const useIsThere: typeof Pi.useIsThere = () =>
+	useSyncExternalStore(
+		(changed) => backend.watch(changed),
+		() => backend.ownMachine,
+	);
 
 /** What lies over the page for a moment, a step of the history: Back closes it. One at a time for each component. */
 export const useSheet: typeof Pi.useSheet = () => {

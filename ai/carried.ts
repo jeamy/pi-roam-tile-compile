@@ -3,12 +3,13 @@
 // answer came. The backend is never asked to carry it out: it would do by itself what was just sent.
 
 import { BackendFailure, problemOf } from "../backend/failure.ts";
+import { readRunVersion } from "../backend/resume.ts";
 import type { Run, RunRef } from "../contract.ts";
 import { backendOf } from "../send-once.ts";
 import type { Context } from "../shell/objects.ts";
 import type { keeperOf } from "../shell/orders.ts";
-import { type Want, wantOf } from "./acting.ts";
-import { codeOf, dismissCard, isCardId, readCard } from "./calls.ts";
+import { type OwnConfig, type Want, wantOf } from "./acting.ts";
+import { codeOf, dismissCard, isCardId, readCard, readCardText } from "./calls.ts";
 import type { Card } from "./model.ts";
 
 type Keeper = ReturnType<typeof keeperOf>;
@@ -37,15 +38,49 @@ const NO_CARD: Carrying = { hold: nothing, drop: nothing, spend: async () => ({}
 /** What is sent isn't what the card proposes: the card is left as it is, for what it does propose. */
 const LEFT: Carrying = { ...NO_CARD, spend: async () => ({ card: "differs" }) };
 
+/** The config the card `id` brings, as its look shows it; rejects when it can't be read or brings none. */
+export async function configOfCard(
+	address: string,
+	id: string,
+	run: RunRef | null,
+	signal: AbortSignal,
+): Promise<string> {
+	const card = isCardId(id) ? await readCard(address, id, signal) : undefined;
+	const want = card === undefined ? undefined : wantOf(card);
+	if (want?.kind !== "resume" && want?.kind !== "start") throw new BackendFailure("badAnswer", "no such card");
+	return configFor(address, id, want, run, signal);
+}
+async function configFor(
+	address: string,
+	id: string,
+	{ own }: OwnConfig,
+	run: RunRef | null,
+	signal: AbortSignal,
+): Promise<string> {
+	const revision = own?.revision ?? "";
+	// A version is the run's: of a run to be there is none.
+	const text =
+		own === undefined
+			? undefined
+			: revision === ""
+				? await readCardText(address, id, signal)
+				: run === null
+					? undefined
+					: await readRunVersion(address, run, revision, signal);
+	if (text === undefined) throw new BackendFailure("badAnswer", "the card brings no config that can be shown");
+	return text;
+}
+
 /**
  * The card `id`, `""` for none, for something that is about to be sent to `address`; or why it can't be used: its state
  * by now, `sent` when it was used already, `other` when it asks for something else, or the backend's code. `run`: the run
- * to be resumed or stopped, which has to be the one of its id among `runs`. `differs`: whether what is sent is something
+ * to be resumed or stopped, which has to be the one of its id among `runs`. `text`: the config that would be sent in the
+ * place of the run's or the saved one. `differs`: whether what is sent is something
  * else than the card proposes; it doesn't count as used by that.
  */
 export async function carriedBy(
 	keeper: Keeper,
-	{ address, id, kind, run, runs = [], differs }: Wanted,
+	{ address, id, kind, run, runs = [], text, differs }: Wanted,
 	ctx: Context,
 	signal: AbortSignal,
 ): Promise<{ readonly carrying: Carrying } | { readonly no: string }> {
@@ -68,7 +103,16 @@ export async function carriedBy(
 		if (run === undefined || want.run !== run.id) return { no: "other" };
 		if (runs.filter((one) => one.id === run.id).length > 1) return { no: "RUN_AMBIGUOUS" };
 	}
-	if (differs?.(want)) return { carrying: LEFT };
+	let isIts = false;
+	if ((want.kind === "resume" || want.kind === "start") && want.own !== undefined && text !== undefined) {
+		try {
+			isIts = (await configFor(address, id, want, run ?? null, signal)) === text;
+		} catch (error) {
+			if (!(error instanceof BackendFailure)) throw error;
+			return { no: codeOf(error) || problemOf(error) };
+		}
+	}
+	if (differs?.(want, isIts)) return { carrying: LEFT };
 	const at = new Date().toISOString();
 	const drop = async (ctx: Context) => {
 		await keeper.close(key, ctx, at);
@@ -97,7 +141,8 @@ type Wanted = {
 	readonly kind: "resume" | "stop" | "start";
 	readonly run?: RunRef;
 	readonly runs?: readonly Run[];
-	readonly differs?: (want: Want) => boolean;
+	readonly text?: string | undefined;
+	readonly differs?: (want: Want, isIts: boolean) => boolean;
 };
 
 /** Dismisses the card at the backend: `open` when it still waits there afterwards, else the state it is in. */

@@ -171,7 +171,7 @@ export class Feed {
 
 	/** Asks again now, without waiting for the next try. */
 	retry(): void {
-		this.#watch?.retry();
+		this.#watch?.renew();
 		// The list's next answer reads both again.
 		this.#comparing.askAgain();
 		this.#relating.askAgain();
@@ -550,6 +550,8 @@ class Watch {
 	readonly #feed: WatchHeard;
 	readonly #life = new AbortController();
 	#monitor: Monitor;
+	/** Ends the connection there is, for a new one at once. */
+	#cut: () => void = () => {};
 	#wake: () => void = () => {};
 	/** The run's modification when it was found over; undefined while it is followed. */
 	#overAt: string | undefined;
@@ -619,6 +621,12 @@ class Watch {
 
 	stop(): void {
 		this.#life.abort();
+	}
+
+	/** As `retry`, over a new connection: the one there is may be dead without knowing it. */
+	renew(): void {
+		this.#cut();
+		this.retry();
 	}
 
 	/** Reads and follows again now what failed or may be old. */
@@ -695,6 +703,12 @@ class Watch {
 		while (!signal.aborted) {
 			const over = new AbortController();
 			let ended = false;
+			let renewed = false;
+			this.#cut = () => {
+				if (ended) return;
+				renewed = true;
+				over.abort();
+			};
 			/** Whether this connection is still the one listened to. */
 			let open = true;
 			let later: ReturnType<typeof setTimeout> | undefined;
@@ -766,6 +780,7 @@ class Watch {
 				clearTimeout(later);
 			}
 			if (signal.aborted) return;
+			if (renewed) continue;
 			await sleep(delayOf(this.#pace, failures++), signal, (wake) => {
 				this.#wake = wake;
 			});

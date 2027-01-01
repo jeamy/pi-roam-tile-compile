@@ -5,12 +5,19 @@ export const webMessages = tileCompilePlugin.messages(
 	{
 		en: {
 			cancel: "Cancel",
+			settings: "Look and language",
+			look: "Look",
+			light: "Light",
+			dark: "Dark",
+			language: "Language",
+			asDevice: "As on this device",
+			kept: "Kept on this device alone.",
 			waiting: "Waiting for the backend …",
 			waitingHint: "It is asked again by itself. Is tile_compile_web_backend running?",
 			readOnly: "Only to look at",
 			readOnlyHint:
 				"This backend is older than the page needs for changes. Update tile_compile to start runs from here.",
-			ownMachineOnly: "Only on the machine itself: open this page there by http://127.0.0.1.",
+			ownMachineOnly: "Only on the machine the backend runs on: open this page there.",
 			heldElsewhere:
 				"Someone else is sending this right now, perhaps from another device. Look at it again in a moment.",
 			notSaved: (why: string) =>
@@ -36,12 +43,19 @@ export const webMessages = tileCompilePlugin.messages(
 		},
 		de: {
 			cancel: "Abbrechen",
+			settings: "Darstellung und Sprache",
+			look: "Darstellung",
+			light: "Hell",
+			dark: "Dunkel",
+			language: "Sprache",
+			asDevice: "Wie das Gerät",
+			kept: "Gilt nur auf diesem Gerät.",
 			waiting: "Warte auf das Backend …",
 			waitingHint: "Es wird von selbst wieder gefragt. Läuft tile_compile_web_backend?",
 			readOnly: "Nur ansehen",
 			readOnlyHint:
 				"Dieses Backend ist älter, als die Seite für Änderungen braucht. Mit einem neueren tile_compile lassen sich Läufe auch hier starten.",
-			ownMachineOnly: "Nur am Rechner selbst: Öffne diese Seite dort über http://127.0.0.1.",
+			ownMachineOnly: "Nur an dem Rechner, auf dem das Backend läuft: Öffne diese Seite dort.",
 			heldElsewhere:
 				"Das wird gerade schon gesendet, vielleicht von einem anderen Gerät. Sieh gleich noch einmal nach.",
 			notSaved: (why: string) =>

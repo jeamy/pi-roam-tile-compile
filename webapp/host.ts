@@ -10,20 +10,19 @@ import {
 	translationsFacet,
 } from "@earendil-works/chord";
 import serveTable from "../server.ts";
+import { keepLanguage, languageKept } from "./device.ts";
 import { BACKGROUND_CONTEXT, Server } from "./shell/objects.ts";
 import { ServerRuntime } from "./shell/serve.ts";
 import { words } from "./words.ts";
 
-const LANGUAGE = "tile-compile.language";
 /** The language chosen in this browser, if one was: else it is the browser's. */
 const chooseLanguage = defineFacet((host) => {
 	host.serve(LocaleChoice, (_params, _principal, self) => {
-		const pick = self.writable<string | null>(localStorage.getItem(LANGUAGE));
+		const pick = self.writable<string | null>(languageKept());
 		return {
 			pick: self.derive([pick], ([value]) => value),
 			choose: async (locale) => {
-				if (locale === null) localStorage.removeItem(LANGUAGE);
-				else localStorage.setItem(LANGUAGE, locale);
+				keepLanguage(locale);
 				pick.set(locale);
 				return null;
 			},

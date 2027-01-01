@@ -377,9 +377,6 @@ export const aiMessages = tileCompilePlugin.messages(
 			cardNo: (why: string, what: string): string =>
 				({
 					export: "This card of the live editor can't be carried out from here.",
-					yaml: "The card brings a whole config of its own, which a start or a resume from here would leave out. Its values can be entered in the parameters.",
-					revision:
-						"The card is about an earlier version of the config, which a resume from here would leave out. The values can be entered in the parameters.",
 					more: `The card says something the plugin doesn't know: ${what}`,
 					unreadable: `A part of the card is missing, too long or not readable: ${what}`,
 					phase: `No run can be resumed from this phase: ${what || "–"}`,
@@ -390,6 +387,8 @@ export const aiMessages = tileCompilePlugin.messages(
 					mode: `The card is about the colour mode ${what}, the saved config has another one. It is changed and saved in the parameters.`,
 					filters: `The lights have filters (${what}), and each would be a run of its own. The card is about one run over the folder.`,
 				})[why] ?? "Can't be carried out in the plugin yet.",
+			cardOwn:
+				"The card brings a config of its own. The check shows all it changes and the whole text before anything is sent.",
 			cardOpens: "Opens the table's own check. Nothing is sent before it is confirmed there.",
 			cardShows: (run: string) => `The table then shows ${run}, for everyone at it.`,
 			toResume: (phase: string) => `Check: ${phase} and what follows`,
@@ -405,6 +404,7 @@ export const aiMessages = tileCompilePlugin.messages(
 			differs: "This isn't what the card proposes. It can be sent; the card stays open then.",
 			differsBy: (of: string, card: string, sent: string): string => {
 				if (of === "config") return `Config: with open changes (${sent}); the card has none`;
+				if (of === "text") return `Config: another one${sent === "" ? "" : ` (${sent})`}; the card brings its own`;
 				if (of === "filter") return `Filter: ${sent}; the card takes the whole folder`;
 				const name = { phase: "Phase", folder: "Folder", name: "Run name", mode: "Colour mode" }[of] ?? of;
 				return `${name}: ${sent || "–"}; the card has ${card || "–"}`;
@@ -834,9 +834,6 @@ export const aiMessages = tileCompilePlugin.messages(
 			cardNo: (why: string, what: string): string =>
 				({
 					export: "Diese Karte des Live-Editors lässt sich von hier nicht ausführen.",
-					yaml: "Die Karte bringt eine ganze Config mit, die ein Start oder eine Fortsetzung von hier weglassen würde. Ihre Werte lassen sich in den Parametern eintragen.",
-					revision:
-						"Die Karte bezieht sich auf einen früheren Stand der Config, den eine Fortsetzung von hier weglassen würde. Die Werte lassen sich in den Parametern eintragen.",
 					more: `Die Karte enthält eine Angabe, die das Plugin nicht kennt: ${what}`,
 					unreadable: `Ein Teil der Karte fehlt, ist zu lang oder nicht lesbar: ${what}`,
 					phase: `Ab dieser Phase lässt sich kein Lauf fortsetzen: ${what || "–"}`,
@@ -847,6 +844,8 @@ export const aiMessages = tileCompilePlugin.messages(
 					mode: `Die Karte geht vom Farbmodus ${what} aus, die gespeicherte Config hat einen anderen. Geändert und gespeichert wird er in den Parametern.`,
 					filters: `Bei den Lights stehen Filter (${what}), jeder wäre ein eigener Lauf. Die Karte meint einen Lauf über den Ordner.`,
 				})[why] ?? "Im Plugin noch nicht ausführbar.",
+			cardOwn:
+				"Die Karte bringt eine eigene Config mit. Die Prüfung zeigt alles, was sie ändert, und den ganzen Text, bevor etwas gesendet wird.",
 			cardOpens: "Öffnet die eigene Prüfung des Tisches. Gesendet wird erst, wenn es dort bestätigt ist.",
 			cardShows: (run: string) => `Der Tisch zeigt dann ${run}, für alle.`,
 			toResume: (phase: string) => `Fortsetzung ab ${phase} prüfen`,
@@ -862,6 +861,8 @@ export const aiMessages = tileCompilePlugin.messages(
 			differs: "Weicht vom Vorschlag der Karte ab. Senden ist möglich, die Karte bleibt dann offen.",
 			differsBy: (of: string, card: string, sent: string): string => {
 				if (of === "config") return `Config: mit offenen Änderungen (${sent}); die Karte hat keine`;
+				if (of === "text")
+					return `Config: eine andere${sent === "" ? "" : ` (${sent})`}; die Karte bringt ihre eigene mit`;
 				if (of === "filter") return `Filter: ${sent}; die Karte nimmt den ganzen Ordner`;
 				const name = { phase: "Phase", folder: "Ordner", name: "Name des Laufs", mode: "Farbmodus" }[of] ?? of;
 				return `${name}: ${sent || "–"}; die Karte hat ${card || "–"}`;

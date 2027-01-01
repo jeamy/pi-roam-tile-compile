@@ -102,6 +102,13 @@
 	cursor: pointer;
 }
 
+.more pre {
+	max-block-size: 20rem;
+	margin: 6px 0 0;
+	overflow: auto;
+	font: var(--semantic-typography-code-secondary);
+}
+
 .more ul {
 	max-block-size: 16rem;
 	overflow: auto;

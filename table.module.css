@@ -52,7 +52,7 @@
 	);
 }
 
-.bar button {
+.views button {
 	flex: none;
 	padding: 4px 9px;
 	border: 0;
@@ -63,16 +63,16 @@
 	cursor: pointer;
 }
 
-.bar button:hover {
+.views button:hover {
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
-.bar button[aria-current] {
+.views button[aria-current] {
 	background: var(--semantic-color-text-primary);
 	color: var(--semantic-color-background-canvas);
 }
 
-.bar button:focus-visible {
+.views button:focus-visible {
 	outline: 2px solid var(--semantic-color-focus-ring);
 	outline-offset: 1px;
 }
@@ -185,7 +185,7 @@
 }
 
 /* Under a finger */
-.table:not([data-shape="desktop"]) .bar button {
+.table:not([data-shape="desktop"]) .views button {
 	min-inline-size: 44px;
 	min-block-size: 44px;
 	padding-inline: 11px;

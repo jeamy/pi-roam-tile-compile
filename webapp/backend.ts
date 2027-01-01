@@ -6,6 +6,8 @@ import { backendUrl, placed, socketAt } from "./place.ts";
 /** The sign of life comes every 5 s; without one for this long the connection is dead, whatever it says. */
 const SILENT_MS = 15_000;
 const ASK_MS = 15_000;
+/** Without a sign of life for this long the connection is made anew as somebody comes back to the page. */
+const MISSED_MS = 6000;
 
 /** What a page needs of the backend to change anything: without all of it it only reads. */
 const NEEDED = ["state_v4", "orders", "ws_ui_events"];
@@ -29,11 +31,15 @@ export class Backend {
 	#features: ReadonlySet<string> = new Set();
 	#ownMachine = false;
 	#started = "";
+	/** Whether what is held may miss something: all is read anew before it is followed on. */
+	#isStale = false;
 	#seq = 0;
+	/** By the clock: what a browser counts by itself may stand still while the device sleeps. */
 	#beat = 0;
+	/** Counts the connections begun: only the last one's goes on. */
+	#turn = 0;
 	#socket: WebSocket | undefined;
 	#tries = 0;
-	#timer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Whether this page may change anything there. */
 	get writes(): boolean {
@@ -49,13 +55,26 @@ export class Backend {
 	}
 	/** Whether the backend gave a sign of life lately; one that gives none is taken to live. */
 	get isAlive(): boolean {
-		return !this.#features.has("ws_ui_events") || performance.now() - this.#beat < SILENT_MS;
+		return !this.#features.has("ws_ui_events") || Date.now() - this.#beat < SILENT_MS;
 	}
 
 	/** Reads what there is, and follows it from then on. Throws while the backend is away. */
 	async open(): Promise<void> {
 		await this.#read();
-		if (this.#features.has("ws_ui_events")) this.#follow();
+		this.#follow();
+	}
+	/**
+	 * Somebody came back to the page, or the network did: unless the connection told that it lives, all is read anew over
+	 * another one, at once. Resolves once the backend answered; false when a later call took over.
+	 */
+	async wake(isLost: boolean): Promise<boolean> {
+		if (!isLost && this.#socket !== undefined && Date.now() - this.#beat < MISSED_MS) return true;
+		const before = this.#socket;
+		this.#socket = undefined;
+		before?.close();
+		this.#isStale = true;
+		this.#tries = 0;
+		return this.#connect();
 	}
 
 	get(name: string): Cell {
@@ -143,15 +162,22 @@ export class Backend {
 		return fieldsAt(await answer.json());
 	}
 
-	async #read(): Promise<void> {
+	/** `isOld`: whether a later read took this one's place, which then leaves all as it is. */
+	async #read(isOld: () => boolean = () => false): Promise<void> {
 		const constants = await this.#json("/api/app/constants");
+		if (isOld()) return;
 		this.#features = new Set(listOf(constants.api_features).map((one) => textOf(one, 80)));
 		this.#ownMachine =
 			typeof constants.own_machine === "boolean"
 				? constants.own_machine
 				: ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-		if (!this.#features.has("state_v4")) return;
+		if (!this.#features.has("state_v4")) {
+			this.#isStale = false;
+			return;
+		}
 		const all = await this.#json("/api/app/state/v4");
+		if (isOld()) return;
+		this.#isStale = false;
 		const values = fieldsAt(all.values);
 		this.#started = textOf(all.backend_id, 200);
 		this.#seq = numberOf(all.latest_seq) ?? 0;
@@ -165,7 +191,7 @@ export class Backend {
 	}
 
 	#follow(): void {
-		clearTimeout(this.#timer);
+		if (!this.#features.has("ws_ui_events")) return;
 		const socket = new WebSocket(socketAt(backendUrl(`/api/ws/system?events=1&after_seq=${this.#seq}`)));
 		this.#socket = socket;
 		let watchdog = setTimeout(() => this.#again(socket), SILENT_MS);
@@ -179,7 +205,7 @@ export class Backend {
 			}
 			if (!isFields(told)) return;
 			if (told.type === "system_heartbeat") {
-				this.#beat = performance.now();
+				this.#beat = Date.now();
 				this.#tries = 0;
 				clearTimeout(watchdog);
 				watchdog = setTimeout(() => this.#again(socket), SILENT_MS);
@@ -211,32 +237,37 @@ export class Backend {
 
 	/** Reads all anew, over a new connection. */
 	#reload(socket: WebSocket | undefined): void {
-		this.#started = "";
+		this.#isStale = true;
 		if (socket !== undefined) this.#again(socket);
 	}
 	#again(socket: WebSocket): void {
 		if (this.#socket !== socket) return;
 		this.#socket = undefined;
 		socket.close();
-		const wait = Math.min(15_000, 500 * 2 ** this.#tries++);
-		clearTimeout(this.#timer);
-		this.#timer = setTimeout(() => {
-			const ready = this.#started === "" ? this.#read() : Promise.resolve();
-			ready.then(
-				() => this.#follow(),
-				() => this.#retry(),
-			);
-		}, wait);
+		const turn = this.#turn;
+		void this.#rest().then(() => {
+			if (turn === this.#turn) void this.#connect();
+		});
 	}
-	#retry(): void {
-		this.#timer = setTimeout(
-			() =>
-				this.#read().then(
-					() => this.#follow(),
-					() => this.#retry(),
-				),
-			Math.min(15_000, 500 * 2 ** this.#tries++),
-		);
+	/** Waits before the next try, longer each time. */
+	#rest(): Promise<void> {
+		const wait = Math.min(15_000, 500 * 2 ** this.#tries++);
+		return new Promise((done) => setTimeout(done, wait));
+	}
+	/** Reads what has to be, as often as it takes, and follows from then on. */
+	async #connect(): Promise<boolean> {
+		const turn = ++this.#turn;
+		const isOld = () => turn !== this.#turn;
+		while (this.#isStale) {
+			try {
+				await this.#read(isOld);
+			} catch {
+				if (!isOld()) await this.#rest();
+			}
+			if (isOld()) return false;
+		}
+		this.#follow();
+		return true;
 	}
 }
 

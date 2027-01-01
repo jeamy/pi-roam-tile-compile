@@ -9,8 +9,7 @@ import { useDesk } from "../desk.tsx";
 import { filesMessages } from "../files-messages.ts";
 import { LARGEST_FILE } from "../run-files.ts";
 import { keyOf } from "../run-key.ts";
-import { isLoopback, isLoopbackAddress } from "../same-machine.ts";
-import { ErrorLine, SearchField, useAction, useMessages } from "../shell/page.ts";
+import { ErrorLine, SearchField, useAction, useIsThere, useMessages } from "../shell/page.ts";
 import { Path } from "./path.tsx";
 import styles from "./run-files.module.css";
 import shared from "./tiles.module.css";
@@ -35,6 +34,8 @@ function Files({ run }: { readonly run: RunRef }) {
 	const [files, setFiles] = useState<readonly File[]>();
 	const [query, setQuery] = useState("");
 	const [folder, setFolder] = useState<boolean>();
+	// The folder opens where the backend is: only of use to who sits there.
+	const here = useIsThere(address);
 	if (arrange === undefined) return null;
 	const show = async () => {
 		const result = await listing.run((ctx) => arrange.runFiles({ run }, ctx));
@@ -44,8 +45,6 @@ function Files({ run }: { readonly run: RunRef }) {
 		const result = await opening.run((ctx) => arrange.openRunFolder({ run }, ctx));
 		if (result.kind === "done") setFolder(result.value);
 	};
-	// The folder opens where the backend is: only of use to who sits there.
-	const here = isLoopback(location.hostname) && isLoopbackAddress(address);
 	const looked = query.trim().toLowerCase();
 	const found = (files ?? []).filter(({ path }) => path.toLowerCase().includes(looked));
 	return (

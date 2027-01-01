@@ -308,14 +308,62 @@ describe("a card", () => {
 		assert.deepEqual(backend.ai.calls, []);
 	});
 
-	it("that asks for something else, or brings a config of its own, sends nothing", async () => {
+	it("that brings a config has just that sent, and stays open when another one is", async () => {
+		const own = `${run.config}pcc:\n  k_max: 4.5\n`;
+		const card = resumeCard({ yaml: own });
+		await atTable(async ({ table, ctx }) => {
+			const send = async (text: string) => {
+				const wanted = { run: refOf(run), paths: [], from: "PCC" as const, text };
+				const { token, obstacles } = await table.planResume!(wanted, ctx);
+				assert.deepEqual(obstacles, []);
+				return table.startResume!({ ...wanted, token, besideRun: false, card }, ctx);
+			};
+			assert.equal(await table.cardConfig!({ card, run: refOf(run) }, ctx), own);
+			backend.onResume = "refuse";
+			assert.equal((await send(own.replace("4.5", "5.5"))).kind, "refused");
+			assert.equal(stateOf(card), "wartet");
+			backend.onResume = "start";
+			assert.deepEqual(await send(own), { kind: "started", words: "", card: "dismissed" });
+		});
+		assert.equal(backend.resumes.at(-1)?.body.config_yaml, own);
+	});
+
+	it("that names a version of the run's config shows that one", async () => {
+		const config = `${run.config}pcc:\n  k_max: 2.5\n`;
+		run.versions = [{ revision_id: "r1", created_at: "2030-01-01T00:00:00Z", source: "resume", config }];
+		await atTable(async ({ table, ctx }) => {
+			const of = refOf(run);
+			assert.equal(await table.cardConfig!({ card: resumeCard({ config_revision: "r1" }), run: of }, ctx), config);
+			await assert.rejects(table.cardConfig!({ card: resumeCard({ config_revision: "r9" }), run: of }, ctx));
+			await assert.rejects(table.cardConfig!({ card: resumeCard(), run: of }, ctx));
+			// What nobody would see in the text isn't decided on.
+			await assert.rejects(table.cardConfig!({ card: resumeCard({ yaml: "a: 1 # \u202e\n" }), run: of }, ctx));
+		});
+	});
+
+	it("that starts a run with a config of its own tells what it changes, and no program without an owner", async () => {
+		const own = `${backend.config}pcc:\n  k_max: 4.5\n`;
+		const card = put(2, "tc_lauf_starten", { eingabe_ordner: [LIGHTS], yaml: own });
+		await atTable(async ({ table, ctx }) => {
+			const text = await table.cardConfig!({ card, run: null }, ctx);
+			const wanted = { config: "text" as const, filter: "", text };
+			const plan = await table.planStart!(wanted, ctx);
+			assert.deepEqual(plan.changes, [{ key: "pcc.k_max", before: "3.5", after: "4.5" }]);
+			const evil = `${text}\nastrometry:\n  astap_bin: /made-up/other\n`;
+			const blocked = await table.planStart!({ ...wanted, text: evil }, ctx);
+			assert.ok(
+				blocked.obstacles.some(({ code }) => code === "program"),
+				JSON.stringify(blocked.obstacles),
+			);
+			const went = await table.startRun!({ ...wanted, token: plan.token, besideRun: true, card }, ctx);
+			assert.deepEqual([went.kind, went.card], ["started", "dismissed"]);
+		});
+		assert.equal(backend.starts[0]?.body.config_yaml, own);
+	});
+
+	it("that asks for something else, or whose config isn't the one sent, sends nothing", async () => {
 		await atTable(async (held) => {
-			for (const card of [
-				resumeCard({ yaml: "pcc:\n  k_max: 9\n" }),
-				resumeCard({ config_revision: "r1" }),
-				resumeCard({ lauf: "another" }),
-				startCard(),
-			]) {
+			for (const card of [resumeCard({ lauf: "another" }), startCard()]) {
 				assert.deepEqual(await resume(held, card), { kind: "card", words: "", card: "other" });
 			}
 			assert.deepEqual(await start(held, resumeCard()), { kind: "card", words: "", card: "other" });

@@ -6,6 +6,7 @@ import { Button } from "@earendil-works/elanor-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type Difference, resumeDiffers } from "../ai/acting.ts";
 import { CarriedNote, Differences, useCardNote, useCarry } from "../ai/acting-card.tsx";
+import { useCardConfig } from "../ai/card-config.ts";
 import { useAiWords } from "../ai/state.tsx";
 import { type Entry, isEarlier } from "../config/resume.ts";
 import { configMessages } from "../config-messages.ts";
@@ -70,7 +71,8 @@ function Planned(props: {
 	const differing = (plan: Plan | undefined) =>
 		plan === undefined || carried?.want.kind !== "resume" || plan.from === null
 			? []
-			: resumeDiffers(carried.want, plan);
+			: resumeDiffers(carried.want, plan, text !== null && text === own.text);
+	const own = useCardConfig(card, { id, dir }, arrange, tried, setText);
 	const note = useCardNote();
 	/** What the plan is asked for, as one text: null for all changes that count. */
 	const asked = JSON.stringify(picked === null ? null : Object.keys(picked));
@@ -98,6 +100,8 @@ function Planned(props: {
 	// Anew with each choice, and with whatever changes it: the draft, the run, a person who asks again.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: what `look` reads is named here
 	useEffect(() => {
+		// Without the card's config it would be the plan of something else.
+		if (own.isMissing) return;
 		let old = false;
 		// A few ticks in a row are one question.
 		const soon = setTimeout(() => void look(() => old), 200);
@@ -106,7 +110,7 @@ function Planned(props: {
 			old = true;
 			clearTimeout(soon);
 		};
-	}, [asked, from, text, tried, draft.rev, id, dir, monitor.state]);
+	}, [asked, from, text, tried, draft.rev, id, dir, monitor.state, own.isMissing]);
 
 	const options = plan?.options ?? [];
 	const toggle = (option: Option, on: boolean) => {
@@ -122,6 +126,7 @@ function Planned(props: {
 			...{ picked: next, from: earlier ? null : from, unticked: without(unticked), had: without(had) },
 		});
 	};
+	const isBusy = busy && own.error === undefined;
 	const ready = plan !== undefined && plan.kind === "ready" && !busy;
 	const isTouched = useIsTouched();
 	const deciding = (
@@ -131,20 +136,20 @@ function Planned(props: {
 					{p("go", plan.from)}
 				</Button>
 			)}
-			<Button data-resume-again="" disabled={busy} hierarchy="tertiary" onClick={() => setTried((n) => n + 1)}>
+			<Button data-resume-again="" disabled={isBusy} hierarchy="tertiary" onClick={() => setTried((n) => n + 1)}>
 				{p("again")}
 			</Button>
 		</>
 	);
 	return (
-		<div className={styles.resume} data-resume={busy ? "busy" : (plan?.kind ?? "none")}>
+		<div className={styles.resume} data-resume={isBusy ? "busy" : (plan?.kind ?? "none")}>
 			{went !== undefined && (
 				<output className={went.kind === "started" ? styles.good : styles.bad} data-went={went.kind}>
 					{p("started", went.kind, went.words)} {went.kind === "card" && a("cardNow", went.card ?? "")}
 				</output>
 			)}
 			<CarriedNote carried={card} differences={differing(plan)} />
-			<ErrorLine text={planning.error} />
+			<ErrorLine text={own.error ?? planning.error} />
 			{unticked.length > 0 && (
 				<output className={styles.warning} data-unticked="">
 					{p("unticked", unticked.map(label).join(", "))}
@@ -181,7 +186,7 @@ function Planned(props: {
 				<div className={styles.column}>
 					{plan !== undefined && plan.from !== null && <Consequences plan={plan} />}
 					<Panel title={p("checks")}>
-						{busy ? (
+						{isBusy ? (
 							<output>{p("reading")}</output>
 						) : plan === undefined || plan.kind === "failed" ? (
 							<output className={styles.bad}>{p("failed")}</output>

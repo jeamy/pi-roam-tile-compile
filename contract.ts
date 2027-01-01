@@ -464,12 +464,14 @@ export type Listing = Static<typeof Listing>;
 
 /** The AI's card a start, a resume or a stop was opened from: it has to be open still, and is dismissed with it. */
 const CardId = str({ max: 40 });
+/** A whole config as text. */
+const ConfigText = str({ max: 500_000 });
 const WANTED = {
 	run: RunRef,
 	paths: union([arr(str({ max: 300 }), { max: 5000 }), nul()]),
 	from: union([EntryName, nul()]),
 	/** The run's config as written by a person, in the place of chosen changes. */
-	text: opt(str({ max: 500_000 })),
+	text: opt(ConfigText),
 };
 
 /** A filter of the lights to compute alone, `""` for all of them. */
@@ -599,17 +601,19 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		runVersions: method(obj({ run: RunRef }), arr(obj({ id: str(), at: str(), source: str() }))),
 		/** The run's config as it is, or as a version of it had it. */
 		runConfig: method(obj({ run: RunRef, version: union([str({ max: 100 }), nul()]) }), str()),
+		/** The config the AI's card brings along for a resume of `run`, or for a new run. */
+		cardConfig: method(obj({ card: CardId, run: union([RunRef, nul()]) }), str()),
 		/** What a stop of the run would end. */
 		lookStop: method(obj({ run: RunRef }), StopLook),
 		/** Stops the run's `job`, as `lookStop` named it. */
 		stopRun: method(obj({ run: RunRef, job: str({ min: 1, max: 200 }), card: opt(CardId) }), Stopped),
-		/** What a new run over the lights would be, with the saved config or with the draft's changes. It starts nothing. */
-		planStart: method(obj({ config: ConfigChoice, filter: FilterChoice }), StartPlan),
+		/** What a new run over the lights would be, with the saved config, with the draft's changes or with `text`. It starts nothing. */
+		planStart: method(obj({ config: ConfigChoice, filter: FilterChoice, text: opt(ConfigText) }), StartPlan),
 		/** Starts it as the plan with `token` says, or not at all. `besideRun`: although other runs are computed. */
 		startRun: method(
 			obj({
 				...{ config: ConfigChoice, filter: FilterChoice, token: str({ min: 1, max: 100 }) },
-				...{ besideRun: bool(), card: opt(CardId) },
+				...{ text: opt(ConfigText), besideRun: bool(), card: opt(CardId) },
 			}),
 			Started,
 		),
@@ -740,7 +744,7 @@ export const TableKind = tileCompilePlugin.thing("table", {
 				...(["setLights", "addFilter", "setFilter", "removeFilter"] as const),
 				...(["browse", "scanLights", "review", "saveConfig"] as const),
 				...(["planResume", "startResume", "lookStop", "stopRun", "lookUnclear", "releaseUnclear"] as const),
-				...(["runVersions", "runConfig"] as const),
+				...(["runVersions", "runConfig", "cardConfig"] as const),
 				...(["runFiles", "runFileUrl", "openRunFolder"] as const),
 				...(["renderPreview", "editorOrder", "editorPreview", "editorSuggest"] as const),
 				...(["setToolForm", "setToolValues", "lookTool", "planTool", "startTool", "cancelTool"] as const),

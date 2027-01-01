@@ -311,12 +311,43 @@ describe("a card on a desktop", { skip: BROWSER_SKIP }, () => {
 		clean();
 	});
 
+	it("opens with the config it brings, shows what that changes, and sends it from the confirmation alone", async () => {
+		await open();
+		const resumed = `${newer.config}pcc:\n  k_max: 4.5\n`;
+		const started = `${backend.config}pcc:\n  k_max: 2.5\n`;
+		await proposed(
+			["tc_lauf_fortsetzen", { lauf: "night-2", ab_phase: "PCC", yaml: resumed }],
+			["tc_lauf_starten", { eingabe_ordner: [LIGHTS], yaml: started }],
+		);
+		await shows(of(1, "[data-card-own]"));
+		await click(of(1, "[data-card-open]"));
+		await shows("[data-resume=ready]");
+		await says("[data-text-changes]", "4.5");
+		assert.equal(await page!.browser.evaluate(`${find("[data-config-text] textarea")}.value`), resumed);
+		assert.equal(await count("[data-differs]"), 0);
+		await shot("own-resume");
+		assert.deepEqual(backend.resumes, []);
+		await click("[data-view=ai]");
+		await click(of(2, "[data-card-lights-take]"));
+		await shows(of(2, "[data-card-open]:not(:disabled)"));
+		await click(of(2, "[data-card-open]"));
+		await shows("[data-start=ready] [data-start-config=text]");
+		await says("[data-start-change='pcc.k_max']", "2.5");
+		await shot("own-start");
+		await click("[data-start-go]");
+		await says("[data-start-confirm]", "Config of the AI's card");
+		assert.deepEqual(starts(), []);
+		await confirm("[data-start-confirm]");
+		await shows("[data-large=monitor]");
+		assert.equal(starts()[0]!.body.config_yaml, started);
+		assert.deepEqual([backend.resumes, wrote()], [[], ["verwerfen"]]);
+		clean();
+	});
+
 	it("is locked, with the reason, where it asks for more than the look can be filled in with", async () => {
 		backend.runs = [newer, older, { ...old("night-1", 6), dir: "/made-up/elsewhere/night-1" }];
 		await open();
 		await proposed(
-			["tc_lauf_fortsetzen", { lauf: "night-2", ab_phase: "PCC", yaml: "pcc:\n  k_max: 9\n" }],
-			["tc_lauf_fortsetzen", { lauf: "night-2", ab_phase: "PCC", config_revision: "r1" }],
 			["tc_lauf_fortsetzen", { lauf: "night-2", ab_phase: "REGISTRATION" }],
 			["tc_lauf_fortsetzen", { lauf: "night-1", ab_phase: "PCC" }],
 			["tc_lauf_stoppen", { lauf: "night-9" }],
@@ -324,23 +355,14 @@ describe("a card on a desktop", { skip: BROWSER_SKIP }, () => {
 			["tc_lauf_starten", { eingabe_ordner: [LIGHTS], muster: "*.fits" }],
 			["tc_lauf_starten", { eingabe_ordner: [LIGHTS], farbmodus: "MONO" }],
 		);
-		for (const [n, why] of [
-			"yaml",
-			"revision",
-			"phase",
-			"twoRuns",
-			"noRun",
-			"export",
-			"pattern",
-			"lights",
-		].entries()) {
+		for (const [n, why] of ["phase", "twoRuns", "noRun", "export", "pattern", "lights"].entries()) {
 			await shows(of(n + 1, `[data-card-no=${why}]`));
 		}
 		assert.equal(await count("[data-ai-card] :is([data-stop], [data-card-open]:not(:disabled))"), 0);
 		await page!.browser.evaluate(`${find(of(1, ""))}.scrollIntoView()`);
 		await shot("closed");
-		await click(of(6, "[data-card-dismiss]"));
-		await shows(`[data-ai-card=${cardId(6)}][data-state=dismissed]`);
+		await click(of(4, "[data-card-dismiss]"));
+		await shows(`[data-ai-card=${cardId(4)}][data-state=dismissed]`);
 		assert.deepEqual([backend.resumes, backend.starts, backend.stops], [[], [], []]);
 		clean();
 	});

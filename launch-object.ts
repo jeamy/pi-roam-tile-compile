@@ -207,8 +207,15 @@ export function serveLaunch(host: FacetHost<PiRoamPrincipal>): void {
 						: [],
 					...{ queueState: "", stop: "", stopWords: "" },
 				};
-				const differs = (want: Want) => want.kind === "start" && startDiffers(want, plan).length > 0;
-				const card = { address: at, id: wanted.card ?? "", kind: "start" as const, differs };
+				const differs = (want: Want, isIts: boolean) =>
+					want.kind === "start" && startDiffers(want, plan, isIts).length > 0;
+				const card = {
+					address: at,
+					id: wanted.card ?? "",
+					kind: "start" as const,
+					differs,
+					text: wanted.config === "text" ? wanted.text : undefined,
+				};
 				const used = await carriedBy(holds, card, ctx, within(ctx));
 				if ("no" in used) return async () => ({ kind: "card", words: "", card: used.no });
 				const { carrying } = used;

@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } fr
 import type { TileName } from "../contract.ts";
 import { TILE_NAMES } from "../grid/geometry.ts";
 import type { Tile } from "../grid/stage.tsx";
+import { PageMenu } from "../shell/page.ts";
 import type { Shown } from "../table-route.ts";
 import { useWords } from "../words.ts";
 import { Sign } from "./icons.tsx";
@@ -115,6 +116,7 @@ export function Phone(props: {
 									</button>
 								))}
 							</fieldset>
+							<PageMenu />
 						</header>
 						{view === "board" ? (
 							stage

@@ -3,6 +3,7 @@
 // one a person confirmed. Nothing here starts or saves anything.
 
 import { hashOf, readCurrent } from "./backend/config.ts";
+import { differences } from "./backend/config-changes.ts";
 import { BackendFailure, problemOf } from "./backend/failure.ts";
 import { readConfig, readLogHead } from "./backend/http.ts";
 import {
@@ -56,8 +57,8 @@ export type StartTable = {
 	/** The program values an owner let be sent (`programs.ts`). */
 	readonly confirmed: Readonly<Record<string, string>>;
 };
-/** `filter`: one filter alone, by its id; `""` for all. */
-export type StartWanted = { readonly config: ConfigChoice; readonly filter: string };
+/** `filter`: one filter alone, by its id; `""` for all. `text`: the config of the choice `text`. */
+export type StartWanted = { readonly config: ConfigChoice; readonly filter: string; readonly text?: string };
 /** A plan with what would be sent, but for the run's id: it is made as it is sent. */
 export type StartLooked = { readonly plan: StartPlan; readonly start: Omit<Start, "id"> };
 
@@ -77,16 +78,18 @@ const UNCHECKED = { blocking: [], ok: true, errors: [], warnings: [], pathIssues
 const NO_START = { yaml: "", runsDir: "", items: [], queue: false };
 
 export async function planStart(table: StartTable, wanted: StartWanted, signal: AbortSignal): Promise<StartLooked> {
+	const { config, filter } = wanted;
 	try {
 		return await look(table, wanted, signal);
 	} catch (error) {
 		if (signal.aborted || !(error instanceof BackendFailure)) throw error;
 		// What can't be read may speak against it.
-		return { plan: { ...NOTHING, ...wanted, kind: "failed", problem: problemOf(error) }, start: NO_START };
+		return { plan: { ...NOTHING, config, filter, kind: "failed", problem: problemOf(error) }, start: NO_START };
 	}
 }
 
-async function look(table: StartTable, { config, filter }: StartWanted, signal: AbortSignal): Promise<StartLooked> {
+async function look(table: StartTable, wantedStart: StartWanted, signal: AbortSignal): Promise<StartLooked> {
+	const { config, filter, text = "" } = wantedStart;
 	const { address, lights, scan, params } = table;
 	const obstacles: StartObstacle[] = [];
 	const hints: StartHint[] = [];
@@ -114,7 +117,9 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 			else against("unwritable", changed.path);
 		}
 	}
+	if (config === "text") yaml = text;
 	const values = configValues(yaml) ?? new Map<string, string>();
+	if (config === "text" && values.size === 0) against("noText");
 	const valueAt = (path: string) => values.get(path) ?? params.get(path)?.fallback;
 	const textOf = (path: string) => {
 		const json = valueAt(path);
@@ -295,7 +300,12 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 		...NOTHING,
 		...said,
 		config,
-		changes: foreignChanges(draft, current).length > 0 ? [] : draftChanges(draft, current, params),
+		changes:
+			config === "text"
+				? textChanges(saved ?? new Map(), values, params)
+				: foreignChanges(draft, current).length > 0
+					? []
+					: draftChanges(draft, current, params),
 		queue,
 		filters: filters.map(({ id, name }, at) => ({ id, name: name.trim() || String(at + 1) })),
 		filter: alone?.id ?? "",
@@ -329,6 +339,22 @@ async function look(table: StartTable, { config, filter }: StartWanted, signal: 
 	const began = asked.findLast(({ kind }) => ["start", "queue", "resume"].includes(kind))?.seq ?? 0;
 	const all = JSON.stringify([address, hashOf(yaml), items, names, flatNames, runsDir, ownDir, name, others, began]);
 	return { plan: { ...shown, kind: "ready", token: hash(all) }, start };
+}
+
+/** What a config given as text has otherwise than the saved one. What neither names is the backend's default in both. */
+function textChanges(
+	saved: ReadonlyMap<string, string>,
+	given: ReadonlyMap<string, string>,
+	params: ReadonlyMap<string, Param>,
+): ConfigChange[] {
+	const whole = (values: ReadonlyMap<string, string>, other: ReadonlyMap<string, string>) =>
+		new Map(
+			[...new Set([...values.keys(), ...other.keys()])].flatMap((key) => {
+				const json = values.get(key) ?? params.get(key)?.fallback;
+				return json === undefined ? [] : [[key, json] as const];
+			}),
+		);
+	return differences(whole(saved, given), whole(given, saved));
 }
 
 /** The flats a filter names, as they are now. `what`: where they are, in words; `no`: why they can't be used. */

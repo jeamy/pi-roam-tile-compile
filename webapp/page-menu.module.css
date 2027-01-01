@@ -1,0 +1,75 @@
+.gear {
+	display: grid;
+	flex: none;
+	place-items: center;
+	inline-size: 32px;
+	block-size: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+.gear:hover {
+	color: var(--semantic-color-text-primary);
+}
+
+.gear:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+	.gear {
+		inline-size: 44px;
+		block-size: 44px;
+	}
+}
+
+.menu {
+	inset: auto;
+	inline-size: 17rem;
+	max-inline-size: calc(100vw - 16px);
+	box-sizing: border-box;
+	margin: 0;
+	padding: 12px 14px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.menu fieldset {
+	margin: 0 0 8px;
+	padding: 0;
+	border: 0;
+}
+
+.menu legend {
+	padding: 0;
+	font-weight: 600;
+}
+
+.menu label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-block-size: 32px;
+	cursor: pointer;
+}
+
+@media (pointer: coarse) {
+	.menu label {
+		min-block-size: 44px;
+	}
+}
+
+.menu p {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}

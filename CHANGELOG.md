@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.1] - 2027-01-01
+
+- A card of the AI that brings a config for a resume or a new run opens the table's look with that text: each value it changes
+  shows first, and nothing is sent but from the confirmation there. Such cards could only be dismissed before.
+- The web page reads and connects anew at once when somebody comes back to it, such as after a phone slept.
+- The web page has a small gear for light or dark and German or English, kept on the device.
+- The web page can be put on a home screen, with its own sign.
+- The web page offers to open a run's folder whenever the backend says that the browser is on its machine, by whatever address
+  the page was opened.
+- **Ask again** makes the connection to the shown run anew too: one that had died unnoticed was kept.
+
 ## [0.7.0] - 2027-01-01
 
 - The same table can be built as a web page of its own, without a Pi, which a tile_compile backend serves at `/v4/`

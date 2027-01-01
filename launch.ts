@@ -9,8 +9,8 @@ const MaybeText = union([str(), nul()]);
 const Ref = obj({ id: str(), dir: str() });
 const Change = obj({ key: str(), before: MaybeText, after: MaybeText });
 
-/** With which config: the saved one, or that with the draft's open changes. */
-export const ConfigChoice = oneOf("draft", "saved");
+/** With which config: the saved one, that with the draft's open changes, or one given as text. */
+export const ConfigChoice = oneOf("draft", "saved", "text");
 export type ConfigChoice = Static<typeof ConfigChoice>;
 
 /** What makes a start impossible. `what`: the folder, the filter or the parameter it is about. */
@@ -34,6 +34,8 @@ export const StartObstacle = obj({
 		/** The config's text can't take the changes: `what` is the parameter. */
 		"unwritable",
 		"noConfig",
+		/** The text given in its place is none. */
+		"noText",
 		"invalid",
 		/** The run needs data from a path that isn't there. */
 		"path",
@@ -112,7 +114,7 @@ export const StartPlan = obj({
 	/** Stands for all that is shown here: a start with it does this, or nothing. */
 	token: str(),
 	config: ConfigChoice,
-	/** The draft's open changes against the saved config. */
+	/** The draft's open changes against the saved config, or those of the text given. */
 	changes: arr(Change),
 	/** One run per filter, one after the other. */
 	queue: bool(),

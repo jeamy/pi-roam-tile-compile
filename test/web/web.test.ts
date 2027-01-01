@@ -103,10 +103,30 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 		assert.notEqual(await browser.evaluate("document.title"), "ran");
 	});
 
+	it("can be put on a home screen below any path, with its own sign", async () => {
+		await site.down();
+		site = await Site.start(backend, "/some/where/");
+		const { browser } = await device();
+		const said = await browser.call("Page.getAppManifest", {});
+		const { url, errors, data } = said as { url: string; errors: unknown[]; data: string };
+		assert.deepEqual([url, errors], [`${site.address}manifest.webmanifest`, []]);
+		const { icons, start_url } = JSON.parse(data) as { icons: { src: string; sizes: string }[]; start_url: string };
+		assert.equal(new URL(start_url, url).href, site.address);
+		const touch = await browser.evaluate<string>("document.querySelector('link[rel=apple-touch-icon]').href");
+		for (const [src, sizes] of [...icons.map((one) => [one.src, one.sizes] as const), [touch, "180x180"] as const]) {
+			const size = await browser.evaluate(
+				`new Promise((done) => { const i = new Image(); i.onload = () => done(i.naturalWidth + "x" + i.naturalHeight); i.onerror = () => done("none"); i.src = ${JSON.stringify(new URL(src, url).href)}; })`,
+			);
+			assert.equal(size, sizes, src);
+		}
+		assert.deepEqual(browser.errors, []);
+	});
+
 	it("gives a run's files: shown ones in the page, a large picture straight from the backend", async () => {
 		run.files["artifacts/notes.txt"] = "made up";
 		const { browser, shows, says, shot } = await device("statistics");
 		await shows("[data-files-show]");
+		await shows("[data-open-folder]");
 		await browser.evaluate(
 			`HTMLAnchorElement.prototype.click = function () { window.saved = [this.href, this.download]; };
 			window.open = () => ({ location: { replace: (to) => { window.opened = to; } }, close() {} })`,
@@ -122,6 +142,42 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 		await browser.wait("window.opened?.startsWith('blob:')");
 		assert.deepEqual(site.written, []);
 	});
+
+	for (const [name, viewport] of [
+		["desk", DESKTOP],
+		["phone", PHONE],
+	] as const) {
+		it(`keeps the look and the language chosen on this device (${name})`, async () => {
+			const { browser, shows, says, shot } = await device("", viewport);
+			await shows("[data-page-menu]");
+			const dark = () => browser.evaluate<boolean>("matchMedia('(prefers-color-scheme: dark)').matches");
+			const ground = () => browser.evaluate<string>("getComputedStyle(document.body).backgroundColor");
+			const before = await ground();
+			await browser.click("[data-page-menu]");
+			await browser.wait(`${find("[data-page-settings]")}.matches(":popover-open")`);
+			await browser.click(`[data-page-settings] [data-choose=${(await dark()) ? "light" : "dark"}]`);
+			await browser.wait(`getComputedStyle(document.body).backgroundColor !== ${JSON.stringify(before)}`);
+			await shot(`settings-${name}`);
+			const chosen = await ground();
+			await browser.click("[data-page-settings] [data-choose=en]");
+			await says("[data-page-settings]", "Language");
+			await browser.reload();
+			await shows("[data-page-menu]");
+			assert.deepEqual([await ground(), await browser.evaluate("document.documentElement.lang")], [chosen, "en"]);
+			await browser.click("[data-page-menu]");
+			for (const fieldset of [1, 2]) {
+				await browser.click(`[data-page-settings] fieldset:nth-of-type(${fieldset}) [data-choose=device]`);
+			}
+			await says("[data-page-settings]", "Sprache");
+			assert.equal(await ground(), before);
+			assert.deepEqual(
+				await browser.evaluate("Object.keys(localStorage).filter((key) => /look|lang/.test(key))"),
+				[],
+			);
+			assert.deepEqual(site.written, []);
+			assert.deepEqual(browser.errors, []);
+		});
+	}
 
 	it("keeps what is arranged for every device, over a reload too", async () => {
 		const one = await device();
@@ -273,6 +329,10 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 			backend.runs.map(({ id }) => id),
 			["night-1"],
 		);
+		// The backend says who sits there, not the address: this one is the machine's own.
+		await browser.open(`${site.address}#/statistics`);
+		await shows("[data-files-show]");
+		assert.equal(await browser.evaluate(`${find("[data-open-folder]")} === null`), true);
 		await browser.open(`${site.address}#/ai`);
 		await shows("[data-large=ai]");
 		await browser.open(`${site.address}#/lights`);
@@ -293,6 +353,32 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 		const head = await other.browser.box("[data-tile=runs] [data-head]");
 		await other.browser.drag("[data-tile=runs] [data-head]", head.x + head.width / 2 + 60, head.y + 90);
 		await browser.wait(`${find("[data-tile=runs]")}.style.cssText !== ${place}`);
+	});
+
+	it("tells at once what went on while the device slept", { timeout: 60_000 }, async () => {
+		const { browser, shows, gone } = await device("", PHONE);
+		await shows("[data-card=ai]");
+		await browser.evaluate("document.querySelector('[data-home=board]').click()");
+		await shows("[data-tile=runs] [data-run=night-2]");
+		const turns = (state: string) =>
+			browser.evaluate(
+				`(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "${state}" }); document.dispatchEvent(new Event("visibilitychange")); })()`,
+			);
+		const asked = () => backend.asked.filter((one) => one.startsWith("/api/runs?") || one === "/api/runs").length;
+		await turns("hidden");
+		site.silence();
+		await new Promise((resolve) => setTimeout(resolve, 6500));
+		const lists = asked();
+		backend.runs.splice(1, 1);
+		site.set("choice", null);
+		await turns("visible");
+		const since = Date.now();
+		await gone("[data-tile=runs] [data-run=night-1]");
+		assert.ok(
+			Date.now() - since < 3000,
+			`not with the next round: ${Date.now() - since} ms, ${asked() - lists} lists`,
+		);
+		assert.deepEqual(browser.errors, []);
 	});
 });
 

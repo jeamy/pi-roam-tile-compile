@@ -53,6 +53,12 @@ export const launchMessages = tileCompilePlugin.messages(
 
 			config: "Config",
 			configDraft: (n: number) => (n === 1 ? "With 1 open change" : `With ${n} open changes`),
+			configText: (n: number) =>
+				n === 1
+					? "Config of the AI's card, 1 value other than saved"
+					: `Config of the AI's card, ${n} values other than saved`,
+			configCard: "Config of the AI's card",
+			configWhole: "The whole text",
 			configSaved: "Saved config without the open changes",
 			configOnly: "Saved config. There are no open changes.",
 			configNote:
@@ -94,6 +100,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "The config was saved elsewhere since the draft was begun. Resolve it in the parameters, or start with the saved config.";
 					case "unwritable":
 						return `The text of the config can't take the change: ${what}`;
+					case "noText":
+						return "The card's text is no config.";
 					case "noConfig":
 						return "The saved config can't be read.";
 					case "invalid":
@@ -457,6 +465,12 @@ export const launchMessages = tileCompilePlugin.messages(
 
 			config: "Config",
 			configDraft: (n: number) => (n === 1 ? "Mit 1 offenen Änderung" : `Mit ${n} offenen Änderungen`),
+			configText: (n: number) =>
+				n === 1
+					? "Config der KI-Karte, 1 Wert anders als gespeichert"
+					: `Config der KI-Karte, ${n} Werte anders als gespeichert`,
+			configCard: "Config der KI-Karte",
+			configWhole: "Der ganze Text",
 			configSaved: "Gespeicherte Config ohne die offenen Änderungen",
 			configOnly: "Gespeicherte Config. Es gibt keine offenen Änderungen.",
 			configNote:
@@ -498,6 +512,8 @@ export const launchMessages = tileCompilePlugin.messages(
 						return "Die Config wurde seit Beginn des Entwurfs von anderer Seite gespeichert. In den Parametern klären oder mit der gespeicherten Config starten.";
 					case "unwritable":
 						return `Der Text der Config nimmt die Änderung nicht auf: ${what}`;
+					case "noText":
+						return "Der Text der Karte ist keine Config.";
 					case "noConfig":
 						return "Die gespeicherte Config ist nicht lesbar.";
 					case "invalid":

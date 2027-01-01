@@ -14,26 +14,22 @@ import type { Plan } from "../run-control.ts";
 import type { Card } from "./model.ts";
 
 /**
- * Why a card fills in nothing. `yaml`, `revision`: it brings a config of its own, which the plugin's ways would leave
- * out. `more`: it says something the plugin doesn't know. `unreadable`: too long, of another kind than it should be, or
+ * Why a card fills in nothing. `more`: it says something the plugin doesn't know. `unreadable`: too long, of another kind than it should be, or
  * with characters nobody would see.
  */
-export type WhyNot =
-	| "export"
-	| "yaml"
-	| "revision"
-	| "more"
-	| "unreadable"
-	| "phase"
-	| "folders"
-	| "pattern"
-	| "notHere";
+export type WhyNot = "export" | "more" | "unreadable" | "phase" | "folders" | "pattern" | "notHere";
+
+/**
+ * A config the card brings, which takes the place of the run's or of the saved one: its own text, or with `revision` a
+ * version the run keeps. The text itself is read as the look opens (`cardConfig`): it is long, and a card shows a part.
+ */
+export type OwnConfig = { readonly own?: { readonly revision: string } };
 
 /** `run`: its id, as the card names it. `mode`, `name`: `""` when the card leaves them open. */
 export type Want =
-	| { readonly kind: "resume"; readonly run: string; readonly from: Entry }
+	| ({ readonly kind: "resume"; readonly run: string; readonly from: Entry } & OwnConfig)
 	| { readonly kind: "stop"; readonly run: string }
-	| { readonly kind: "start"; readonly folder: string; readonly name: string; readonly mode: string }
+	| ({ readonly kind: "start"; readonly folder: string; readonly name: string; readonly mode: string } & OwnConfig)
 	| { readonly kind: "export"; readonly format: "png" | "fits" }
 	| { readonly kind: "no"; readonly why: WhyNot; readonly what: string };
 
@@ -58,18 +54,22 @@ export function wantOf({ tool, given }: Card): Want {
 	// The backend takes an empty text for none.
 	const filled = given.filter(({ json, long }) => long || (json !== '""' && json !== "null"));
 	const has = (name: string) => filled.some((one) => one.name === name);
-	if (has("yaml")) return no("yaml");
-	if (has("config_revision")) return no("revision");
 	const more = filled.find(({ name }) => !known.includes(name));
 	if (more !== undefined) return no("more", more.name);
-	const long = filled.find((one) => one.long);
+	// The config is no value to fill in: it is checked as a whole where it is read.
+	const long = filled.find((one) => one.long && one.name !== "yaml");
 	if (long !== undefined) return no("unreadable", long.name);
 	const values = new Map(filled.map(({ name, json }) => [name, JSON.parse(json) as unknown]));
 	/** Undefined for what is no text, or none that shows as it is. */
 	const text = (value: unknown) => (typeof value === "string" && visible(value) === value ? value : undefined);
-	const wrong = filled.find(({ name }) => name !== "eingabe_ordner" && text(values.get(name)) === undefined);
+	const wrong = filled.find(
+		({ name }) => name !== "eingabe_ordner" && name !== "yaml" && text(values.get(name)) === undefined,
+	);
 	if (wrong !== undefined) return no("unreadable", wrong.name);
 	const of = (name: string) => text(values.get(name)) ?? "";
+	// The backend takes the text before the version.
+	const own: OwnConfig =
+		has("yaml") || has("config_revision") ? { own: { revision: has("yaml") ? "" : of("config_revision") } } : {};
 
 	if (tool === "tc_lauf_starten") {
 		const folders = values.get("eingabe_ordner");
@@ -78,13 +78,13 @@ export function wantOf({ tool, given }: Card): Want {
 		const folder = text(folders[0]);
 		if (folder === undefined || folder.trim() === "") return no("unreadable", "eingabe_ordner");
 		if (has("muster")) return no("pattern", of("muster"));
-		return { kind: "start", folder, name: of("name"), mode: of("farbmodus") };
+		return { kind: "start", folder, name: of("name"), mode: of("farbmodus"), ...own };
 	}
 	const run = of("lauf");
 	if (run === "") return no("unreadable", "lauf");
 	if (tool === "tc_lauf_stoppen") return { kind: "stop", run };
 	const from = of("ab_phase");
-	return isEntry(from) ? { kind: "resume", run, from } : no("phase", from);
+	return isEntry(from) ? { kind: "resume", run, from, ...own } : no("phase", from);
 }
 
 /** Of the live editor's operations only the export comes as a card. */
@@ -105,23 +105,33 @@ const bare = (path: string) => path.trim().replace(/(?<=.)\/+$/, "");
 
 /**
  * Something a look would send otherwise than the card has it: `card` as the card says, `sent` as it would go. `config`:
- * open changes, which no card has; `card` is `""` then.
+ * open changes, which this card hasn't; `card` is `""` then. `text`: another config than the one the card brings.
  */
 export type Difference = {
-	readonly of: "phase" | "folder" | "filter" | "name" | "mode" | "config";
+	readonly of: "phase" | "folder" | "filter" | "name" | "mode" | "config" | "text";
 	readonly card: string;
 	readonly sent: string;
 };
 
-/** What a plan would send otherwise than `want` says. The page shows it before it is sent, the server goes by it. */
-export function resumeDiffers(want: WantOf<"resume">, { from, options }: Pick<Plan, "from" | "options">): Difference[] {
+/**
+ * What a plan would send otherwise than `want` says. The page shows it before it is sent, the server goes by it.
+ * `isIts`: whether the config that would be sent is the one the card brings.
+ */
+export function resumeDiffers(
+	want: WantOf<"resume">,
+	{ from, options }: Pick<Plan, "from" | "options">,
+	isIts = false,
+): Difference[] {
 	const list: Difference[] = [];
 	if (from !== want.from) list.push({ of: "phase", card: want.from, sent: from ?? "" });
 	const changes = changesOf(options.filter(({ chosen }) => chosen));
-	if (changes !== "") list.push({ of: "config", card: "", sent: changes });
-	return list;
+	return [...list, ...configDiffers(want, changes, isIts)];
 }
-export function startDiffers(want: WantOf<"start">, plan: Started): Difference[] {
+function configDiffers({ own }: OwnConfig, changes: string, isIts: boolean): Difference[] {
+	if (own !== undefined) return isIts ? [] : [{ of: "text", card: "", sent: changes }];
+	return changes === "" ? [] : [{ of: "config", card: "", sent: changes }];
+}
+export function startDiffers(want: WantOf<"start">, plan: Started, isIts = false): Difference[] {
 	const { items, name, mode } = plan;
 	const list: Difference[] = [];
 	const folders = [...new Set(items.map(({ folder }) => folder))];
@@ -133,9 +143,7 @@ export function startDiffers(want: WantOf<"start">, plan: Started): Difference[]
 	// A filter alone is in the run's name too: that is told already.
 	else if (want.name !== "" && runName(want.name) !== name) list.push({ of: "name", card: want.name, sent: name });
 	if (want.mode !== "" && want.mode !== mode) list.push({ of: "mode", card: want.mode, sent: mode });
-	const changes = startChanges(plan);
-	if (changes !== "") list.push({ of: "config", card: "", sent: changes });
-	return list;
+	return [...list, ...configDiffers(want, startChanges(plan), isIts)];
 }
 type Started = Pick<StartPlan, "items" | "name" | "mode" | "config" | "changes">;
 
@@ -146,5 +154,5 @@ const changesOf = (changes: readonly { readonly key: string; readonly after: str
 	const more = all.length > LISTED ? [`… (+${all.length - LISTED})`] : [];
 	return [...all.slice(0, LISTED), ...more].join(", ");
 };
-/** The open changes a new run would be computed with, `""` with the config as it is saved. */
-export const startChanges = ({ config, changes }: Started): string => (config === "draft" ? changesOf(changes) : "");
+/** What a new run's config has otherwise than the saved one, `""` for that itself. */
+export const startChanges = ({ config, changes }: Started): string => (config === "saved" ? "" : changesOf(changes));

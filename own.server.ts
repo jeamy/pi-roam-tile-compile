@@ -157,6 +157,7 @@ export const TableControl = tileCompilePlugin.local("runs-control", {
 		start: method(obj({ ...WANTED, token: str(), besideRun: bool(), card: opt(str()), caller: str() }), Started),
 		versions: method(obj({ run: RunRef }), arr(obj({ id: str(), at: str(), source: str() }))),
 		config: method(obj({ run: RunRef, version: union([str(), nul()]) }), str()),
+		cardConfig: method(obj({ card: str(), run: union([RunRef, nul()]) }), str()),
 		lookStop: method(obj({ run: RunRef }), StopLook),
 		stop: method(obj({ run: RunRef, job: str(), card: opt(str()), caller: str() }), Stopped),
 		lookUnclear: method(obj({ run: RunRef }), Unclear),
@@ -181,10 +182,10 @@ export const TableLaunch = tileCompilePlugin.local("runs-launch", {
 	params: { table: TableId },
 	members: {
 		launches: Launches,
-		plan: method(obj({ config: ConfigChoice, filter: str() }), StartPlan),
+		plan: method(obj({ config: ConfigChoice, filter: str(), text: opt(str()) }), StartPlan),
 		start: method(
 			obj({
-				...{ config: ConfigChoice, filter: str(), token: str(), besideRun: bool() },
+				...{ config: ConfigChoice, filter: str(), text: opt(str()), token: str(), besideRun: bool() },
 				...{ card: opt(str()), caller: str() },
 			}),
 			Started,

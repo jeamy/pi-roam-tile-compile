@@ -8,7 +8,7 @@ German.
 It also runs tile_compile's tools (plate solving with ASTAP, colour calibration with catalog stars, a raw stack) and asks the
 backend's AI. The AI only answers and proposes: proposed values reach the draft or the config on a press alone, and a
 card that starts, resumes or stops a run opens the table's own look for it, where a person confirms it. A card that exports a
-picture **can only be dismissed** in this version.
+picture opens the live editor's own export, which asks before it writes.
 
 It needs a running **tile_compile backend** (`tile_compile_web_backend`), which you start yourself as you always do. The
 plugin never starts or stops one, and works beside tile_compile's own web page on the same backend.
@@ -211,7 +211,7 @@ the middle one.
 The statistics list what the shown run's folder holds, each file to open or to save. Only files the backend lists are served,
 only to Admins. A file passes from the backend to the browser as it comes; one over 512 MB, which the backend doesn't hand
 out, is taken from the folder. **Open folder** is offered when the page and the backend are both reached by a loopback
-address, and asks the backend to open it in the file manager. The log view has **All lines**, the log as text on a page of
+address (on the page without a Pi: when the backend says that the browser is on its machine), and asks the backend to open it in the file manager. The log view has **All lines**, the log as text on a page of
 its own, and **Save log**.
 
 A run the backend notes as started or changed by its AI or an MCP client carries **AI** or **MCP** in the list of runs, and
@@ -521,6 +521,9 @@ turned to another one, sending is shut until that is confirmed.
     everyone at it.
   - A new run is over the table's lights. If the card's folder or name are others, a press takes them into the lights first.
     It opens with the saved config.
+  - A card may bring a whole config, for a resume also as a version the run's folder keeps. Its look then opens with that
+    text and shows each value it changes, against the run's config or the saved one. A program it names goes by an owner's
+    word as everywhere. On a resume, a change that would have no effect there stops it.
   - Once something was sent, also without an answer, the server dismisses the card, and a note of what was sent goes into the
     field of the question: the backend tells the AI only that the card was dismissed. If the backend refused, the card stays
     open. If it can't be dismissed, it counts as used all the same, at every table of this Pi and past a restart, and is
@@ -529,9 +532,9 @@ turned to another one, sending is shut until that is confirmed.
     filters, open changes), it says so with both values before it is sent. The card then stays open, and the note says what
     differs.
   - The backend is never asked to carry such a card out (`/anwenden`): it would start by itself what was just sent.
-  - Locked, with the reason: a card with a config or a config revision of its own, a run that isn't listed or whose id two
+  - Locked, with the reason: a run that isn't listed or whose id two
     runs have, a phase no run is resumed from, several folders or a file pattern, another colour mode than the saved
-    config's, filters in the lights, anything the plugin doesn't know, and the export of a picture.
+    config's, filters in the lights, and anything the plugin doesn't know.
   - After a reload in the same browser tab the look still knows its card, but not what was changed in it.
 - **Conversations** are the backend's and show in tile_compile's own page too. Everyone who may use the AI at a table sees
   the same one. Deleting asks first.
@@ -631,6 +634,11 @@ page brings a `shell/` of its own (`webapp/shell/`). `test/seam.test.ts` fails w
 - Everything that is shared, such as the lights' form or the draft, is a value the backend keeps with a version. Runs are
   started, resumed, stopped and deleted as orders with a number: sent again after a lost answer, and carried out once.
 - A backend that knows neither is only looked at.
+- A small gear sets the look (light, dark) and the language (German, English), each for this device alone; without a choice
+  they are the device's.
+- Coming back to the page, after a phone slept or the network was gone, it connects and reads anew at once.
+- It can be put on a phone's home screen with its own sign. Without HTTPS, Android makes a plain shortcut of it. There is no
+  service worker: nothing is kept for use without the backend.
 - Nobody signs in. What is for the backend's own machine, such as the AI's keys and allowing folders, is refused elsewhere.
 
 ## License

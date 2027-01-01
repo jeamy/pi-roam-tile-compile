@@ -2,7 +2,7 @@
 // down before it is, so that a restart finds what became of it. Nothing is sent but by a person's call.
 
 import { resumeDiffers, type Want } from "./ai/acting.ts";
-import { type Carrying, carriedBy } from "./ai/carried.ts";
+import { type Carrying, carriedBy, configOfCard } from "./ai/carried.ts";
 import { defaultAddress } from "./backend/address.ts";
 import { BackendFailure, isAway } from "./backend/failure.ts";
 import { readConfig, readLines } from "./backend/http.ts";
@@ -42,6 +42,14 @@ const LINGER_MS = 10_000;
 const LOOK_MS = 3000;
 /** The backend notes times to the second. */
 const SECOND_MS = 2000;
+
+type CardWanted = {
+	readonly address: string;
+	readonly id: string | undefined;
+	readonly run: RunRef;
+	readonly plan?: Plan;
+	readonly text?: string | undefined;
+};
 
 export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(
@@ -169,7 +177,7 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 				if (plan.kind !== "ready" || from === null) return answer("blocked");
 				if (plan.token !== wanted.token) return answer("moved");
 				if (plan.others.length > 0 && !wanted.besideRun) return answer("beside");
-				const used = await cardFor("resume", { address: at, id: wanted.card, run, plan }, ctx);
+				const used = await cardFor("resume", { address: at, id: wanted.card, run, plan, text: wanted.text }, ctx);
 				if ("no" in used) return async () => ({ kind: "card", words: "", card: used.no });
 				const { carrying } = used;
 				// Asked for again: the look took its time, and the right may be gone.
@@ -221,12 +229,13 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 			/** The card `id` something is about to be sent for, or why it can't be. */
 			const cardFor = (
 				kind: "resume" | "stop",
-				{ address, id = "", run, plan }: { address: string; id: string | undefined; run: RunRef; plan?: Plan },
+				{ address, id = "", run, plan, text }: CardWanted,
 				ctx: Ctx<PiRoamPrincipal>,
 			) => {
-				const differs = (want: Want) =>
-					want.kind === "resume" && plan !== undefined && resumeDiffers(want, plan).length > 0;
-				return carriedBy(holds, { address, id, kind, run, runs: feed.runs.value, differs }, ctx, within(ctx));
+				const differs = (want: Want, isIts: boolean) =>
+					want.kind === "resume" && plan !== undefined && resumeDiffers(want, plan, isIts).length > 0;
+				const asked = { address, id, kind, run, runs: feed.runs.value, text, differs };
+				return carriedBy(holds, asked, ctx, within(ctx));
 			};
 			/** Only a no leaves the card as it was: without an answer it may have been carried out. */
 			async function afterSending(carrying: Carrying, went: "done" | "refused" | "unclear") {
@@ -481,6 +490,7 @@ export function serveControl(host: FacetHost<PiRoamPrincipal>): void {
 							? readConfig(reachable(), run, within(ctx))
 							: readRunVersion(reachable(), run, version, within(ctx)),
 					),
+				cardConfig: async ({ card, run }, ctx) => read(() => configOfCard(reachable(), card, run, within(ctx))),
 				lookStop: async ({ run }, ctx) => lookStop(reachable(), run, within(ctx)),
 				stop: (args, ctx) => seeThrough(() => inTurn("stop", () => stop(args, ctx))),
 				lookUnclear: async ({ run }, ctx) => (await lookUnclear(run, reachable(), ctx)).known,

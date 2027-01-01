@@ -10,11 +10,14 @@ import { TableKind } from "../contract.ts";
 import { TableRoute } from "../table-route.ts";
 import { TABLE_READ, TableScreen } from "../table-view.tsx";
 import { backend } from "./backend.ts";
+import { languageKept } from "./device.ts";
 import { followBack, goTo } from "./history.ts";
 import { ownView, useReference, useStates } from "./holding.ts";
 import { startHost } from "./host.ts";
 import { webMessages } from "./messages.ts";
 import { Notes } from "./orders-note.tsx";
+import { BACKGROUND_CONTEXT } from "./shell/objects.ts";
+import { onReturn } from "./waking.ts";
 
 /** The one table there is. */
 const TABLE = { workspace: "web", thing: "table" };
@@ -67,7 +70,7 @@ function Table() {
 
 /** The words before there is a host to ask for the language. */
 const plainWords = () => {
-	const isGerman = navigator.languages[0]?.toLowerCase().startsWith("de") === true;
+	const isGerman = (languageKept() ?? navigator.languages[0] ?? "").toLowerCase().startsWith("de");
 	const find = (locale: string) => webMessages.translations.find((one) => one.locale === locale);
 	return (find(isGerman ? "de" : "en") ?? webMessages.translations[0]!).messages as Readonly<Record<string, string>>;
 };
@@ -95,6 +98,8 @@ class Broken extends Component<{ readonly children: ReactNode }, { readonly erro
 		);
 	}
 }
+
+type Asked = { readonly askAgain: (context: unknown) => Promise<unknown> };
 
 const root = createRoot(document.getElementById("root")!);
 const show = (host: Host) =>
@@ -124,6 +129,14 @@ async function begin() {
 		}
 	}
 	show(await startHost());
+	onReturn((isLost) => {
+		const look = async () => {
+			if (!(await backend.wake(isLost))) return;
+			// Cast: the table as `Table` holds it, for as long as it does.
+			await (ownView.table as Asked | undefined)?.askAgain(BACKGROUND_CONTEXT);
+		};
+		look().catch((error: unknown) => console.warn("tile-compile", error));
+	});
 }
 begin().catch((error: unknown) => {
 	const words = plainWords();

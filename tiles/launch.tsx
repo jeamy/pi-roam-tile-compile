@@ -4,6 +4,7 @@ import { Button } from "@earendil-works/elanor-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type Difference, startChanges, startDiffers } from "../ai/acting.ts";
 import { CarriedNote, Differences, useCardNote, useCarry } from "../ai/acting-card.tsx";
+import { useCardConfig } from "../ai/card-config.ts";
 import { useAiWords } from "../ai/state.tsx";
 import { useDesk } from "../desk.tsx";
 import type { ConfigChoice, StartPlan } from "../launch.ts";
@@ -44,21 +45,28 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 	const differing = (plan: StartPlan | undefined) =>
 		plan === undefined || plan.kind === "failed" || carried?.want.kind !== "start"
 			? []
-			: startDiffers(carried.want, plan);
+			: startDiffers(carried.want, plan, plan.config === "text");
+	const [tried, setTried] = useState(0);
+	const own = useCardConfig(card, null, arrange, tried, () => {});
 	const note = useCardNote();
-	// The AI's card is of the config as it is saved.
-	const [chosen, setChosen] = useState<ConfigChoice | undefined>(card === undefined ? undefined : "saved");
-	const choice = open === 0 ? "saved" : (chosen ?? "draft");
+	// The AI's card is of the config as it is saved, or brings one of its own.
+	const [chosen, setChosen] = useState<ConfigChoice | undefined>(
+		card === undefined ? undefined : card.want.own === undefined ? "saved" : "text",
+	);
+	const wanted = chosen ?? "draft";
+	const choice =
+		(wanted === "draft" && open === 0) || (wanted === "text" && own.text === undefined) ? "saved" : wanted;
+	/** What is sent besides the choice: the very text that is shown. */
+	const given = choice === "text" && own.text !== undefined ? { text: own.text } : {};
 	/** A filter to compute alone, by its id; `""` for all as a queue. */
 	const [filter, setFilter] = useState("");
 	const [plan, setPlan] = useState<StartPlan>();
 	const [busy, setBusy] = useState(true);
-	const [tried, setTried] = useState(0);
 	const [asking, setAsking] = useState(false);
 	const [went, setWent] = useState<Started>();
 	const look = useEffectEvent(async (isOld: () => boolean) => {
 		setBusy(true);
-		const result = await planning.overlap((ctx) => arrange.planStart({ config: choice, filter }, ctx));
+		const result = await planning.overlap((ctx) => arrange.planStart({ config: choice, filter, ...given }, ctx));
 		if (isOld()) return;
 		setBusy(false);
 		setPlan(result.kind === "done" ? result.value : undefined);
@@ -67,6 +75,8 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 	const stamp = JSON.stringify([lights, scan.state, scan.startedAt, config.stamp, config.values, draft.rev]);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: what `look` reads is named here
 	useEffect(() => {
+		// Without the card's config it would be the plan of something else.
+		if (own.isMissing) return;
 		let old = false;
 		const soon = setTimeout(() => void look(() => old), 200);
 		setBusy(true);
@@ -74,7 +84,8 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 			old = true;
 			clearTimeout(soon);
 		};
-	}, [choice, filter, tried, stamp, launches.launch?.state]);
+	}, [choice, filter, tried, stamp, launches.launch?.state, own.isMissing]);
+	const isBusy = busy && own.error === undefined;
 	const ready = plan !== undefined && plan.kind === "ready" && !busy;
 	const isTouched = useIsTouched();
 	const deciding = (
@@ -82,13 +93,13 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 			<Button data-start-go="" disabled={!ready} hierarchy="primary" onClick={() => setAsking(true)}>
 				{l("go")}
 			</Button>
-			<Button data-start-again="" disabled={busy} hierarchy="tertiary" onClick={() => setTried((n) => n + 1)}>
+			<Button data-start-again="" disabled={isBusy} hierarchy="tertiary" onClick={() => setTried((n) => n + 1)}>
 				{l("again")}
 			</Button>
 		</>
 	);
 	return (
-		<div className={styles.start} data-start={busy ? "busy" : (plan?.kind ?? "none")}>
+		<div className={styles.start} data-start={isBusy ? "busy" : (plan?.kind ?? "none")}>
 			{went !== undefined && (
 				<output className={went.kind === "started" ? styles.good : styles.bad} data-start-went={went.kind}>
 					{went.against === undefined
@@ -99,18 +110,18 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 			)}
 			<CarriedNote carried={card} differences={differing(plan)} />
 			{launches.launch !== null && launches.launch.state !== "started" && <LaunchNote monitor={null} />}
-			<ErrorLine text={planning.error} />
+			<ErrorLine text={own.error ?? planning.error} />
 			<div className={styles.columns}>
 				<div className={styles.column}>
 					{plan !== undefined && plan.kind !== "failed" && (
 						<Lights filter={filter} onFilter={setFilter} onLights={onLights} plan={plan} />
 					)}
-					<Config busy={busy} choice={choice} onChoice={setChosen} open={open} plan={plan} />
+					<Config busy={busy} choice={choice} onChoice={setChosen} open={open} plan={plan} text={own.text} />
 				</div>
 				<div className={styles.column}>
 					{plan !== undefined && plan.kind !== "failed" && <Target plan={plan} />}
 					<Panel title={l("checks")}>
-						{busy ? (
+						{isBusy ? (
 							<output>{l("reading")}</output>
 						) : plan === undefined || plan.kind === "failed" ? (
 							<output className={styles.bad}>{l("failed")}</output>
@@ -126,6 +137,7 @@ function Planned(props: { readonly arrange: Arranger; readonly onStarted: () => 
 				<Confirm
 					arrange={arrange}
 					card={card?.card}
+					text={own.text}
 					differing={differing}
 					onClose={() => setAsking(false)}
 					onWent={(went, of) => {
@@ -149,12 +161,15 @@ function Confirm(props: {
 	readonly arrange: Arranger;
 	/** The AI's card it was opened from. */
 	readonly card: string | undefined;
+	/** The config that card brings, for the plan that is of it. */
+	readonly text: string | undefined;
 	readonly differing: (plan: StartPlan) => readonly Difference[];
 	readonly onClose: () => void;
 	readonly onWent: (went: Started, plan: StartPlan) => void;
 }) {
 	const { arrange, differing, onClose, onWent } = props;
 	const [card] = useState(props.card);
+	const [text] = useState(props.text);
 	const l = useLaunchWords();
 	const t = useWords();
 	// What a person reads here is what is started, whatever is planned behind it meanwhile.
@@ -164,7 +179,12 @@ function Confirm(props: {
 	const { config, filter, token, others, items, queue, name, changes } = plan;
 	const files = items.reduce((sum, item) => sum + (item.files ?? 0), 0);
 	const words = changes.length === 0 ? "configOnly" : config === "saved" ? "configSaved" : undefined;
-	const configured = words === undefined ? l("configDraft", changes.length) : l(words).replace(/\.$/, "");
+	const configured =
+		config === "text"
+			? l("configText", changes.length)
+			: words === undefined
+				? l("configDraft", changes.length)
+				: l(words).replace(/\.$/, "");
 	return (
 		<ConfirmSheet
 			act={l("confirmGo")}
@@ -176,7 +196,10 @@ function Confirm(props: {
 					setMissed(true);
 					throw new Error(l("started", "beside", ""));
 				}
-				const of = card === undefined ? {} : { card };
+				const of = {
+					...(card === undefined ? {} : { card }),
+					...(config === "text" && text !== undefined ? { text } : {}),
+				};
 				onWent(await arrange.startRun({ config, filter, token, besideRun: beside, ...of }, ctx), plan);
 			}}
 			text={l("confirmText", name, l("filesCount", t("number", files, 0)), configured)}
@@ -192,6 +215,7 @@ function Confirm(props: {
 					</li>
 				))}
 			</ul>
+			{config === "text" && <Changes list={changes} />}
 			<Programs list={plan.programs} />
 			{others.length > 0 && (
 				<>
@@ -297,20 +321,28 @@ function Config(props: {
 	readonly plan: StartPlan | undefined;
 	readonly choice: ConfigChoice;
 	readonly open: number;
+	/** The config the AI's card brings. */
+	readonly text: string | undefined;
 	readonly busy: boolean;
 	readonly onChoice: (choice: ConfigChoice) => void;
 }) {
-	const { plan, choice, open, onChoice } = props;
+	const { plan, choice, open, text, busy, onChoice } = props;
 	const l = useLaunchWords();
 	const { last = null, queue = false, changes = [] } = plan ?? {};
 	return (
 		<Panel title={l("config")}>
-			{open === 0 ? (
+			{open === 0 && text === undefined ? (
 				<p data-start-config="saved">{l("configOnly")}</p>
 			) : (
 				<fieldset className={styles.choices} data-start-config={choice}>
 					<legend className={styles.hidden}>{l("config")}</legend>
-					{(["draft", "saved"] as const).map((one) => (
+					{(
+						[
+							...(text === undefined ? [] : ["text" as const]),
+							...(open === 0 ? [] : ["draft" as const]),
+							"saved",
+						] as const
+					).map((one) => (
 						<label className={styles.tick} key={one}>
 							<input
 								checked={choice === one}
@@ -319,12 +351,24 @@ function Config(props: {
 								type="radio"
 								value={one}
 							/>
-							{one === "draft" ? l("configDraft", open) : l("configSaved")}
+							{one === "text"
+								? plan?.config === "text" && !busy
+									? l("configText", changes.length)
+									: l("configCard")
+								: one === "draft"
+									? l("configDraft", open)
+									: l(open === 0 ? "configOnly" : "configSaved")}
 						</label>
 					))}
 				</fieldset>
 			)}
-			{choice === "draft" && <Changes list={changes} />}
+			{choice !== "saved" && plan?.config === choice && <Changes list={changes} />}
+			{choice === "text" && (
+				<details className={styles.more} data-start-text="">
+					<summary>{l("configWhole")}</summary>
+					<pre data-selectable="">{text}</pre>
+				</details>
+			)}
 			<p className={styles.note}>{l("configNote")}</p>
 			{plan !== undefined && plan.kind !== "failed" && (
 				<div data-start-last="">

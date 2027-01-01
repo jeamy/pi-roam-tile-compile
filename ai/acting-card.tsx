@@ -73,6 +73,11 @@ export function ActingCard({ card }: { readonly card: Card }) {
 					{a("cardNo", want.why, visible(want.what))}
 				</p>
 			)}
+			{open && (want.kind === "resume" || want.kind === "start") && want.own !== undefined && (
+				<p className={desk.quiet} data-card-own="">
+					{a("cardOwn")}
+				</p>
+			)}
 			{(open || busy) && arrange !== undefined && want.kind !== "no" && (
 				<Way arrange={arrange} card={card} onBusy={setBusy} onSaid={setSaid} want={want} />
 			)}
@@ -202,7 +207,9 @@ function StartWay({ arrange, card, want }: WayProps<"start">) {
 	const { toStart } = useCarry();
 	const taking = useAction(arrange);
 	const saved = savedOf("data.color_mode");
-	const mode = saved === undefined ? "" : String(JSON.parse(saved));
+	// A config of its own says the mode itself: the check tells where that isn't what the card names.
+	const mode =
+		want.own !== undefined && want.mode !== "" ? want.mode : saved === undefined ? "" : String(JSON.parse(saved));
 	const isFolder = sameFolder(want.folder, lights.input);
 	const isName = want.name === "" || want.name.trim() === lights.runName.trim();
 	// Neither is a field of the lights that could be filled in without a word: one is the config's, one a person's work.

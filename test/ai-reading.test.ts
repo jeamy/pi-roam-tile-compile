@@ -158,6 +158,13 @@ describe("a card that acts on runs", () => {
 		assert.deepEqual(want("tc_lauf_starten", { eingabe_ordner: ["/a b/ü"], name: "M 31", farbmodus: "OSC" }), {
 			...{ kind: "start", folder: "/a b/ü", name: "M 31", mode: "OSC" },
 		});
+		// A config of its own, however long: its text is read as the look opens, and counts before a version.
+		const own = { lauf: "night", ab_phase: "PCC", config_revision: "r1" };
+		const resumed = { kind: "resume", run: "night", from: "PCC" };
+		assert.deepEqual(want("tc_lauf_fortsetzen", own), { ...resumed, own: { revision: "r1" } });
+		assert.deepEqual(want("tc_lauf_fortsetzen", { ...own, yaml: "a: 1\n".repeat(3000) }), {
+			...{ ...resumed, own: { revision: "" } },
+		});
 		// Not as it is shown: that is shortened.
 		const folder = `/${"long".repeat(400)}`;
 		assert.deepEqual(want("tc_lauf_starten", { eingabe_ordner: [folder] }), {
@@ -184,6 +191,12 @@ describe("a card that acts on runs", () => {
 		]);
 		// What the card leaves open can't differ.
 		assert.deepEqual(startDiffers({ ...start, name: "", mode: "" }, { ...plan, name: "run", mode: "MONO" }), []);
+		const brought = { ...start, own: { revision: "" } };
+		assert.deepEqual(startDiffers(brought, { ...plan, config: "text", changes }, true), [], "the card's own config");
+		assert.deepEqual(startDiffers(brought, { ...plan, config: "text", changes }), [
+			{ of: "text", card: "", sent: "pcc.k_max = 2.5" },
+		]);
+		assert.deepEqual(startDiffers(brought, plan), [{ of: "text", card: "", sent: "" }]);
 		const resume = { kind: "resume", run: "night", from: "PCC" } as const;
 		assert.deepEqual(resumeDiffers(resume, { from: "PCC", options: [] }), []);
 		assert.deepEqual(resumeDiffers(resume, { from: "BGE", options: [] }), [
@@ -202,16 +215,13 @@ describe("a card that acts on runs", () => {
 		for (const [tool, args, expected] of [
 			["tc_live_editor", { operation: "setzen", sitzung: "s" }, ["export", ""]],
 			["tc_lauf_loeschen", { lauf: "night" }, ["notHere", ""]],
-			["tc_lauf_fortsetzen", { ...resume, yaml: "a: 1" }, ["yaml", ""]],
-			["tc_lauf_fortsetzen", { ...resume, yaml: "a: 1\n".repeat(3000) }, ["yaml", ""]],
-			["tc_lauf_fortsetzen", { ...resume, config_revision: "r1" }, ["revision", ""]],
+			["tc_lauf_fortsetzen", { ...resume, config_revision: "r\u202e1" }, ["unreadable", "config_revision"]],
 			["tc_lauf_fortsetzen", { ...resume, force: true }, ["more", "force"]],
 			["tc_lauf_fortsetzen", { ...resume, ab_phase: "REGISTRATION" }, ["phase", "REGISTRATION"]],
 			["tc_lauf_fortsetzen", { ...resume, ab_phase: ["PCC"] }, ["unreadable", "ab_phase"]],
 			["tc_lauf_fortsetzen", { ...resume, lauf: "ni\u202eght" }, ["unreadable", "lauf"]],
 			["tc_lauf_stoppen", {}, ["unreadable", "lauf"]],
 			["tc_lauf_stoppen", { lauf: "x".repeat(5000) }, ["unreadable", "lauf"]],
-			["tc_lauf_starten", { ...lights, yaml: "a: 1" }, ["yaml", ""]],
 			["tc_lauf_starten", { ...lights, muster: "*.fits" }, ["pattern", "*.fits"]],
 			["tc_lauf_starten", { eingabe_ordner: ["/a", "/b"] }, ["folders", "2"]],
 			["tc_lauf_starten", { eingabe_ordner: ["/a\u200b"] }, ["unreadable", "eingabe_ordner"]],

@@ -4,6 +4,7 @@
 import { BackendFailure } from "../backend/failure.ts";
 import { getBytes, MIB } from "../backend/http.ts";
 import { type Fields, fieldsAt, isFields, listOf, numberOf, textOf } from "../backend/parse.ts";
+import { plain } from "../backend/plain.ts";
 import { toBase64 } from "../bytes.ts";
 import { createHash } from "../shell/runtime.ts";
 import type {
@@ -348,6 +349,8 @@ const isRef = (ref: string): boolean => /^b_[0-9a-f]{32}_[0-9a-f]{16}$/.test(ref
 export const talkOfRef = (ref: string): string => (isRef(ref) ? `g_${ref.slice(2, 34)}` : "");
 
 export const isCardId = (id: string): boolean => /^k_[0-9a-f]{32}$/.test(id);
+/** The longest config a look takes (`contract.ts`). */
+const CONFIG_CHARS = 500_000;
 const cardPath = (id: string, act = "") => `/api/ki/karten/${encodeURIComponent(id)}${act}`;
 
 /** The card as it stands now; undefined when the backend doesn't have it any more. */
@@ -360,6 +363,14 @@ export async function readCard(address: string, id: string, signal: AbortSignal)
 		if (codeOf(error) === "NOT_FOUND") return undefined;
 		throw error;
 	}
+}
+
+/** The config the card `id` brings as its text, whole: undefined when it brings none, or one that doesn't show as it is. */
+export async function readCardText(address: string, id: string, signal: AbortSignal): Promise<string | undefined> {
+	const { yaml } = fieldsAt((await askFields(address, cardPath(id), signal)).argumente);
+	if (typeof yaml !== "string" || yaml === "" || yaml.length > CONFIG_CHARS) return undefined;
+	const text = yaml.replaceAll("\r\n", "\n");
+	return plain(text) === text ? text : undefined;
 }
 
 /** Has the backend do what the card says. `once` names this confirmation. */
