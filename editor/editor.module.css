@@ -195,6 +195,12 @@
 .picture .half {
 	position: absolute;
 	inset: 0;
+	overflow: hidden;
+}
+
+/* A cut picture shows a part of it alone: it is as large as it is. */
+.picture .half img {
+	max-inline-size: none;
 }
 
 .splitLine {
@@ -278,6 +284,53 @@
 .compare {
 	max-inline-size: 100%;
 	overflow-x: auto;
+}
+
+.choose {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.both {
+	display: inline-flex;
+	flex: none;
+	gap: 6px;
+	align-items: center;
+	min-block-size: 34px;
+	padding: 4px 12px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.both svg {
+	inline-size: 18px;
+	fill: none;
+	stroke: currentcolor;
+	stroke-width: 1.6;
+}
+
+.both svg path {
+	fill: currentcolor;
+	stroke: none;
+}
+
+.both[aria-pressed="true"] {
+	border-color: currentcolor;
+	background: var(--semantic-color-text-primary);
+	color: var(--semantic-color-background-surface);
+}
+
+.both:disabled {
+	opacity: 0.45;
+	cursor: default;
 }
 
 /* The frame of a crop */
@@ -679,8 +732,10 @@
 	background: var(--semantic-color-background-canvas);
 }
 
-.under > :last-child {
-	margin-inline-start: auto;
+.under > .both {
+	min-block-size: 44px;
+	margin-inline: 4px;
+	padding-inline: 10px;
 }
 
 /* Its names keep their length: what has no room is scrolled to. */
@@ -696,7 +751,7 @@
 	white-space: nowrap;
 }
 
-.under > button {
+.under > button:not(.both) {
 	display: grid;
 	flex: none;
 	place-items: center;

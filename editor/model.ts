@@ -166,6 +166,9 @@ export const Editor = obj({
 	words: str(),
 	width: int(),
 	height: int(),
+	/** The size before any crop, 0 while it isn't known. */
+	fullWidth: int(),
+	fullHeight: int(),
 	/** The pictures the server has now, by key: the edited one, the one before the last step, and the unedited one. */
 	picture: str(),
 	before: str(),
@@ -194,7 +197,7 @@ export const CLOSED: Editor = {
 		byName: false,
 		old: { count: 0, bytes: 0 },
 	},
-	...{ busy: "", trouble: "none", words: "", width: 0, height: 0 },
+	...{ busy: "", trouble: "none", words: "", width: 0, height: 0, fullWidth: 0, fullHeight: 0 },
 	...{ picture: "", before: "", original: "", unknownCopy: false, presets: [], named: "" },
 };
 

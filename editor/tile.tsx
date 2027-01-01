@@ -3,6 +3,8 @@ import { Button } from "@earendil-works/elanor-react";
 import type { Monitor } from "../contract.ts";
 import { useDesk } from "../desk.tsx";
 import type { OwnLink } from "../flow.ts";
+import { Picture } from "../tiles/picture.tsx";
+import { useWords } from "../words.ts";
 import styles from "./editor.module.css";
 import { Computing, FollowRun, followOf } from "./follow.tsx";
 import type { Editor } from "./model.ts";
@@ -49,10 +51,10 @@ export function EditorTile(props: Props & { readonly online: boolean }) {
 	);
 }
 
-function OwnTile(props: Props) {
+function OwnTile(props: Props & { readonly online: boolean }) {
 	const { editor, monitor, read, arrange, rerun, onOpen } = props;
 	const tell = useRerunWords();
-	const e = useEditorWords();
+	const [e, t] = [useEditorWords(), useWords()];
 	const orders = useOrders(arrange);
 	const { runs } = useDesk();
 	const { phase, run, steps, redo, picture: seen } = editor;
@@ -69,6 +71,16 @@ function OwnTile(props: Props) {
 				<div className={styles.crop43}>
 					<img alt={e("picture", run.name, e("stepsCount", steps.length))} src={url} />
 				</div>
+			)}
+			{url === "" && phase === "paused" && !computes && monitor !== null && monitor.picture !== null && (
+				<Picture
+					alt={t("picture", monitor.run.name)}
+					key={monitor.picture.key}
+					online={props.online}
+					pictureKey={monitor.picture.key}
+					plain
+					read={read}
+				/>
 			)}
 			{computes && monitor !== null && <Computing isPrevious={url !== ""} monitor={monitor} />}
 			<output className={styles.quiet} data-editor-busy="">

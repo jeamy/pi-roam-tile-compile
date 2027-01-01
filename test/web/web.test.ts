@@ -179,6 +179,80 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 		});
 	}
 
+	it("writes nothing and ends nothing by looking at a picture that is edited elsewhere", async () => {
+		const one = await device("editor");
+		await one.browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
+		await one.browser.click("[data-editor-open]");
+		await one.shows("[data-viewer] img[data-loaded]");
+		const press = async (command: string, steps: number) => {
+			await one.browser.click(`[data-command=${command}]`);
+			await one.browser.wait(`${find("[data-apply]")}?.disabled === false`);
+			await one.browser.click("[data-apply]");
+			await one.shows(`[data-steps='${steps}']`);
+		};
+		await press("invert", 1);
+		const [puts, posts] = [site.written.length, backend.posts.length];
+		const two = await device("editor");
+		await two.shows("[data-viewer] img[data-loaded]");
+		await two.shows("[data-steps='1']");
+		await new Promise((done) => setTimeout(done, 1500));
+		await two.browser.reload();
+		await two.shows("[data-viewer] img[data-loaded]");
+		await new Promise((done) => setTimeout(done, 1500));
+		assert.deepEqual(site.written.slice(puts), []);
+		assert.equal(backend.posts.length, posts);
+		await press("invert", 2);
+		await two.browser.evaluate("location.href = 'about:blank'");
+		await new Promise((done) => setTimeout(done, 500));
+		await press("invert", 3);
+		assert.equal(backend.editor.sessions.size, 1, "the session goes on");
+	});
+
+	it("shows before and after of a cut picture on every device, and the result while the steps wait", async () => {
+		backend.drawsResults = true;
+		const one = await device("editor");
+		await one.browser.wait(`${find("[data-editor-open]")}?.disabled === false`);
+		await one.browser.click("[data-editor-open]");
+		await one.shows("[data-viewer] img[data-loaded]");
+		for (const [n, command] of ["crop", "invert"].entries()) {
+			await one.browser.click(`[data-command=${command}]`);
+			await one.browser.wait(`${find("[data-apply]")}?.disabled === false`);
+			await one.browser.click("[data-apply]");
+			await one.shows(`[data-steps='${n + 1}']`);
+		}
+		for (const [name, view] of [
+			["desktop", DESKTOP],
+			["phone", { ...PHONE, width: 360 }],
+		] as const) {
+			const two = await device("editor", view);
+			await two.browser.wait(`${find("[data-compare=split]")}?.disabled === false`);
+			// In sight without being scrolled to, and not covered.
+			assert.ok(
+				await two.browser.evaluate<boolean>(
+					`(() => { const b = ${find("[data-compare=split]")}; const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && [r.left + 4, r.right - 4].every((x) => b.contains(document.elementFromPoint(x, r.top + r.height / 2))); })()`,
+				),
+			);
+			await two.browser.click("[data-compare=split]");
+			await two.shows("[data-half] img");
+			await two.shows("[data-split-line]");
+			const [full, part] = await two.browser.evaluate<[number, number]>(
+				`[${find("[data-half] img")}.getBoundingClientRect().width, ${find("[data-half]")}.getBoundingClientRect().width]`,
+			);
+			assert.ok(Math.abs(part / full - 0.9) < 0.005, `${part} of ${full}`);
+			await two.shot(`before-after-${name}`);
+		}
+		backend.editor.forget();
+		for (const [name, view] of [
+			["desktop", DESKTOP],
+			["phone", PHONE],
+		] as const) {
+			const later = await device("editor", view);
+			await later.says("[data-result-shown]", "noch ohne deine 2 Schritte");
+			await later.shows("[data-shown] img");
+			await later.shot(`result-${name}`);
+		}
+	});
+
 	it("keeps what is arranged for every device, over a reload too", async () => {
 		const one = await device();
 		const two = await device();

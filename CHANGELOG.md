@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.2] - 2027-01-01
+
+- The live editor has a button of its own by the picture, **Before / after**. The unedited side is the run's result, so it is
+  there after a reload, on another device and for steps taken up again. After a crop, a turned one too, it shows the same part.
+- The picture pressed and held shows it unedited until it is let go.
+- While steps are only remembered, the editor shows the run's result instead of an empty area.
+- Opening the page stores nothing any more: looking at a picture that is edited elsewhere wrote the table's steps anew.
+
 ## [0.7.1] - 2027-01-01
 
 - A card of the AI that brings a config for a resume or a new run opens the table's look with that text: each value it changes

@@ -2,10 +2,19 @@
 // part of the picture, in the screen's pixels: however far the picture is zoomed or moved, it stays in reach.
 import { type KeyboardEvent, type PointerEvent, useRef } from "react";
 import styles from "./editor.module.css";
+import type { Place, Size } from "./place.ts";
 import { useEditorWords } from "./words.ts";
 
 /** The other picture, left of the line, and what the two sides are called. */
-export type Split = { readonly url: string; readonly left: string; readonly right: string };
+export type Split = {
+	readonly url: string;
+	readonly left: string;
+	readonly right: string;
+	/** Where it lies under the picture, in the picture's pixels, and its own size in them; else it is as large. */
+	readonly lies?: { readonly place: Place; readonly size: Size } | undefined;
+	/** It is shown over all of the picture, without a line. */
+	readonly isWhole?: boolean;
+};
 /** The visible part of the picture within the stage, in the screen's pixels. */
 export type Extent = {
 	readonly left: number;

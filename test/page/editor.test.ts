@@ -30,6 +30,7 @@ let backend: FakeBackend;
 let page: OpenedPage | undefined;
 beforeEach(async () => {
 	backend = await FakeBackend.start(finishedRun("night-2", { day: 7 }), finishedRun("night-1"));
+	backend.drawsResults = true;
 	process.env.TILE_COMPILE_ADDRESS = backend.address;
 });
 afterEach(async () => {
@@ -169,8 +170,8 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		// Unedited against edited, the look at the next command included.
 		await browser.click("[data-compare=split]");
 		await shows("[data-split-line]");
-		await says("[data-side=left]", "Unedited");
-		await says("[data-side=right]", "Edited");
+		await says("[data-side=left]", "Before");
+		await says("[data-side=right]", "After");
 		await browser.click("[data-command=saturation]");
 		await type("amount", "0.5");
 		await says("[data-badge]", "Preview, not applied yet");
@@ -182,7 +183,19 @@ describe("the live editor on a desktop", { skip: BROWSER_SKIP }, () => {
 		await browser.click("[data-command=brightness]");
 		await browser.click("[data-compare=picture]");
 		await browser.click("[data-compare=original]");
-		await browser.wait(`${find("[data-viewer] img")}.src !== ${JSON.stringify(edited)}`);
+		await says("[data-side=whole]", "Before");
+		await browser.click("[data-compare=picture]");
+		await gone("[data-side=whole]");
+		// Held down, the picture is the unedited one until it is let go.
+		const { left, top, width, height } = await boxOf("[data-viewer]");
+		const mouse = (type: string) =>
+			browser.call("Input.dispatchMouseEvent", {
+				...{ type, x: left + width / 2, y: top + height / 2, button: "left", buttons: 1, clickCount: 1 },
+			});
+		await mouse("mousePressed");
+		await shows("[data-side=whole]");
+		await mouse("mouseReleased");
+		await gone("[data-side=whole]");
 		await browser.click("[data-undo-step]");
 		await shows("[data-steps='1']");
 		await browser.click("[data-redo-step]");

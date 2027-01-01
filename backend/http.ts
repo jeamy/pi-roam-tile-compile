@@ -120,6 +120,24 @@ export async function readPicture(
 	return bytes;
 }
 
+/** How large the picture of a FITS file of the run is; undefined from a backend that doesn't tell. */
+export async function readPictureSize(address: string, run: RunRef, path: string, signal: AbortSignal) {
+	const asked = runPath(run, "image-preview", { path, edge: "480" });
+	const { bytes, headers } = await answerOf(address, asked, PICTURE, signal);
+	let told: unknown;
+	try {
+		told = JSON.parse(headers.get("X-Preview") ?? "null");
+	} catch {
+		told = undefined;
+	}
+	const [width, height] = [numberOf(fieldsAt(told).full_width), numberOf(fieldsAt(told).full_height)];
+	if (width !== null && height !== null) return { width, height };
+	// One from before the sizes sends the whole picture, as a PNG that begins with its size.
+	if (pictureType(bytes) !== "image/png" || bytes.length < 24) return undefined;
+	const head = new DataView(bytes.buffer, bytes.byteOffset);
+	return { width: head.getUint32(16), height: head.getUint32(20) };
+}
+
 /** A file of the run as it is. `path` is one the backend listed, never a page's. */
 export const readReport = (address: string, run: RunRef, path: string, signal: AbortSignal): Promise<Uint8Array> =>
 	body(address, runPath(run, `artifacts/raw/${path.split("/").map(encodeURIComponent).join("/")}`), REPORT, signal);

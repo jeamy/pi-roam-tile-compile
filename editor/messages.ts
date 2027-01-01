@@ -312,7 +312,14 @@ export const editorMessages = tileCompilePlugin.messages(
 			before: "One step before",
 			original: "Unedited",
 			compare: "Picture shown",
-			split: "Split",
+			both: "Before / after",
+			earlier: "Before",
+			later: "After",
+			holdHint: "Hold the picture to see it unedited.",
+			noBefore:
+				"There is no before and after: the run has another result now than the one these steps were made on.",
+			resultHint: (n: number) =>
+				`This is the result of the run, still without your ${n === 1 ? "step" : `${n} steps`}. ${n === 1 ? "It is" : "They are"} remembered and back with “Go on editing”.`,
 			splitLine: "Dividing line",
 			splitAt: (left: string, right: string, share: number) => `${left} ${share} %, ${right} ${100 - share} %`,
 			notAlike: "The two pictures differ in size, so they can't be laid over each other.",
@@ -559,7 +566,14 @@ export const editorMessages = tileCompilePlugin.messages(
 			before: "Schritt davor",
 			original: "Unbearbeitet",
 			compare: "Gezeigtes Bild",
-			split: "Geteilt",
+			both: "Vorher / Nachher",
+			earlier: "Vorher",
+			later: "Nachher",
+			holdHint: "Bild gedrückt halten zeigt es unbearbeitet.",
+			noBefore:
+				"Vorher und Nachher gibt es hier nicht: Der Lauf hat inzwischen ein anderes Ergebnis als das, auf dem diese Schritte beruhen.",
+			resultHint: (n: number) =>
+				`Das ist das Ergebnis des Laufs, noch ohne ${n === 1 ? "deinen Schritt. Er ist" : `deine ${n} Schritte. Sie sind`} gemerkt und mit „Weiter bearbeiten“ wieder da.`,
 			splitLine: "Trennlinie",
 			splitAt: (left: string, right: string, share: number) => `${left} ${share} %, ${right} ${100 - share} %`,
 			notAlike: "Die beiden Bilder sind verschieden groß und lassen sich deshalb nicht übereinanderlegen.",

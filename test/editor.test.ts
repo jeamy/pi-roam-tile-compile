@@ -188,7 +188,7 @@ class Table {
 	session: EditorSession;
 	/** How the run stands; undefined: over, its result the one the steps were made on. */
 	standing: Partial<Standing> | undefined;
-	constructor(kept: KeptEditor = NO_EDITOR, address = backend.address) {
+	constructor(kept: KeptEditor = NO_EDITOR, address = backend.address, onKeep = () => {}) {
 		this.kept = kept;
 		this.session = new EditorSession(
 			(editor) => {
@@ -197,6 +197,7 @@ class Table {
 			},
 			async (kept) => {
 				this.kept = structuredClone(kept);
+				onKeep();
 			},
 			async () => ({ computing: false, sent: false, runs: false, source: this.kept.source, ...this.standing }),
 		);
@@ -277,6 +278,28 @@ describe("the editor", () => {
 			backend.editor.saved.get("night-1")!.steps.map(({ type }) => type),
 			["brightness", "contrast"],
 		);
+	});
+
+	it("takes up an open picture without storing anything, and learns its size from before the crop", async () => {
+		backend.drawsResults = true;
+		const table = new Table();
+		await table.open("outputs/result.fits 1");
+		assert.deepEqual([table.editor.fullWidth, table.editor.fullHeight], [640, 400]);
+		await table.apply({ type: "crop", params: '{"h":200,"w":320,"x":80,"y":40}' });
+		assert.deepEqual([table.editor.width, table.editor.fullWidth], [320, 640]);
+		let stored = 0;
+		const other = new Table(structuredClone(table.kept), backend.address, () => {
+			stored += 1;
+		});
+		for (let n = 0; n < 100 && other.editor.fullWidth === 0; n += 1)
+			await new Promise((done) => setTimeout(done, 20));
+		assert.deepEqual(
+			[other.editor.phase, other.editor.width, other.editor.fullWidth, other.editor.fullHeight],
+			["open", 320, 640, 400],
+		);
+		assert.equal(stored, 0);
+		await other.apply(BRIGHT);
+		assert.equal(stored, 1);
 	});
 
 	it("never sends words for the backend to read, nor asks for a run's status", async () => {

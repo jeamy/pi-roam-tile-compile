@@ -88,6 +88,12 @@ export class FakeEditor {
 		this.sessions.clear();
 	}
 
+	/** The unedited picture of `run`, as the backend shows a result. */
+	result(run: string) {
+		const picture = this.results.get(run) ?? FIELD;
+		return { width: picture.wide * 8, height: picture.high * 8, jpeg: jpegOf(picture) };
+	}
+
 	/** What someone else does to the run in v3: another session writes its steps over the saved ones. */
 	elsewhere(run: string, ...steps: Operation[]): void {
 		this.saved.set(run, { steps, redo: [] });

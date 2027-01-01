@@ -311,6 +311,8 @@ export class FakeBackend {
 	/** What an answer for a path waits for, if anything. */
 	hold: (path: string) => Promise<void> | undefined = () => undefined;
 	picture = PNG;
+	/** Whether a result's picture is the one the editor begins with. */
+	drawsResults = false;
 	/** Whether the next `up` answers pings: without, its connections look alive and are dead. */
 	pongs = true;
 	port = 0;
@@ -962,6 +964,12 @@ export class FakeBackend {
 				: json({ json: file, is_json: true, text: "" });
 		}
 		if (url.pathname.endsWith("/image-preview")) {
+			const drawn = this.drawsResults ? this.editor.result(run.id) : undefined;
+			if (drawn !== undefined) {
+				const size = { full_width: drawn.width, full_height: drawn.height };
+				response.writeHead(200, { "Content-Type": "image/jpeg", "X-Preview": JSON.stringify(size) });
+				return response.end(drawn.jpeg);
+			}
 			if (this.hasStages && url.searchParams.has("edge")) {
 				response.writeHead(200, { "Content-Type": "image/jpeg" });
 				return response.end(Buffer.from([0xff, 0xd8, 0xff, 0xe0, Number(url.searchParams.get("edge")) / 160]));

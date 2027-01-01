@@ -315,7 +315,7 @@ The copy stays an entry of its own in the backend's learning history.
 
 It edits the picture of the run shown, through the live editor of the backend: the picture is always computed there, never in
 the browser. A command is set with sliders or numbers, its preview is computed on the way, and it reaches the picture only
-with **Apply**. Large, there are all commands, the steps, zoom, the picture one step before, unedited, or unedited and edited parted by a line, presets and the
+with **Apply**. Large, there are all commands, the steps, zoom, the picture one step before or unedited, **Before / after** with both parted by a line, presets and the
 export.
 
 **Every step writes.** The backend keeps a working copy (`outputs/live_edit.fits` in the run's folder) and a list of the steps

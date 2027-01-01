@@ -6,7 +6,7 @@
 // that writes, its list is read: when it isn't what this table wrote last, nothing is sent, and people choose.
 
 import { BackendFailure, isAway, problemOf } from "../backend/failure.ts";
-import { type RunFile, readFiles } from "../backend/http.ts";
+import { type RunFile, readFiles, readPictureSize } from "../backend/http.ts";
 import { fieldsAt, listOf, textOf } from "../backend/parse.ts";
 import { editorPicks, resultAmong } from "../backend/picture.ts";
 import type { Run } from "../contract.ts";
@@ -33,6 +33,7 @@ import {
 	type Trouble,
 } from "./model.ts";
 import { COMMANDS, commandStep, cropFits, isStep, presetId, startOf } from "./operations.ts";
+import { isCrop } from "./place.ts";
 import { isUnclear } from "./result.ts";
 import type { EditState } from "./writing.ts";
 
@@ -129,6 +130,8 @@ export class EditorSession {
 	#calls: Calls | undefined;
 	#life = new AbortController();
 	#kept: KeptEditor = NO_EDITOR;
+	/** What the table has of it, as text. */
+	#stored = "";
 	#editor: Editor = CLOSED;
 	/** The steps the backend saved last for this table; undefined while it couldn't save them. */
 	#saved: Step[] | undefined;
@@ -140,6 +143,8 @@ export class EditorSession {
 	readonly #sized = new Map<string, Uint8Array>();
 	/** The backend that makes none. */
 	#unsized: string | undefined;
+	/** How large the unedited picture is, and of which result. */
+	#full = { of: "", width: 0, height: 0 };
 	/** The run whose folder the command under way has taken. */
 	#claimed: EditedRun | undefined;
 	/** Nobody is at the table any more, and the object ends. */
@@ -171,6 +176,7 @@ export class EditorSession {
 		this.#address = address ?? "";
 		this.#calls = address === undefined ? undefined : new Calls(address);
 		this.#kept = kept;
+		this.#stored = JSON.stringify(kept);
 		this.#pictures.clear();
 		this.#looks.clear();
 		this.#sized.clear();
@@ -475,7 +481,12 @@ export class EditorSession {
 		const next = { ...this.#kept, ...part };
 		const saved = this.#saved === undefined || sameSteps(this.#saved, next.steps) ? null : this.#saved;
 		this.#kept = { ...next, saved: next.run === null ? null : saved };
-		await this.#keep(this.#kept);
+		// Looking changes nothing, and writes nothing: another page may be at work on the same steps.
+		const text = JSON.stringify(this.#kept);
+		if (text !== this.#stored) {
+			await this.#keep(this.#kept);
+			this.#stored = text;
+		}
 		if (this.#fresh?.session === this.#kept.session) this.#fresh = undefined;
 		const { run, source, steps, redo, asides } = this.#kept;
 		const pictureOf = (of: readonly Step[]) => {
@@ -490,7 +501,30 @@ export class EditorSession {
 			before: steps.length === 0 ? "" : pictureOf(steps.slice(0, -1)),
 			original: pictureOf([]),
 			...more,
+			...this.#fullSize({ ...this.#editor, ...more, steps }),
 		});
+		void this.#readFullSize();
+	}
+
+	/** The size of the unedited picture, as far as the steps tell it: the picture's own while none is a crop. */
+	#fullSize({ width, height, steps }: Pick<Editor, "width" | "height" | "steps">) {
+		const { run, source } = this.#kept;
+		const of = `${run?.dir} ${source}`;
+		if (width > 0 && !steps.some(isCrop)) this.#full = { of, width, height };
+		const full = this.#full.of === of ? this.#full : { width: 0, height: 0 };
+		return { fullWidth: full.width, fullHeight: full.height };
+	}
+
+	/** Asks the backend for it where the picture was already cut when this table came to it. */
+	async #readFullSize(): Promise<void> {
+		const { run, source, phase, fullWidth, file } = this.#editor;
+		if (run === null || phase !== "open" || fullWidth > 0) return;
+		const path = file || source.split(" ")[0]!;
+		const size = await readPictureSize(this.#address, run, path, this.#signal).catch(() => undefined);
+		const now = this.#editor;
+		if (size === undefined || now.source !== source || now.run?.dir !== run.dir) return;
+		this.#full = { of: `${run.dir} ${source}`, ...size };
+		this.#set({ fullWidth: size.width, fullHeight: size.height });
 	}
 
 	#sees(seen: string): boolean {

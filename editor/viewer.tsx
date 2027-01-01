@@ -2,6 +2,7 @@
 // crop) is drawn in the picture's own pixels, so it goes along.
 import { Button, IconButton } from "@earendil-works/elanor-react";
 import {
+	type CSSProperties,
 	type KeyboardEvent,
 	type MouseEvent,
 	type PointerEvent,
@@ -20,6 +21,20 @@ import { useEditorWords } from "./words.ts";
 export type View = { readonly zoom: number; readonly x: number; readonly y: number };
 export const FITTED: View = { zoom: 1, x: 0, y: 0 };
 const MOST = 16;
+/** So long a press that stays within so many pixels is one that holds. */
+const HOLD_MS = 350;
+const HOLD_STILL = 8;
+
+/** The style of a picture that lies under another as `lies` says, at `scale` of its pixels. */
+function laid({ place, size }: NonNullable<Split["lies"]>, scale: number): CSSProperties {
+	const [a, b, c, d, e, f] = place;
+	return {
+		inlineSize: size.width * scale,
+		blockSize: size.height * scale,
+		transform: `matrix(${a}, ${b}, ${c}, ${d}, ${e * scale}, ${f * scale})`,
+		transformOrigin: "0 0",
+	};
+}
 
 /** `view` zoomed by `by` around the point `x`, `y` from the middle, never smaller than fitting in. */
 export function zoomedBy(view: View, by: number, x: number, y: number): View {
@@ -69,8 +84,10 @@ export function Viewer(props: {
 	readonly note?: ReactNode;
 	/** Told how large the picture is seen, in the screen's pixels, as it grows. */
 	readonly onEdge?: (edge: number) => void;
+	/** Told when the picture is pressed and held still, and when it is let go. */
+	readonly onHold?: ((isHeld: boolean) => void) | undefined;
 }) {
-	const { url, alt, width, height, split, children, loose = false, note, onEdge } = props;
+	const { url, alt, width, height, split, children, loose = false, note, onEdge, onHold } = props;
 	const e = useEditorWords();
 	const stage = useRef<HTMLDivElement>(null);
 	const [size, setSize] = useState({ width: 0, height: 0 });
@@ -113,16 +130,37 @@ export function Viewer(props: {
 		if (edge > 0) onEdge?.(edge);
 	}, [edge, onEdge]);
 
+	const hold = useRef({ timer: 0, isHeld: false, wasHeld: false, x: 0, y: 0 });
+	const endHold = () => {
+		clearTimeout(hold.current.timer);
+		if (hold.current.isHeld) onHold?.(false);
+		hold.current.isHeld = false;
+	};
+	const beginHold = (x: number, y: number) => {
+		endHold();
+		hold.current = { ...hold.current, wasHeld: false, x, y };
+		// A second finger zooms.
+		if (onHold === undefined || fingers.current.size > 1) return;
+		hold.current.timer = window.setTimeout(() => {
+			hold.current = { ...hold.current, isHeld: true, wasHeld: true };
+			onHold(true);
+		}, HOLD_MS);
+	};
+	useEffect(() => () => clearTimeout(hold.current.timer), []);
 	const fingers = useRef(new Map<number, { readonly x: number; readonly y: number }>());
 	const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
 		if (event.button !== 0) return;
 		event.currentTarget.setPointerCapture(event.pointerId);
 		fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		beginHold(event.clientX, event.clientY);
 	};
 	const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
 		const before = fingers.current.get(event.pointerId);
 		if (before === undefined) return;
 		const now = { x: event.clientX, y: event.clientY };
+		if (!hold.current.isHeld && Math.hypot(now.x - hold.current.x, now.y - hold.current.y) > HOLD_STILL) endHold();
+		// Held, the picture stays where it is.
+		if (hold.current.isHeld) return void fingers.current.set(event.pointerId, now);
 		const other = [...fingers.current].find(([id]) => id !== event.pointerId)?.[1];
 		fingers.current.set(event.pointerId, now);
 		if (other === undefined) {
@@ -137,7 +175,10 @@ export function Viewer(props: {
 		const y = (now.y + other.y) / 2 - box.top - box.height / 2;
 		look((view) => zoomedBy(view, far(now) / far(before), x, y));
 	};
-	const letGo = (event: PointerEvent) => fingers.current.delete(event.pointerId);
+	const letGo = (event: PointerEvent) => {
+		fingers.current.delete(event.pointerId);
+		endHold();
+	};
 	/** Two taps enlarge the picture where they are, and show all of it again. */
 	const tapped = useRef({ time: 0, x: 0, y: 0 });
 	const onClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -145,6 +186,7 @@ export function Viewer(props: {
 		const isMine = children === undefined || loose;
 		// Cast: a click is a pointer's event.
 		if (!isMine || (event.nativeEvent as globalThis.PointerEvent).pointerType !== "touch") return;
+		if (hold.current.wasHeld) return;
 		const { time: before, x: wasX, y: wasY } = tapped.current;
 		const isSecond = time - before < 350 && Math.hypot(x - wasX, y - wasY) < 30;
 		tapped.current = isSecond ? { time: 0, x: 0, y: 0 } : { time, x, y };
@@ -168,7 +210,8 @@ export function Viewer(props: {
 
 	const isBoth = split !== undefined && split.url !== "" && loaded !== "" && other.url !== "" && scale > 0;
 	// A crop makes another picture: over each other they would show two places as one.
-	const isAlike = shown.width === other.width && shown.height === other.height;
+	const lies = split?.lies;
+	const isAlike = lies !== undefined || (shown.width === other.width && shown.height === other.height);
 	const [left, top] = [
 		size.width / 2 + view.x - (wide * view.zoom) / 2,
 		size.height / 2 + view.y - (high * view.zoom) / 2,
@@ -178,7 +221,7 @@ export function Viewer(props: {
 		...{ top: Math.max(0, top), bottom: Math.min(size.height, top + high * view.zoom) },
 	};
 	/** The line's place in the whole picture. */
-	const part = (extent.left + at * (extent.right - extent.left) - left) / (wide * view.zoom);
+	const part = split?.isWhole ? 1 : (extent.left + at * (extent.right - extent.left) - left) / (wide * view.zoom);
 
 	return (
 		<div className={styles.viewer}>
@@ -188,6 +231,10 @@ export function Viewer(props: {
 				data-viewer=""
 				data-zoomed={view.zoom > 1 || (children !== undefined && !loose) ? "" : undefined}
 				onClick={onClick}
+				onContextMenu={(event) => {
+					// What a phone opens for a finger held down.
+					if (hold.current.isHeld) event.preventDefault();
+				}}
 				onKeyDown={onKeyDown}
 				onPointerCancel={letGo}
 				onPointerDown={onPointerDown}
@@ -210,18 +257,22 @@ export function Viewer(props: {
 						<img alt={alt} data-loaded={loaded === url ? "" : undefined} draggable={false} src={loaded} />
 					)}
 					{isBoth && isAlike && (
-						<img
-							alt=""
-							className={styles.half}
-							data-half=""
-							draggable={false}
-							src={other.url}
-							style={{ clipPath: `inset(0 ${(1 - part) * 100}% 0 0)` }}
-						/>
+						<div className={styles.half} data-half="" style={{ clipPath: `inset(0 ${(1 - part) * 100}% 0 0)` }}>
+							<img alt="" draggable={false} src={other.url} style={lies && laid(lies, scale)} />
+						</div>
 					)}
 					{loaded !== "" && scale > 0 && children?.(1 / (scale * view.zoom))}
 				</div>
-				{isBoth && isAlike && <SplitLine at={at} extent={extent} onAt={setAt} split={split} />}
+				{isBoth && isAlike && !split.isWhole && <SplitLine at={at} extent={extent} onAt={setAt} split={split} />}
+				{isBoth && isAlike && split.isWhole && (
+					<output
+						className={styles.sideName}
+						data-side="whole"
+						style={{ left: extent.left + 8, insetBlockStart: extent.bottom - 8, transform: "translateY(-100%)" }}
+					>
+						{split.left}
+					</output>
+				)}
 				{isBoth && !isAlike && (
 					<output className={styles.badge} data-not-alike="">
 						{e("notAlike")}

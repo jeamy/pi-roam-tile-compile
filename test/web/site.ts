@@ -214,7 +214,8 @@ export class Site {
 		if (body?.order_id !== undefined) return this.#order(url, body, { response, say, no });
 		const passed = await this.#ask(method, url, text);
 		if (passed.status === 0) return void response.destroy();
-		response.writeHead(passed.status, { "Content-Type": passed.type }).end(passed.bytes);
+		const told = passed.preview === null ? {} : { "X-Preview": passed.preview };
+		response.writeHead(passed.status, { "Content-Type": passed.type, ...told }).end(passed.bytes);
 	}
 
 	async #order(
@@ -283,9 +284,11 @@ export class Site {
 			} catch {
 				// A picture, or nothing.
 			}
-			return { status: answer.status, type: answer.headers.get("Content-Type") ?? "text/plain", bytes, body };
+			const { status, headers } = answer;
+			const type = headers.get("Content-Type") ?? "text/plain";
+			return { status, type, preview: headers.get("X-Preview"), bytes, body };
 		} catch {
-			return { status: 0, type: "", bytes: Buffer.of(), body: {} as Body };
+			return { status: 0, type: "", preview: null, bytes: Buffer.of(), body: {} as Body };
 		}
 	}
 }

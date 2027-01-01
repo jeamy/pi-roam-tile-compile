@@ -6,6 +6,8 @@ import { AskAi } from "../ai/tile.tsx";
 import { useDesk } from "../desk.tsx";
 import { Sign } from "../mobile/icons.tsx";
 import { useIsTouched } from "../mobile/shape.ts";
+import { sized, edgeFor as sizeFor } from "../picture-sizes.ts";
+import { Picture, useResultUrl } from "../tiles/picture.tsx";
 import { useWords } from "../words.ts";
 import { CropFrame } from "./crop-frame.tsx";
 import { CurvesEditor } from "./curves.tsx";
@@ -33,6 +35,7 @@ import {
 	type Values,
 } from "./operations.ts";
 import { CommandPanel, Fields } from "./panel.tsx";
+import { placeOf } from "./place.ts";
 import { Export, Presets } from "./saving.tsx";
 import { useShare } from "./share.tsx";
 import { computesOwn, type EditorProps, useLook, useOrders, usePicture } from "./state.tsx";
@@ -47,7 +50,7 @@ type Setting = {
 	readonly crop: Crop;
 };
 type Shown = "picture" | "before" | "original" | "split";
-const SHOWN = { picture: "current", before: "before", original: "original", split: "split" } as const;
+const SHOWN = { picture: "current", before: "before", original: "original" } as const;
 
 const pixels = (key: string, max: number, min = 0): NumberField => ({
 	kind: "number",
@@ -67,7 +70,8 @@ export function EditorLarge(props: EditorProps & { readonly online: boolean; rea
 	);
 }
 
-function OwnLarge({ editor, monitor, read, arrange, rerun }: EditorProps & { readonly rerun: Rerun | undefined }) {
+function OwnLarge(props: EditorProps & { readonly online: boolean; readonly rerun: Rerun | undefined }) {
+	const { editor, monitor, read, arrange, online, rerun } = props;
 	const [e, t] = [useEditorWords(), useWords()];
 	const orders = useOrders(arrange);
 	const { runs } = useDesk();
@@ -96,15 +100,37 @@ function OwnLarge({ editor, monitor, read, arrange, rerun }: EditorProps & { rea
 	const crops = open && setting?.command.own === "crop";
 	const look = useLook(arrange, seen, previewing && !crops ? step : undefined, edge);
 
-	const known = editor[shown === "split" ? "original" : shown];
-	const at = known === "" || (shown === "split" && crops) ? "picture" : shown;
-	const isEdited = at === "picture" || at === "split";
-	const url = usePicture(read, editor[isEdited ? "picture" : at], edge);
-	const unedited = usePicture(read, at === "split" ? editor.original : "", edge);
-	const previewed = step !== undefined && previewing && !crops && look.url !== "" && isEdited;
-	const choices = (["picture", "before", "original", "split"] as const).filter((one) =>
-		one === "split" ? editor.original !== "" && !crops : editor[one] !== "",
+	// The unedited picture is the run's result, there on every device; held here only where the run has another one by now.
+	const result = isShown ? monitor.picture : null;
+	const isSource =
+		result !== null && editor.offer === "none" && !editor.unknownCopy && [result.file, ""].includes(editor.file);
+	const full = { width: editor.fullWidth, height: editor.fullHeight };
+	const place = placeOf(steps, full, { width, height });
+	const hasOriginal = phase === "open" && place !== undefined && (isSource || editor.original !== "") && !crops;
+	const [isHeld, holdOriginal] = useState(false);
+	const known = shown === "split" || shown === "original" ? hasOriginal : editor[shown] !== "";
+	const at = isHeld && hasOriginal ? "original" : known ? shown : "picture";
+	const url = usePicture(read, editor[at === "before" ? "before" : "picture"], edge);
+	const wantsOriginal = at === "split" || at === "original";
+	// A cut picture shows a part of it: it is fetched as much larger, and whole only where the picture itself is.
+	const larger = Math.max(1, full.width / Math.max(1, width), full.height / Math.max(1, height));
+	const ofResult =
+		!wantsOriginal || !isSource ? "" : seenEdge === 0 ? result.key : sized(result.key, sizeFor(seenEdge * larger, 1));
+	const found = useResultUrl(read, ofResult).url;
+	const [last, setLast] = useState({ key: "", url: "" });
+	const resultKey = result?.key ?? "";
+	useEffect(() => {
+		if (found !== "") setLast({ key: resultKey, url: found });
+	}, [found, resultKey]);
+	// The one of before stays until a larger one is there.
+	const resultUrl = found || (last.key === resultKey ? last.url : "");
+	const heldUrl = usePicture(read, wantsOriginal && !isSource ? editor.original : "", edge);
+	const unedited = isSource ? resultUrl : heldUrl;
+	const previewed = step !== undefined && previewing && !crops && look.url !== "" && at !== "before";
+	const choices = (["picture", "before", "original"] as const).filter((one) =>
+		one === "original" ? hasOriginal && steps.length > 0 : editor[one] !== "",
 	);
+	const showsResult = url === "" && !previewed && phase === "paused" && !computes && result !== null;
 
 	// Under a finger the commands are scrolled below the picture, and what one is set with comes above them.
 	const share = useShare();
@@ -131,13 +157,29 @@ function OwnLarge({ editor, monitor, read, arrange, rerun }: EditorProps & { rea
 		if (done?.kind === "done") setSetting(undefined);
 	};
 
+	const both = phase === "open" && (
+		<button
+			aria-pressed={at === "split"}
+			className={styles.both}
+			data-compare="split"
+			disabled={!hasOriginal || (steps.length === 0 && !previewed)}
+			onClick={() => show(at === "split" ? "picture" : "split")}
+			type="button"
+		>
+			<svg aria-hidden="true" viewBox="0 0 20 20">
+				<rect height="13" rx="2" width="17" x="1.5" y="3.5" />
+				<path d="M3.5 3.5H10v13H3.5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z" />
+			</svg>
+			{e("both")}
+		</button>
+	);
 	const compare = choices.length > 1 && (
 		<SegmentedControl.Root
 			aria-label={e("compare")}
 			className={styles.compare}
 			density="compact"
 			onValueChange={([next]) => next !== undefined && show(next)}
-			value={[at]}
+			value={at === "split" ? [] : [at]}
 		>
 			{choices.map((one) => (
 				<SegmentedControl.Item data-compare={one} key={one} value={one}>
@@ -166,7 +208,22 @@ function OwnLarge({ editor, monitor, read, arrange, rerun }: EditorProps & { rea
 			style={isTouched ? share.style : undefined}
 		>
 			<div className={isTouched ? styles.pictureSide : styles.stageSide}>
-				{url === "" && !previewed ? (
+				{!isTouched && (url !== "" || previewed) && (
+					<div className={styles.choose}>
+						{both}
+						{compare}
+						{hasOriginal && steps.length > 0 && <span className={styles.quiet}>{e("holdHint")}</span>}
+					</div>
+				)}
+				{showsResult ? (
+					<Picture
+						alt={t("picture", run!.name)}
+						key={result.key}
+						online={online}
+						pictureKey={result.key}
+						read={read}
+					/>
+				) : url === "" && !previewed ? (
 					<div className={styles.empty}>
 						<p>
 							{editor.busy !== ""
@@ -180,36 +237,41 @@ function OwnLarge({ editor, monitor, read, arrange, rerun }: EditorProps & { rea
 						{reopen}
 					</div>
 				) : (
-					<>
-						<Viewer
-							alt={e("picture", run?.name ?? "", e("stepsCount", steps.length))}
-							height={height}
-							onEdge={grow}
-							note={
-								(previewed || editor.busy !== "") && (
-									<output className={styles.badge} data-badge="">
-										{editor.busy !== "" ? e("busy", editor.busy) : e("previewOf")}
-									</output>
+					<Viewer
+						alt={e("picture", run?.name ?? "", e("stepsCount", steps.length))}
+						height={height}
+						onEdge={grow}
+						note={
+							(previewed || editor.busy !== "") && (
+								<output className={styles.badge} data-badge="">
+									{editor.busy !== "" ? e("busy", editor.busy) : e("previewOf")}
+								</output>
+							)
+						}
+						onHold={hasOriginal && steps.length > 0 ? holdOriginal : undefined}
+						split={
+							wantsOriginal
+								? {
+										...{ url: unedited, left: e("earlier"), right: e("later") },
+										...{ lies: place && { place, size: full }, isWhole: at === "original" },
+									}
+								: undefined
+						}
+						url={previewed ? look.url : url}
+						width={width}
+					>
+						{crops && setting !== undefined && at === "picture"
+							? (pixel) => (
+									<CropFrame
+										crop={setting.crop}
+										height={height}
+										onCrop={(crop) => set({ crop })}
+										pixel={pixel}
+										width={width}
+									/>
 								)
-							}
-							split={at === "split" ? { url: unedited, left: e("original"), right: e("current") } : undefined}
-							url={previewed ? look.url : url}
-							width={width}
-						>
-							{crops && setting !== undefined && at === "picture"
-								? (pixel) => (
-										<CropFrame
-											crop={setting.crop}
-											height={height}
-											onCrop={(crop) => set({ crop })}
-											pixel={pixel}
-											width={width}
-										/>
-									)
-								: undefined}
-						</Viewer>
-						{!isTouched && compare}
-					</>
+							: undefined}
+					</Viewer>
 				)}
 				{isTouched && (
 					<div className={styles.under}>
@@ -227,14 +289,29 @@ function OwnLarge({ editor, monitor, read, arrange, rerun }: EditorProps & { rea
 									<Sign of={kind} />
 								</button>
 							))}
-						{(url !== "" || previewed) && compare}
+						{(url !== "" || previewed) && (
+							<>
+								{both}
+								{compare}
+							</>
+						)}
 					</div>
 				)}
 			</div>
 			{isTouched && share.edge}
 			<div className={styles.rest} data-editor-rest="" ref={rest}>
 				<div className={styles.notes}>
-					{url !== "" && phase === "paused" && reopen}
+					{showsResult && steps.length > 0 && (
+						<p className={styles.quiet} data-result-shown="">
+							{e("resultHint", steps.length)}
+						</p>
+					)}
+					{(url !== "" || showsResult) && phase === "paused" && reopen}
+					{phase === "open" && steps.length > 0 && editor.offer !== "none" && editor.original === "" && (
+						<p className={styles.quiet} data-no-before="">
+							{e("noBefore")}
+						</p>
+					)}
 					<Notes busy={busy} editor={editor} orders={orders} rerun={rerun} />
 					{orders !== undefined && runs === "running" && (
 						<p className={styles.warning} data-loads-run="">
