@@ -89,7 +89,8 @@ export function layoutOf(old: unknown, from = 1): Layout {
 	);
 }
 
-const FOLDED = 90;
+/** As high as a folded tile is, about. */
+export const FOLDED = 90;
 const GAP = 20;
 
 /**
@@ -248,7 +249,7 @@ export const startOn = (device: Device): Layout => START[device];
 
 export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 export type Camera = { readonly x: number; readonly y: number; readonly zoom: number };
-type Size = { readonly width: number; readonly height: number };
+export type Size = { readonly width: number; readonly height: number };
 
 const MIN_ZOOM = 0.2;
 /** On a phone all tiles are shown, however small. */
@@ -291,6 +292,12 @@ export function fit(boxes: readonly Box[], { width, height }: Size, device: Devi
 	};
 }
 
+/** How much of the table a stage of `size` has room for at `zoom`. */
+export function roomAt(size: Size, device: Device, zoom: number): Size {
+	const { sides, ends } = MARGINS[device];
+	return { width: (size.width - sides) / zoom, height: (size.height - ends) / zoom };
+}
+
 /** So much of the table, in pixels, stays in sight however far a finger pushes it. */
 const STAYS = 70;
 /** `camera` with some of `boxes` in a stage of `size`. */
@@ -314,27 +321,6 @@ export function kept(camera: Camera, boxes: readonly Box[], size: Size): Camera 
 const FAR: Readonly<Record<Device, number>> = { desktop: 0.3, tablet: 0.6, phone: 0.6, sideways: 0.6 };
 /** Whether tiles are seen from afar at `zoom`. `was`: how it is now; it changes back only well beyond the border. */
 export const isFar = (zoom: number, device: Device, was: boolean) => zoom < FAR[device] * (was ? 1.12 : 1);
-
-/** Smaller than this a tile's text can't be read. */
-const READABLE = 0.7;
-
-/**
- * The camera a table opens with: all of it where its text can be read then, else the middle of the work, which is setting
- * parameters and following the run.
- */
-export function opening(boxes: Readonly<Record<TileName, Box>>, size: Size, device: Device = "desktop"): Camera {
-	const all = fit(Object.values(boxes), size, device);
-	// Fingers begin with the whole table: a tap opens what is meant.
-	if (device !== "desktop" || size.width === 0 || all.zoom >= READABLE) return all;
-	const { parameters, monitor } = boxes;
-	const [left, top] = [Math.min(parameters.x, monitor.x), Math.min(parameters.y, monitor.y)];
-	const right = Math.max(parameters.x + parameters.width, monitor.x + monitor.width);
-	const together = (right - left) * READABLE <= size.width - 40;
-	const middle = together ? (left + right) / 2 : monitor.x + monitor.width / 2;
-	// Far apart, the run alone.
-	const above = together && Math.abs(parameters.y - monitor.y) * READABLE < size.height / 2 ? top : monitor.y;
-	return { zoom: READABLE, x: size.width / 2 - middle * READABLE, y: 30 - above * READABLE };
-}
 
 /** `camera` zoomed to `zoom` with the stage's point `x`, `y` staying where it is. */
 export function zoomed(camera: Camera, zoom: number, x: number, y: number): Camera {

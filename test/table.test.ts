@@ -3,18 +3,19 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { configChanges } from "../backend/config-changes.ts";
 import { seriesOf } from "../backend/measures.ts";
-import type { TileName } from "../contract.ts";
+import type { Layout } from "../contract.ts";
 import { partOf, secondsOf } from "../durations.ts";
+import { arranged, isUntouched } from "../grid/arranged.ts";
 import {
 	type Box,
 	fit,
 	isFar,
-	opening,
 	START_LAYOUT,
 	startOn,
 	TILE_NAMES,
 	TILE_ROOM,
 	TILE_WIDTH,
+	tidied,
 	wire,
 	zoomed,
 } from "../grid/geometry.ts";
@@ -80,22 +81,50 @@ describe("the canvas", () => {
 		assert.deepEqual(wire(column[0], column[1], column), wire(column[0], column[1]));
 	});
 
-	it("opens at a size its text can be read in, on the parameters and the run", () => {
-		const boxes = Object.fromEntries(
-			TILE_NAMES.map((name) => [name, { ...START_LAYOUT[name], width: TILE_WIDTH[name], height: 600 }]),
-		) as unknown as Record<TileName, Box>;
-		const small = opening(boxes, { width: 944, height: 680 });
-		assert.equal(small.zoom, 0.7);
-		for (const { x, y, width } of [boxes.parameters, boxes.monitor]) {
-			assert.ok(x * small.zoom + small.x >= 0 && (x + width) * small.zoom + small.x <= 944);
-			assert.ok(y * small.zoom + small.y >= 0 && y * small.zoom + small.y < 340);
+	it("puts untouched tiles in columns that show all of them as large as the page allows", () => {
+		const sizes = [
+			[1280, 750],
+			[1680, 890],
+			[1920, 1030],
+			[2560, 1030],
+			[1180, 770],
+		] as const;
+		for (const [width, height] of sizes) {
+			const size = { width, height };
+			const { layout, columns } = arranged(START_LAYOUT, {}, size, "desktop");
+			const boxesOf = (all: Layout) =>
+				TILE_NAMES.map((name): Box => {
+					const high = all[name].folded ? 90 : TILE_ROOM[name];
+					return { x: all[name].x, y: all[name].y, width: TILE_WIDTH[name], height: high };
+				});
+			const boxes = boxesOf(layout);
+			const { zoom } = fit(boxes, size);
+			assert.ok(zoom > fit(boxesOf(tidied(START_LAYOUT)), size).zoom * 1.03, `${width}: ${zoom}`);
+			assert.deepEqual(columns.flat().toSorted(), TILE_NAMES.toSorted());
+			for (const [n, a] of boxes.entries())
+				for (const b of boxes.slice(n + 1))
+					assert.ok(
+						a.x + a.width + 40 <= b.x ||
+							b.x + b.width + 40 <= a.x ||
+							a.y + a.height + 40 <= b.y ||
+							b.y + b.height + 40 <= a.y,
+					);
 		}
-		const large = { width: 2600, height: 1400 };
-		assert.deepEqual(opening(boxes, large), fit(Object.values(boxes), large));
-		// Moved far apart, the run is what is seen.
-		const apart = { ...boxes, parameters: { ...boxes.parameters, x: -9000 } };
-		const { x } = opening(apart, { width: 944, height: 680 });
-		assert.ok(boxes.monitor.x * 0.7 + x >= 0 && (boxes.monitor.x + 390) * 0.7 + x <= 944);
+	});
+
+	it("keeps the columns while a tile fills up a little, and has more of them on a wider page", () => {
+		const size = { width: 1680, height: 890 };
+		const { columns } = arranged(START_LAYOUT, {}, size, "desktop");
+		assert.equal(arranged(START_LAYOUT, { monitor: 660, runs: 560 }, size, "desktop", columns).columns, columns);
+		const wide = arranged(START_LAYOUT, {}, { width: 2560, height: 890 }, "desktop", columns);
+		assert.ok(wide.columns.length > columns.length);
+	});
+
+	it("knows whether somebody arranged the tiles: a folded one alone isn't it", () => {
+		const { runs } = START_LAYOUT;
+		assert.ok(isUntouched({ ...START_LAYOUT, runs: { ...runs, folded: true } }, "desktop"));
+		assert.ok(!isUntouched({ ...START_LAYOUT, runs: { ...runs, x: runs.x + 10 } }, "desktop"));
+		assert.ok(isUntouched(null, "tablet") && !isUntouched(startOn("tablet"), "tablet"));
 	});
 
 	it("zooms around the point given, within its bounds", () => {

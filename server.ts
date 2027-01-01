@@ -12,6 +12,7 @@ import { NO_EDITOR, sizedKey } from "./editor/model.ts";
 import { serveEditor } from "./editor/object.ts";
 import { EditorValue, TableEditor } from "./editor/own.ts";
 import { serveFeed } from "./feed-object.ts";
+import { arranged, isShaped, isUntouched } from "./grid/arranged.ts";
 import { startOn, tidied } from "./grid/geometry.ts";
 import { serveLaunch } from "./launch-object.ts";
 import { messages } from "./messages.ts";
@@ -77,10 +78,16 @@ export default defineFacet((host) => {
 			const layout = LayoutValue.at(self, thing);
 			const touchLayouts = TouchLayoutsValue.at(self, thing);
 			/** Changes the arrangement of one kind of page; the others stay as they are. */
-			const arrange = (on: Device, change: (now: Layout) => Layout, ctx: Ctx<PiRoamPrincipal>) =>
+			const arrange = (
+				on: Device,
+				change: (now: Layout) => Layout,
+				ctx: Ctx<PiRoamPrincipal>,
+				/** Where the page put the tiles by itself. */
+				from?: Layout,
+			) =>
 				on === "desktop"
-					? layout.update(change, ctx)
-					: touchLayouts.update((now) => ({ ...now, [on]: change(now[on] ?? startOn(on)) }), ctx);
+					? layout.update((now) => change(from !== undefined && isUntouched(now, on) ? from : now), ctx)
+					: touchLayouts.update((now) => ({ ...now, [on]: change(now[on] ?? from ?? startOn(on)) }), ctx);
 			const choice = ChoiceValue.at(self, thing);
 			const lights = LightsValue.at(self, thing);
 			const scan = ScanValue.at(self, thing);
@@ -299,16 +306,20 @@ export default defineFacet((host) => {
 					return control.lookUnclear(args, ctx);
 				},
 				releaseUnclear: (args, ctx) => asPiAdmin(ctx, (caller) => control.free({ ...args, caller }, ctx)),
-				move: async ({ tile, x, y, on = "desktop" }, ctx) => {
-					await arrange(on, (now) => ({ ...now, [tile]: { ...now[tile], x, y } }), ctx);
+				move: async ({ tile, x, y, on = "desktop", from }, ctx) => {
+					await arrange(on, (now) => ({ ...now, [tile]: { ...now[tile], x, y } }), ctx, from);
 					return null;
 				},
-				fold: async ({ tile, folded, on = "desktop" }, ctx) => {
-					await arrange(on, (now) => ({ ...now, [tile]: { ...now[tile], folded } }), ctx);
+				fold: async ({ tile, folded, on = "desktop", from }, ctx) => {
+					await arrange(on, (now) => ({ ...now, [tile]: { ...now[tile], folded } }), ctx, from);
 					return null;
 				},
-				tidy: async ({ heights, on = "desktop" }, ctx) => {
-					await arrange(on, (now) => tidied(now, heights, on), ctx);
+				tidy: async ({ heights, on = "desktop", size }, ctx) => {
+					const tidy = (now: Layout) =>
+						size !== undefined && isShaped(on)
+							? arranged(now, heights, size, on).layout
+							: tidied(now, heights, on);
+					await arrange(on, tidy, ctx);
 					return null;
 				},
 				watchRun: async ({ run }, ctx) => {

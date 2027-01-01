@@ -32,11 +32,9 @@ export function Wires(props: {
 	readonly links: readonly Link[];
 	readonly boxes: Readonly<Record<TileName, Box>>;
 	readonly stage: RefObject<HTMLDivElement | null>;
-	/** Whether a wire goes around the tiles that stand between its two. */
-	readonly around: boolean;
 }) {
-	const { links, boxes, stage, around } = props;
-	const others = around ? Object.values(boxes) : [];
+	const { links, boxes, stage } = props;
+	const others = Object.values(boxes);
 	const [open, setOpen] = useState<Spot>();
 	const opened = useRef<SVGGElement>(null);
 	const shown = links.find(({ id }) => id === open?.id);

@@ -698,11 +698,20 @@ export const TableKind = tileCompilePlugin.thing("table", {
 		logUrl: method(obj({ run: RunRef, save: bool() }), str()),
 		/** Asks the backend again now. */
 		askAgain: method(),
-		/** `on`: whose arrangement is meant, the desktop's when it isn't said; so too for `fold` and `tidy`. */
-		move: method(obj({ tile: TileName, x: Position, y: Position, on: opt(Device) })),
-		fold: method(obj({ tile: TileName, folded: bool(), on: opt(Device) })),
-		/** Puts the tiles in order. `heights`: how high they are on the page, by name. */
-		tidy: method(obj({ heights: map(int({ min: 0, max: 5000 })), on: opt(Device) })),
+		/**
+		 * `on`: whose arrangement is meant, the desktop's when it isn't said; so too for `fold` and `tidy`. `from`: where the
+		 * page put the tiles by itself, which is what is changed while nobody arranged them.
+		 */
+		move: method(obj({ tile: TileName, x: Position, y: Position, on: opt(Device), from: opt(Layout) })),
+		fold: method(obj({ tile: TileName, folded: bool(), on: opt(Device), from: opt(Layout) })),
+		/** Puts the tiles in order. `heights`: how high they are on the page, by name; `size`: how large their canvas is. */
+		tidy: method(
+			obj({
+				heights: map(int({ min: 0, max: 5000 })),
+				on: opt(Device),
+				size: opt(obj({ width: int({ min: 1, max: 20_000 }), height: int({ min: 1, max: 20_000 }) })),
+			}),
+		),
 		/** Shows a run of the list, or always the newest (null). It changes nothing in the backend. */
 		watchRun: method(obj({ run: union([RunRef, nul()]) })),
 		/** Takes a run into the comparison or out of it; a third one replaces the one taken first. */

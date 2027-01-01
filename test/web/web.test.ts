@@ -398,6 +398,40 @@ describe("web v4", { skip: BROWSER_SKIP }, () => {
 		await has(one, "pcc.k_max", "2.5");
 	});
 
+	it("puts the tiles in order for the window by itself, stores none of it, and leaves them once one was moved", async () => {
+		const { browser, shows } = await device();
+		const look = () =>
+			browser.evaluate<{ out: number; wide: number; at: string }>(
+				`(() => { const s = ${find("[data-stage]")}.getBoundingClientRect(); const all = [...document.querySelectorAll("[data-stage] [data-tile]")]; const out = all.filter((e) => { const r = e.getBoundingClientRect(); return r.left < s.left || r.right > s.right || r.top < s.top || r.bottom > s.bottom; }).length; return { out, wide: all[0].getBoundingClientRect().width, at: all.map((e) => e.style.left + " " + e.style.top).join() }; })()`,
+			);
+		await shows("[data-measured]");
+		await new Promise((done) => setTimeout(done, 1500));
+		const first = await look();
+		await browser.size({ ...DESKTOP, width: 2560, height: 1080 });
+		await new Promise((done) => setTimeout(done, 600));
+		const wide = await look();
+		assert.deepEqual([first.out, wide.out], [0, 0]);
+		assert.ok(wide.wide > first.wide && wide.at !== first.at);
+		assert.deepEqual(site.written, []);
+		// By keys, from where the page put it: all the others stay.
+		await browser.evaluate(`${find("[data-tile=runs] [data-grip]")}.focus()`);
+		for (const type of ["keyDown", "keyUp"])
+			await browser.call("Input.dispatchKeyEvent", { type, key: "ArrowDown", windowsVirtualKeyCode: 40 });
+		await browser.wait("true");
+		for (let n = 0; n < 50 && site.written.length === 0; n += 1) await new Promise((done) => setTimeout(done, 50));
+		assert.deepEqual(site.written, ["PUT /api/app/state/v4/table.layout"]);
+		const moved = (await look()).at;
+		const differ = moved.split(",").filter((one, n) => one !== wide.at.split(",")[n]);
+		assert.equal(differ.length, 1);
+		await browser.size(DESKTOP);
+		await browser.reload();
+		await shows("[data-measured]");
+		await new Promise((done) => setTimeout(done, 1500));
+		const later = await look();
+		assert.deepEqual([later.out, later.at], [0, moved]);
+		assert.equal(site.written.length, 1);
+	});
+
 	it("keeps what is arranged for every device, over a reload too", async () => {
 		const one = await device();
 		const two = await device();

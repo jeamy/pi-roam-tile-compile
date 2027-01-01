@@ -16,6 +16,7 @@ import {
 import type { Device, Layout, TileName } from "../contract.ts";
 import { AddIcon, ErrorLine, ExpandLessIcon, ExpandMoreIcon, OpenInFullIcon } from "../shell/page.ts";
 import { useWords } from "../words.ts";
+import { type Arranged, arranged } from "./arranged.ts";
 import { listenToFingers } from "./fingers.ts";
 import {
 	type Box,
@@ -23,7 +24,7 @@ import {
 	fit,
 	isFar,
 	kept,
-	opening,
+	type Size,
 	STEP,
 	snap,
 	TILE_NAMES,
@@ -35,8 +36,14 @@ import { Arrow, Mover } from "./mover.tsx";
 import styles from "./stage.module.css";
 import { type Link, Wires } from "./wires.tsx";
 
-/** Where the view is: at a camera, or fitted to all tiles, also as they grow. */
-export type View = Camera | "all";
+/**
+ * Where the view is: at a camera, or fitted to all tiles, also as they grow. Who only works in a view that was fitted
+ * keeps it as it is, until the stage has another `size`.
+ */
+export type View = Camera | { readonly at: Camera; readonly size: Size } | "all";
+
+/** Where a page put the tiles by itself. It outlives the stage, which is gone while a tile is open large. */
+export type Standing = { arranged: Arranged | undefined };
 
 export type Tile = {
 	readonly title: string;
@@ -53,10 +60,11 @@ export type Tile = {
 
 /** What an Editor may do to the layout; undefined for a reader. */
 export type Arranging = {
-	readonly move: (tile: TileName, x: number, y: number) => Promise<unknown>;
-	readonly fold: (tile: TileName, folded: boolean) => void;
-	/** Puts the tiles in order, which are as high as `heights` says. */
-	readonly tidy: (heights: Record<string, number>) => Promise<unknown>;
+	/** `from`: where the page put the tiles by itself, if it did; so too for `fold`. */
+	readonly move: (tile: TileName, x: number, y: number, from?: Layout) => Promise<unknown>;
+	readonly fold: (tile: TileName, folded: boolean, from?: Layout) => void;
+	/** Puts the tiles in order, which are as high as `heights` says, for a canvas of `size`. */
+	readonly tidy: (heights: Record<string, number>, size: Size) => Promise<unknown>;
 	readonly error: string;
 };
 
@@ -90,8 +98,12 @@ export function Stage(props: {
 	/** Where the view was left, undefined as it opens. The page keeps it while a tile is open large. */
 	readonly camera: View | undefined;
 	readonly onCamera: (camera: View) => void;
+	/** The page arranges the tiles by itself and keeps here how; undefined once somebody did. */
+	readonly standing: Standing | undefined;
+	/** Nothing stands beside the canvas: only then are the tiles put in order for its size. */
+	readonly isAlone: boolean;
 }) {
-	const { tiles, links, layout, device, arranging, onOpen, camera: left, onCamera } = props;
+	const { tiles, links, device, arranging, onOpen, camera: left, onCamera, standing, isAlone } = props;
 	const byFinger = device !== "desktop";
 	const t = useWords();
 	const stage = useRef<HTMLDivElement>(null);
@@ -115,6 +127,21 @@ export function Stage(props: {
 		const next = requestAnimationFrame(() => setChanged(changed + 1));
 		return () => cancelAnimationFrame(next);
 	}, [changed]);
+	const measured = TILE_NAMES.every((name) => sizes[name] !== undefined) && size.width > 0;
+	const isSize = (one: Size) => size.width === 0 || (one.width === size.width && one.height === size.height);
+	const seen = typeof left !== "object" ? undefined : "at" in left ? (isSize(left.size) ? left.at : undefined) : left;
+	const isSeen = seen !== undefined;
+	// Who moved the view or works in it finds the tiles where they were.
+	const own = useMemo(() => {
+		const before = standing?.arranged;
+		if (standing === undefined || !measured || (before !== undefined && (isSeen || !isAlone))) return before;
+		const heights = Object.fromEntries(TILE_NAMES.map((name) => [name, sizes[name]!.height]));
+		return arranged(props.layout, heights, size, device, before?.columns);
+	}, [standing, measured, isSeen, isAlone, sizes, size, device, props.layout]);
+	useLayoutEffect(() => {
+		if (standing !== undefined) standing.arranged = own;
+	});
+	const layout = own?.layout ?? props.layout;
 	const boxes = useMemo(() => {
 		const boxOf = (name: TileName): Box => {
 			const { x, y } = moved[name] ?? layout[name];
@@ -129,14 +156,25 @@ export function Stage(props: {
 	// Tiles are moved by a tap and the arrows, or dragged without being held first.
 	const [moving, setMoving] = useState(false);
 	const [picked, setPicked] = useState<TileName>();
-	const measured = TILE_NAMES.every((name) => sizes[name] !== undefined) && size.width > 0;
 	// Fitted to the tiles as they will be: one that fills up later would move the others under the pointer.
 	const roomOf = (name: TileName): Box =>
 		layout[name].folded ? boxes[name] : { ...boxes[name], height: Math.max(boxes[name].height, TILE_ROOM[name]) };
 	// Cast: `TILE_NAMES` has the name of every tile.
 	const roomy = Object.fromEntries(TILE_NAMES.map((name) => [name, roomOf(name)])) as Record<TileName, Box>;
 	const whole = fit(Object.values(roomy), size, device);
-	const camera = typeof left === "object" ? left : left === "all" ? whole : opening(roomy, size, device);
+	const camera = seen ?? whole;
+	// As the table opens its tiles fill up one after the other: they are shown once they no longer change, or soon.
+	const [isCalm, setCalm] = useState(left !== undefined || standing?.arranged !== undefined);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: each change of a size begins the wait anew
+	useEffect(() => {
+		if (isCalm || !measured) return;
+		const calm = setTimeout(() => setCalm(true), CALM_MS);
+		return () => clearTimeout(calm);
+	}, [isCalm, measured, sizes]);
+	useEffect(() => {
+		const latest = setTimeout(() => setCalm(true), SHOWN_MS);
+		return () => clearTimeout(latest);
+	}, []);
 
 	useLayoutEffect(() => {
 		const element = stage.current!;
@@ -214,7 +252,7 @@ export function Stage(props: {
 	);
 	/** Puts the view where it stays. */
 	const see = useCallback(
-		(view: View) => {
+		(view: Camera | "all") => {
 			clearTimeout(resting.current);
 			resting.current = undefined;
 			live.current = undefined;
@@ -263,14 +301,14 @@ export function Stage(props: {
 	/** Saves where `tile` was put; refused, it goes back. */
 	const settle = useCallback(
 		async (tile: TileName, spot: Spot) => {
-			await arranging?.move(tile, spot.x, spot.y);
+			await arranging?.move(tile, spot.x, spot.y, standing?.arranged?.layout);
 			setMoved((now) => {
 				if (now[tile] !== spot) return now; // moved on meanwhile
 				const { [tile]: _settled, ...others } = now;
 				return others;
 			});
 		},
-		[arranging],
+		[arranging, standing],
 	);
 
 	const fingers = { arranging, boxes, moving, onOpen, put, see, settle, setMoved, setPicked };
@@ -379,7 +417,7 @@ export function Stage(props: {
 				onPointerCancel={onPointerEnd}
 				onPointerDown={onPointerDown}
 				// Who works in the view keeps it: it fits itself to the tiles only until then.
-				onPointerDownCapture={(event) => isOn(event) && typeof left !== "object" && onCamera(camera)}
+				onPointerDownCapture={(event) => isOn(event) && !isSeen && onCamera({ at: camera, size })}
 				onPointerMove={onPointerMove}
 				onPointerUp={onPointerEnd}
 				onFocusCapture={(event) => {
@@ -399,8 +437,8 @@ export function Stage(props: {
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: the canvas pans and zooms by keys
 				tabIndex={0}
 			>
-				<div className={styles.world} data-measured={measured ? "" : undefined} ref={world}>
-					<Wires around={byFinger} boxes={boxes} links={links} stage={stage} />
+				<div className={styles.world} data-measured={measured && isCalm ? "" : undefined} ref={world}>
+					<Wires boxes={boxes} links={links} stage={stage} />
 					{TILE_NAMES.map((name) => (
 						<TileFrame
 							arranging={arranging}
@@ -408,6 +446,7 @@ export function Stage(props: {
 							height={isTileFar(name) ? boxes[name].height : undefined}
 							key={name}
 							name={name}
+							onFold={(folded) => arranging?.fold(name, folded, own?.layout)}
 							onOpen={onOpen}
 							onPut={(spot) => put(name, spot)}
 							onSettle={(spot) => void settle(name, spot)}
@@ -437,7 +476,9 @@ export function Stage(props: {
 						onClick={() => {
 							const heights = TILE_NAMES.map((name) => [name, Math.round(boxes[name].height)] as const);
 							const known = Object.fromEntries(heights.filter(([, height]) => height > 0 && height <= 5000));
-							void arranging.tidy(known).then(() => see("all"));
+							void arranging
+								.tidy(known, { width: Math.round(size.width), height: Math.round(size.height) })
+								.then(() => see("all"));
 						}}
 					>
 						{t("tidy")}
@@ -498,6 +539,9 @@ export function Stage(props: {
  */
 const isOn = ({ currentTarget, target }: SyntheticEvent) => currentTarget.contains(target as Node);
 
+/** Tiles that changed no more for so long are filled, and after the longer time they are shown as they are. */
+const CALM_MS = 250;
+const SHOWN_MS = 1500;
 /** The view rests when nothing moved it for so long. */
 const RESTS_MS = 120;
 /** So far, in pixels, a press may slip without being a drag. */
@@ -543,10 +587,11 @@ function TileFrame(props: {
 	readonly picked: boolean;
 	readonly arranging: Arranging | undefined;
 	readonly onOpen: (tile: TileName) => void;
+	readonly onFold: (folded: boolean) => void;
 	readonly onPut: (spot: Spot) => void;
 	readonly onSettle: (spot: Spot) => void;
 }) {
-	const { name, tile, ports, spot, folded, height, picked, arranging, onOpen, onPut, onSettle } = props;
+	const { name, tile, ports, spot, folded, height, picked, arranging, onFold, onOpen, onPut, onSettle } = props;
 	const t = useWords();
 	const { title, status, glance, body, alert = false, busy = false } = tile;
 	// Keys pressed on end in one save, when they are let go.
@@ -604,7 +649,7 @@ function TileFrame(props: {
 						<IconButton
 							aria-expanded={!folded}
 							aria-label={folded ? t("unfold", title) : t("fold", title)}
-							onClick={() => arranging.fold(name, !folded)}
+							onClick={() => onFold(!folded)}
 						>
 							{folded ? <ExpandMoreIcon /> : <ExpandLessIcon />}
 						</IconButton>

@@ -6,6 +6,7 @@ import { BACKGROUND_CONTEXT as context, memberNames, until } from "@earendil-wor
 import { ids, type KindServer, kindServer, type PagePerson, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { defaultAddress, readAddress } from "../backend/address.ts";
 import { type TableId, TableKind } from "../contract.ts";
+import { arranged } from "../grid/arranged.ts";
 import { START_LAYOUT, startOn } from "../grid/geometry.ts";
 import { tileCompilePlugin } from "../plugin.ts";
 import tableServer from "../server.ts";
@@ -85,6 +86,27 @@ it("arranges a phone and a tablet for themselves, and the desktop's tiles stay",
 		assert.deepEqual([calibration.x, parameters.x, monitor.y], [lights.x, lights.x, 0]);
 		assert.equal(ref.touchLayouts!.value.tablet?.monitor.folded, true);
 		assert.deepEqual(ref.layout!.value, START_LAYOUT);
+	});
+});
+
+it("moves a tile from where the page put them all, until somebody arranged them", async () => {
+	const { ann, table } = await tableWith("editor");
+	await k.holding(ann, k.pi, table, async (ref, ctx) => {
+		const size = { width: 1280, height: 750 };
+		const from = arranged(START_LAYOUT, {}, size, "desktop").layout;
+		await until(ref.layout!, () => true, within("the layout", ctx));
+		await ref.move!({ tile: "runs", x: 700, y: -30, from }, ctx);
+		await until(ref.layout!, ({ runs }) => runs.x === 700, within("the move", ctx));
+		const first = { ...from, runs: { ...from.runs, x: 700, y: -30 } };
+		assert.deepEqual(ref.layout!.value, first);
+		const other = arranged(START_LAYOUT, {}, { width: 2560, height: 700 }, "desktop").layout;
+		await ref.fold!({ tile: "lights", folded: true, from: other }, ctx);
+		await until(ref.layout!, ({ lights }) => lights.folded, within("the fold", ctx));
+		assert.deepEqual(ref.layout!.value, { ...first, lights: { ...first.lights, folded: true } });
+		await ref.tidy!({ heights: {}, size }, ctx);
+		await until(ref.layout!, ({ runs }) => runs.x !== 700, within("the tidied one", ctx));
+		const now = ref.layout!.value;
+		assert.deepEqual(now, arranged(now, {}, size, "desktop").layout);
 	});
 });
 

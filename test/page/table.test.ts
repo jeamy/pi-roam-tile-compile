@@ -152,6 +152,7 @@ describe("the table on a desktop", { skip: BROWSER_SKIP }, () => {
 	it("keeps where a tile was dragged, moved by keys or folded, over a reload", async () => {
 		const { browser } = await open();
 		await says("[data-tile=statistics]", "2.75 px");
+		await shows("[data-measured]");
 		const left = (tile: string) => browser.evaluate<number>(`parseFloat(${find(`[data-tile=${tile}]`)}.style.left)`);
 		const before = { runs: await left("runs"), monitor: await left("monitor") };
 		const { x, y } = await browser.box("[data-tile=runs] [data-head]");

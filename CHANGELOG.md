@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.4] - 2027-01-01
+
+- A table that nobody arranged puts its tiles in order by itself, in as many columns as show all of them largest in the window,
+  and shows all of them. It follows as tiles fill up and as the window changes, until somebody works on the canvas. None of it
+  is stored.
+- Arranged by hand, the tiles stay where they are, and the table opens with all of them in sight instead of two tiles at 70 %.
+- A view that wasn't moved or zoomed is fitted again when the window changes.
+- **Tidy** chooses the columns and the gaps by the shape of the window too.
+
 ## [0.7.3] - 2027-01-01
 
 - The web page open on two devices: the live editor shows each step, its picture and what was taken back as they come from

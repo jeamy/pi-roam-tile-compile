@@ -1,12 +1,12 @@
 // The table: on a desktop the canvas with its tiles, on a phone the tiles one below the other, and on both a tile large.
 import { Button } from "@earendil-works/elanor-react";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { CarriedNote, type Carrying, CarryProvider, type Exporting } from "./ai/acting-card.tsx";
 import { useCarried } from "./ai/carried-store.ts";
 import { SideChat } from "./ai/side.tsx";
 import { AiProvider, useAiAt, useAiWords } from "./ai/state.tsx";
 import { AiLarge, AiTile, aiGlance, aiLinks, aiStatus } from "./ai/tile.tsx";
-import type { Connection, TableKind, TileName } from "./contract.ts";
+import type { Connection, Device, TableKind, TileName } from "./contract.ts";
 import { DeskProvider, useDesk, useDeskOf } from "./desk.tsx";
 import { followOf, followWord } from "./editor/follow.tsx";
 import { EditorLarge } from "./editor/large.tsx";
@@ -14,9 +14,10 @@ import { rerunOf } from "./editor/rerun.ts";
 import { EditorTile, editorLinks, editorState, offerWord } from "./editor/tile.tsx";
 import { useEditorWords } from "./editor/words.ts";
 import { linksOf } from "./flow.ts";
+import { isShaped, isUntouched } from "./grid/arranged.ts";
 import { useDevice } from "./grid/device.ts";
 import { startOn } from "./grid/geometry.ts";
-import type { Arranging, View as StageView, Tile } from "./grid/stage.tsx";
+import type { Arranging, View as StageView, Standing, Tile } from "./grid/stage.tsx";
 import { messages } from "./messages.ts";
 import { dotsOf, nextOf } from "./mobile/next.ts";
 import type { Offer } from "./mobile/phone.tsx";
@@ -110,6 +111,11 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 	const device = useDevice();
 	const layout = device === "desktop" ? ownLayout : (touchLayouts[device] ?? startOn(device));
 	const [camera, setCamera] = useState<StageView>();
+	// Nobody arranged the tiles: each page puts them in order for itself, and saves nothing of it.
+	const standings = useRef<Partial<Record<Device, Standing>>>({});
+	const isOwn = isShaped(device) && isUntouched(device === "desktop" ? ownLayout : touchLayouts[device], device);
+	standings.current[device] ??= { arranged: undefined };
+	const standing = isOwn ? standings.current[device] : undefined;
 	// Where tiles are and which runs are shown may be the reader's own, where nothing else may be changed.
 	const mover = useOwnView(arrange);
 	const moving = useAction(held);
@@ -246,9 +252,11 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 	const arranging = useMemo<Arranging | undefined>(
 		() =>
 			mover && {
-				move: (tile, x, y) => moving.overlap((ctx) => mover.move({ tile, x, y, on: device }, ctx)),
-				fold: (tile, folded) => void moving.overlap((ctx) => mover.fold({ tile, folded, on: device }, ctx)),
-				tidy: (heights) => moving.overlap((ctx) => mover.tidy({ heights, on: device }, ctx)),
+				move: (tile, x, y, from) =>
+					moving.overlap((ctx) => mover.move({ tile, x, y, on: device, ...(from && { from }) }, ctx)),
+				fold: (tile, folded, from) =>
+					void moving.overlap((ctx) => mover.fold({ tile, folded, on: device, ...(from && { from }) }, ctx)),
+				tidy: (heights, size) => moving.overlap((ctx) => mover.tidy({ heights, size, on: device }, ctx)),
 				error: moving.error ?? "",
 			},
 		[mover, device, moving],
@@ -618,6 +626,7 @@ export function TableScreen({ held, route, workspace, thing }: Props) {
 			runPart={monitor?.state === "live" ? monitor.progress : undefined}
 			said={news.n > 0 ? p("newErrors", news.n) : ""}
 			shown={shown}
+			standing={standing}
 			tiles={tiles}
 			views={views}
 		/>

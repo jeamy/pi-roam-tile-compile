@@ -4,7 +4,7 @@ import { Button } from "@earendil-works/elanor-react";
 import type { ReactNode } from "react";
 import type { Connection, Device, Layout, TileName } from "./contract.ts";
 import { TILE_NAMES } from "./grid/geometry.ts";
-import { type Arranging, Stage, type View as StageView, type Tile } from "./grid/stage.tsx";
+import { type Arranging, Stage, type View as StageView, type Standing, type Tile } from "./grid/stage.tsx";
 import type { Link } from "./grid/wires.tsx";
 import { useLine } from "./mobile/line.ts";
 import type { Dot } from "./mobile/next.ts";
@@ -41,6 +41,8 @@ export function TableFrame(props: {
 	readonly arranging: Arranging | undefined;
 	readonly camera: StageView | undefined;
 	readonly onCamera: (camera: StageView) => void;
+	/** Where the page put the tiles by itself, undefined once somebody arranged them. */
+	readonly standing: Standing | undefined;
 	readonly narrow: boolean;
 	/** How each tile stands, and what makes sense next: for a phone's overview. */
 	readonly dots: Readonly<Record<TileName, Dot>>;
@@ -78,7 +80,9 @@ export function TableFrame(props: {
 				layout={props.layout}
 				links={props.links}
 				onCamera={props.onCamera}
+				isAlone={shown === "table"}
 				onOpen={onOpen}
+				standing={props.standing}
 				tiles={tiles}
 			/>
 		</ShapeProvider>

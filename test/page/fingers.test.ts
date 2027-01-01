@@ -81,7 +81,7 @@ const tap = async (selector: string) => touch([await middle(selector)]);
 /** A place of the canvas where nothing is, with room around it. */
 async function free(): Promise<Spot> {
 	const at = await ask<Spot | null>(
-		`(() => { const s = ${find("[data-stage]")}; const r = s.getBoundingClientRect(); for (let y = r.top + 20; y < r.bottom - 20; y += 7) for (let x = r.left + 20; x < r.right - 20; x += 7) if ([[0,0],[12,0],[-12,0],[0,12],[0,-12]].every(([a, b]) => document.elementFromPoint(x + a, y + b) === s)) return { x, y }; return null; })()`,
+		`(() => { const s = ${find("[data-stage]")}; const r = s.getBoundingClientRect(); for (let y = r.top + 20; y < r.bottom - 20; y += 7) for (let x = r.left + 20; x < r.right - 20; x += 7) if ([[0,0],[12,0],[-12,0],[0,12],[0,-12],[12,12],[12,-12],[-12,12],[-12,-12]].every(([a, b]) => document.elementFromPoint(x + a, y + b) === s)) return { x, y }; return null; })()`,
 	);
 	assert.ok(at !== null, "some of the canvas is free");
 	return at;
@@ -210,6 +210,11 @@ describe("fingers on the canvas", { skip: BROWSER_SKIP }, () => {
 		await open("tablet");
 		const left = () => ask<number>(`parseFloat(${find("[data-tile=runs]")}.style.left)`);
 		const [start, { zoom }] = [await left(), await view()];
+		const others = () =>
+			ask<string>(
+				`[...document.querySelectorAll("[data-tile]:not([data-tile=runs])")].map((e) => e.style.left).join()`,
+			);
+		const stood = await others();
 		const at = await middle("[data-tile=runs]");
 		// Moved at once, it is the view that goes.
 		await touch([at], [{ x: at.x + 50, y: at.y }]);
@@ -235,13 +240,15 @@ describe("fingers on the canvas", { skip: BROWSER_SKIP }, () => {
 		await page!.browser.call("Page.reload");
 		await shows("[data-measured]");
 		assert.equal(await left(), last, "it is kept");
+		assert.equal(await others(), stood, "and so is where the page had put the others");
 		// The desktop's own is as it was.
 		await page!.browser.call("Emulation.setTouchEmulationEnabled", { enabled: false });
 		await page!.browser.call("Emulation.setDeviceMetricsOverride", {
 			...{ width: 1500, height: 900, deviceScaleFactor: 1, mobile: false },
 		});
 		await page!.browser.wait(`!${find("[data-stage]")}.hasAttribute("data-by-finger")`);
-		assert.equal(await left(), 990);
+		await shows("[data-measured]");
+		assert.notEqual(await left(), last);
 		clean();
 	});
 

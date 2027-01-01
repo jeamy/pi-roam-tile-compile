@@ -85,6 +85,10 @@ const boxes = () =>
 	page!.browser.evaluate<Box[]>(
 		"[...document.querySelectorAll('[data-stage] [data-tile]')].map((e) => { const { left, top, right, bottom } = e.getBoundingClientRect(); return { name: e.dataset.tile, left, top, right, bottom }; })",
 	);
+const boxOfStage = () =>
+	page!.browser.evaluate<Box>(
+		"(() => { const { left, top, right, bottom } = document.querySelector('[data-stage]').getBoundingClientRect(); return { name: '', left, top, right, bottom }; })()",
+	);
 const overlaps = (all: readonly Box[]) =>
 	all.flatMap((a, n) =>
 		all
@@ -94,20 +98,29 @@ const overlaps = (all: readonly Box[]) =>
 	);
 
 describe("the table", { skip: BROWSER_SKIP }, () => {
-	it("opens with the parameters and the run to be read, and shows all on a press", async () => {
+	it("opens with all tiles in order and in sight, and goes to what keys reach", async () => {
 		const browser = await open({ language: "de-DE" });
 		await still("[data-tile=editor]");
 		const width = (name: string) =>
 			browser.evaluate<number>(`${find(`[data-tile=${name}]`)}.getBoundingClientRect().width`);
-		assert.ok(Math.abs((await width("monitor")) - 390 * 0.7) < 2);
+		const all = await boxes();
+		assert.deepEqual(overlaps(all), []);
+		const stage = await boxOfStage();
+		assert.ok(all.every((box) => box.left >= stage.left && box.right <= stage.right && box.bottom <= stage.bottom));
+		const fitted = await width("monitor");
 		await shot("opened");
+		await browser.evaluate("document.querySelector('[data-show-all]').previousElementSibling.click()");
+		for (let n = 0; n < 4; n += 1)
+			await browser.evaluate("document.querySelector('[data-show-all]').nextElementSibling.click()");
 		// What is reached by keys comes into sight.
 		await browser.evaluate(`${find("[data-tile=lights] input")}.focus()`);
-		await browser.wait(`${find("[data-tile=lights] input")}.getBoundingClientRect().left > 300`);
+		await browser.wait(
+			`(() => { const { left, right } = ${find("[data-tile=lights] input")}.getBoundingClientRect(); return left >= ${stage.left} && right <= ${stage.right}; })()`,
+		);
 		await browser.evaluate(
 			"[...document.querySelectorAll('button')].find((one) => one.textContent === 'Alles zeigen').click()",
 		);
-		await browser.wait(`${find("[data-tile=monitor]")}.getBoundingClientRect().width < 200`);
+		await browser.wait(`${find("[data-tile=monitor]")}.getBoundingClientRect().width < ${fitted + 1}`);
 	});
 
 	it("is tidied along the work, no tile over another and all in sight", async () => {
@@ -137,9 +150,7 @@ describe("the table", { skip: BROWSER_SKIP }, () => {
 			course,
 			[...course].sort((a, b) => a - b),
 		);
-		const stage = await browser.evaluate<Box>(
-			"(() => { const { left, top, right, bottom } = document.querySelector('[data-stage]').getBoundingClientRect(); return { name: '', left, top, right, bottom }; })()",
-		);
+		const stage = await boxOfStage();
 		assert.ok(all.every((box) => box.left >= stage.left && box.right <= stage.right && box.bottom <= stage.bottom));
 		await shot("tidy");
 	});
